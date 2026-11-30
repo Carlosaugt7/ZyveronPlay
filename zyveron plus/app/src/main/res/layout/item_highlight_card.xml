@@ -1,26 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="136dp"
-    android:layout_height="182dp"
-    android:layout_marginEnd="12dp"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="112dp"
+    android:layout_height="156dp"
+    android:layout_marginEnd="10dp"
     android:background="@drawable/card_focus_bg"
     android:focusable="true"
-    android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="2.5dp">
 
     <ImageView
         android:id="@+id/posterImage"
         android:layout_width="match_parent"
-        android:layout_height="132dp"
+        android:layout_height="match_parent"
         android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="66dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_poster_gradient" />
 
     <TextView
         android:id="@+id/posterTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_gravity="bottom"
         android:ellipsize="end"
+        android:gravity="center"
         android:maxLines="2"
-        android:textColor="@color/vortex_text"
-        android:textSize="12sp" />
-</LinearLayout>
+        android:paddingHorizontal="6dp"
+        android:paddingBottom="7dp"
+        android:shadowColor="#CC000000"
+        android:shadowRadius="4"
+        android:textAllCaps="true"
+        android:textColor="#FFFFFF"
+        android:textSize="10.5sp"
+        android:textStyle="bold" />
+</FrameLayout>

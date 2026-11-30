@@ -2,6 +2,6 @@
   "versionCode": 30,
   "versionName": "3.0.0",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.0: Novas capas dos cards na Home, fundo preto/roxo/dourado, Futebol ao vivo (ESPN), YouTube sem anúncios (v0.27.1), troca rápida de canal no player, menus Contas e Ajustes (OTA) e login exclusivo por MAC e Key.",
+  "releaseNotes": "Versão 3.0.0: Nova Home azul com banner Boas Vindas, barra circular néon (TV ao Vivo, Filmes, Séries, Esportes, Novelas, Música, YouTube e Kids), Clima por IP, Wi-Fi %, Em Alta, Agenda e Jogos de Hoje.",
   "isMandatory": false
 }

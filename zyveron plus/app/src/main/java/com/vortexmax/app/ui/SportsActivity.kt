@@ -18,12 +18,21 @@ class SportsActivity : AppCompatActivity() {
         binding = ActivityListBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.listHeader.text = "Agenda de Jogos (Hoje e Amanhã)"
+        val todayOnly = intent.getBooleanExtra("today_only", false)
+        binding.listHeader.text = if (todayOnly) "Jogos de Hoje (Ao Vivo e Programação)" else "Agenda de Jogos (Hoje e Amanhã)"
         binding.recyclerList.layoutManager = GridLayoutManager(this, 3)
 
         val cfg = SessionStore.cachedConfig
         lifecycleScope.launch {
-            val matches = PanelApi.fetchSports(cfg.sports_api_url)
+            val raw = PanelApi.fetchSports(cfg.sports_api_url)
+            val matches = if (todayOnly) {
+                val filtered = raw.filter { m ->
+                    val h = (m.horario ?: m.hora ?: m.time ?: "").lowercase()
+                    h.contains("ao vivo") || h.contains("hoje") || h.contains("encerrado")
+                }
+                if (filtered.isNotEmpty()) filtered else raw
+            } else raw
+
             if (matches.isEmpty()) {
                 Toast.makeText(this@SportsActivity, "Nenhum jogo encontrado no momento.", Toast.LENGTH_SHORT).show()
             }

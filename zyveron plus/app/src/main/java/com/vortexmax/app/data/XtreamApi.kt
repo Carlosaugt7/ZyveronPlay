@@ -50,6 +50,29 @@ object XtreamApi {
     private val gson = Gson()
     private val adultKeywords = listOf("adult", "adulto", "xxx", "+18", "18+", "porn", "erotic", "sex", "hentai", "hot ")
     private val kidsKeywords = listOf("kid", "infantil", "desenho", "crian", "animac", "disney", "cartoon", "nick", "gloob", "discovery kids")
+    private val sportsKeywords = listOf(
+        "esport", "sport", "futebol", "football", "soccer", "premiere", "sportv",
+        "espn", "cazé", "caze", "combate", "ufc", "luta", "fight", "boxe", "mma",
+        "wwe", "nba", "nfl", "dazn", "bandsports", "fox sports", "tnt sports",
+        "nosso futebol", "paramount", "goat", "f1", "formula", "tenis", "tênis",
+        "jogos", "jogo do dia", "ppv", "pay-per-view"
+    )
+    private val todayGamesKeywords = listOf(
+        "jogo", "jogos", "ao vivo hoje", "ppv", "pay-per-view", "premiere",
+        "brasileir", "paulist", "carioca", "libertadores", "sul-americana",
+        "champions", "copa do brasil", "cazé", "caze", "paramount",
+        "nosso futebol", "sportv", "espn", "tnt sports"
+    )
+    private val novelaKeywords = listOf(
+        "novela", "turca", "turcas", "folhetim", "mexicana", "mexicanas",
+        "televisa", "telemundo", "viva", "globoplay novelas", "tln"
+    )
+    private val musicKeywords = listOf(
+        "music", "músic", "show", "shows", "live show", "lives", "live ", "concert",
+        "acústico", "acustico", "mtv", "multishow", "canal bis", "bis ", "vh1",
+        "trace", "sertanej", "pagode", "samba", "rock", "pop", "gospel",
+        "rádio", "radio", "karaok", "festival", "dvd"
+    )
 
     var liveCategories: List<XtreamCategory> = emptyList()
     var liveChannels: List<LiveChannel> = emptyList()
@@ -67,6 +90,71 @@ object XtreamApi {
     fun isKidsCategory(name: String): Boolean {
         val low = name.lowercase()
         return kidsKeywords.any { low.contains(it) }
+    }
+
+    fun isSportsMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        return sportsKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun isTodayGamesMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        return todayGamesKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun isNovelaMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        return novelaKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun isMusicMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        // Evita falso positivo em categorias genéricas chamadas "Live TV"
+        val cleanCat = if (c == "live" || c == "live tv" || c == "tv ao vivo") "" else c
+        return musicKeywords.any { cleanCat.contains(it) || n.contains(it) }
+    }
+
+    fun filterLiveByMode(mode: String): Pair<List<XtreamCategory>, List<LiveChannel>> {
+        val blockedCatIds = liveCategories.filter { isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
+        val safeCats = liveCategories.filter { !blockedCatIds.contains(it.category_id) }
+        val safeChannels = liveChannels.filter { !blockedCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
+
+        if (mode == "all" || mode.isBlank()) {
+            return (listOf(XtreamCategory("", "Todos os Canais")) + safeCats) to safeChannels
+        }
+
+        val matcher: (String, String) -> Boolean = when (mode) {
+            "sports" -> ::isSportsMatch
+            "today_games" -> ::isTodayGamesMatch
+            "music" -> ::isMusicMatch
+            "novelas" -> ::isNovelaMatch
+            else -> { _, _ -> true }
+        }
+
+        val catMap = safeCats.associateBy { it.category_id }
+        val filteredChannels = safeChannels.filter { ch ->
+            val catName = catMap[ch.category_id]?.category_name.orEmpty()
+            matcher(catName, ch.name)
+        }
+        val activeCatIds = filteredChannels.map { it.category_id }.toSet()
+        val filteredCats = safeCats.filter { activeCatIds.contains(it.category_id) || matcher(it.category_name, "") }
+
+        val allLabel = when (mode) {
+            "sports" -> "Todos de Esportes e Lutas"
+            "today_games" -> "Jogos de Hoje & Esportes"
+            "music" -> "Todas as Músicas e Shows"
+            "novelas" -> "Todos os Canais de Novela"
+            else -> "Todos"
+        }
+        return (listOf(XtreamCategory("", allLabel)) + filteredCats) to filteredChannels
     }
 
     private fun apiUrl(server: String, user: String, pass: String, action: String? = null, extra: String = ""): String {

@@ -41,20 +41,48 @@ class LiveTvActivity : AppCompatActivity() {
         binding.btnFullscreen.setOnClickListener { openFullscreen() }
         binding.previewPlayerView.setOnClickListener { openFullscreen() }
 
+        val filterMode = intent.getStringExtra("filter") ?: "all"
+        binding.liveCategoriesHeader.text = when (filterMode) {
+            "sports" -> "Esportes & Lutas"
+            "music" -> "Música, Shows & Lives"
+            "today_games" -> "Jogos de Hoje"
+            else -> "Categorias"
+        }
+
         val server = SessionStore.serverUrl(this)
         val user = SessionStore.username(this)
         val pass = SessionStore.password(this)
 
         lifecycleScope.launch {
             XtreamApi.loadLive(server, user, pass)
-            val cats = listOf(XtreamCategory("", "Todos os Canais")) + XtreamApi.liveCategories
+            val (cats, filteredBase) = XtreamApi.filterLiveByMode(filterMode)
+
+            if (filteredBase.isEmpty() && filterMode == "today_games") {
+                android.widget.Toast.makeText(
+                    this@LiveTvActivity,
+                    "Sem canais de Jogos do Dia na lista — exibindo Agenda de Hoje",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                startActivity(Intent(this@LiveTvActivity, SportsActivity::class.java).putExtra("today_only", true))
+                finish()
+                return@launch
+            }
+
+            if (filteredBase.isEmpty()) {
+                android.widget.Toast.makeText(
+                    this@LiveTvActivity,
+                    "Nenhum canal encontrado nesta categoria da lista.",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+
             binding.recyclerCategories.adapter = SimpleRowAdapter(cats.map { it.category_name }) { idx ->
                 val cat = cats[idx]
-                val filtered = if (cat.category_id.isBlank()) XtreamApi.liveChannels
-                else XtreamApi.liveChannels.filter { it.category_id == cat.category_id }
+                val filtered = if (cat.category_id.isBlank()) filteredBase
+                else filteredBase.filter { it.category_id == cat.category_id }
                 showChannels(filtered)
             }
-            showChannels(XtreamApi.liveChannels)
+            showChannels(filteredBase)
         }
     }
 
