@@ -1,7 +1,7 @@
 {
-  "versionCode": 21,
-  "versionName": "2.9.6",
+  "versionCode": 22,
+  "versionName": "2.9.7",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-  "releaseNotes": "Versão 2.9.6: Failover automático para DNS de contingência em erros 404/conexão e correção definitiva na sincronização da Lista 2.",
+  "releaseNotes": "Versão 2.9.7: Sinopse real em Filmes e Séries, checagem OTA dupla (Firebase + GitHub) e failover automático de DNS.",
   "isMandatory": false
 }

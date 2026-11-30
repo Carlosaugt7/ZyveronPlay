@@ -86,10 +86,10 @@ export default function DashboardPage() {
           releaseNotes: "Versão 3.0.1: Sinopse real em Filmes/Séries, Favoritos, Pesquisa, Contagens, YouTube mini capas, Agenda rotativa, Contas 2 listas e controles +-10s.",
         }
       : {
-          versionCode: 21,
-          versionName: "2.9.6",
+          versionCode: 22,
+          versionName: "2.9.7",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-          releaseNotes: "Versão 2.9.6: Failover automático de DNS em erro 404 e correção definitiva na Lista 2.",
+          releaseNotes: "Versão 2.9.7: Sinopse real em Filmes e Séries, checagem OTA dupla e failover automático de DNS.",
         };
 
     FirestoreSync.fetchAppUpdate(target).then((info) => {

@@ -49,12 +49,15 @@ object AppUpdateManager {
     }
 
     /**
-     * Consulta o Cloud Firestore na coleção 'system_config', documento 'app_update'.
-     * Caso o Firestore falhe por permissão (PERMISSION_DENIED) ou rede, realiza
-     * fallback transparente e imediato via HTTP direto (GitHub / CDN).
+     * Consulta o Cloud Firestore ('system_config/app_update') E o JSON do GitHub ('app-update.json'),
+     * escolhendo sempre a versão mais recente (maior versionCode) entre os dois.
      */
     suspend fun checkForUpdates(): UpdateCheckResult = withContext(Dispatchers.IO) {
-        // 1. Tenta consulta primária via Cloud Firestore
+        val currentCode = BuildConfig.VERSION_CODE
+        val currentName = BuildConfig.VERSION_NAME
+        var bestRemote: AppUpdateInfo? = null
+
+        // 1. Consulta Cloud Firestore
         try {
             val firestore = FirebaseFirestore.getInstance()
             val doc = firestore.collection("system_config").document("app_update").get().await()
@@ -62,34 +65,25 @@ object AppUpdateManager {
             if (doc.exists()) {
                 val remoteVersionCode = doc.getLong("versionCode")?.toInt() ?: 0
                 val remoteVersionName = doc.getString("versionName")?.trim() ?: ""
-                val apkUrl = doc.getString("apkUrl")?.trim() ?: DEFAULT_FALLBACK_APK_URL
+                val apkUrl = doc.getString("apkUrl")?.trim()?.ifBlank { DEFAULT_FALLBACK_APK_URL } ?: DEFAULT_FALLBACK_APK_URL
                 val releaseNotes = doc.getString("releaseNotes")?.trim() ?: "Melhorias gerais e correções de estabilidade."
                 val isMandatory = doc.getBoolean("isMandatory") ?: false
 
-                val currentCode = BuildConfig.VERSION_CODE
-                val currentName = BuildConfig.VERSION_NAME
-
-                Log.d(TAG, "[Firestore] Versão instalada: $currentName ($currentCode) | Remota: $remoteVersionName ($remoteVersionCode)")
-
-                if (remoteVersionCode > currentCode && apkUrl.isNotBlank()) {
-                    return@withContext UpdateCheckResult.UpdateAvailable(
-                        AppUpdateInfo(
-                            versionCode = remoteVersionCode,
-                            versionName = remoteVersionName.ifBlank { "Nova Versão" },
-                            apkUrl = apkUrl,
-                            releaseNotes = releaseNotes,
-                            isMandatory = isMandatory
-                        )
+                if (remoteVersionCode > 0 && apkUrl.isNotBlank()) {
+                    bestRemote = AppUpdateInfo(
+                        versionCode = remoteVersionCode,
+                        versionName = remoteVersionName.ifBlank { "Nova Versão" },
+                        apkUrl = apkUrl,
+                        releaseNotes = releaseNotes,
+                        isMandatory = isMandatory
                     )
-                } else if (remoteVersionCode > 0) {
-                    return@withContext UpdateCheckResult.UpToDate(currentName)
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Consulta via Firestore falhou (${e.message}). Acionando fallback direto via HTTP...", e)
+            Log.w(TAG, "Consulta via Firestore falhou (${e.message}). Seguindo com JSON direto...", e)
         }
 
-        // 2. Fallback resiliente via HTTP direto (GitHub / CDN)
+        // 2. Consulta também o JSON direto no GitHub para garantir a versão mais alta
         try {
             val fallbackUrls = listOf(
                 "https://raw.githubusercontent.com/Carlosaugt7/ZyveronPlay/main/app-update.json"
@@ -97,34 +91,26 @@ object AppUpdateManager {
             for (url in fallbackUrls) {
                 try {
                     val request = Request.Builder().url(url).build()
-                    val response = httpClient.newCall(request).execute()
-                    if (response.isSuccessful) {
-                        val bodyStr = response.body?.string() ?: ""
-                        if (bodyStr.isNotBlank()) {
-                            val json = org.json.JSONObject(bodyStr)
-                            val remoteCode = json.optInt("versionCode", 0)
-                            val remoteName = json.optString("versionName", "")
-                            val apkUrl = json.optString("apkUrl", DEFAULT_FALLBACK_APK_URL)
-                            val notes = json.optString("releaseNotes", "Melhorias gerais e estabilidade.")
-                            val mandatory = json.optBoolean("isMandatory", false)
+                    httpClient.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val bodyStr = response.body?.string() ?: ""
+                            if (bodyStr.isNotBlank()) {
+                                val json = org.json.JSONObject(bodyStr)
+                                val remoteCode = json.optInt("versionCode", 0)
+                                val remoteName = json.optString("versionName", "")
+                                val apkUrl = json.optString("apkUrl", DEFAULT_FALLBACK_APK_URL)
+                                val notes = json.optString("releaseNotes", "Melhorias gerais e estabilidade.")
+                                val mandatory = json.optBoolean("isMandatory", false)
 
-                            val currentCode = BuildConfig.VERSION_CODE
-                            val currentName = BuildConfig.VERSION_NAME
-
-                            Log.d(TAG, "[HTTP Fallback] Versão instalada: $currentCode | Remota: $remoteCode")
-
-                            if (remoteCode > currentCode && apkUrl.isNotBlank()) {
-                                return@withContext UpdateCheckResult.UpdateAvailable(
-                                    AppUpdateInfo(
+                                if (remoteCode > (bestRemote?.versionCode ?: 0) && apkUrl.isNotBlank()) {
+                                    bestRemote = AppUpdateInfo(
                                         versionCode = remoteCode,
                                         versionName = remoteName.ifBlank { "Nova Versão" },
                                         apkUrl = apkUrl,
                                         releaseNotes = notes,
                                         isMandatory = mandatory
                                     )
-                                )
-                            } else if (remoteCode > 0) {
-                                return@withContext UpdateCheckResult.UpToDate(currentName)
+                                }
                             }
                         }
                     }
@@ -132,10 +118,18 @@ object AppUpdateManager {
                     Log.w(TAG, "Falha no fallback HTTP $url: ${httpEx.message}")
                 }
             }
-            UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
         } catch (e: Exception) {
-            Log.e(TAG, "Erro geral ao verificar atualizações", e)
-            UpdateCheckResult.Error("Não foi possível verificar atualizações: ${e.localizedMessage ?: "Falha de conexão"}")
+            Log.e(TAG, "Erro ao verificar atualizações HTTP", e)
+            if (bestRemote == null) {
+                return@withContext UpdateCheckResult.Error("Não foi possível verificar atualizações: ${e.localizedMessage ?: "Falha de conexão"}")
+            }
+        }
+
+        val candidate = bestRemote
+        return@withContext if (candidate != null && candidate.versionCode > currentCode) {
+            UpdateCheckResult.UpdateAvailable(candidate)
+        } else {
+            UpdateCheckResult.UpToDate(currentName)
         }
     }
 

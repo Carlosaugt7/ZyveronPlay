@@ -433,6 +433,9 @@ fun MainContent(
                         MovieDetailScreen(
                             vod = screen.vod,
                             repository = repository,
+                            serverDns = cleanDns,
+                            username = state.username,
+                            password = state.password,
                             onPlayMovie = { vod, startPos ->
                                 currentScreen = AppScreen.MoviePlayer(vod, startPos, screen.categoryId)
                             },

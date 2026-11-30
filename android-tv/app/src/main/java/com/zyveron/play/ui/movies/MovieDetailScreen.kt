@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.zyveron.play.data.local.VodEntity
+import com.zyveron.play.data.repository.VodRealInfo
 import com.zyveron.play.data.repository.ZyveronRepository
 import com.zyveron.play.ui.components.TvTouchCard
 import com.zyveron.play.ui.theme.AccentEmerald
@@ -54,16 +57,24 @@ import kotlinx.coroutines.launch
 fun MovieDetailScreen(
     vod: VodEntity,
     repository: ZyveronRepository,
+    serverDns: String = "",
+    username: String = "",
+    password: String = "",
     onPlayMovie: (VodEntity, startPositionMs: Long) -> Unit,
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var isFavoriteState by remember { mutableStateOf(vod.isFavorite) }
     var savedProgressMs by remember { mutableStateOf(0L) }
+    var vodInfo by remember { mutableStateOf<VodRealInfo?>(null) }
+    var isLoadingSynopsis by remember { mutableStateOf(true) }
     val playButtonFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(vod.streamId) {
         savedProgressMs = repository.getVodProgress(vod.streamId)
+        isLoadingSynopsis = true
+        vodInfo = repository.getVodRealInfo(serverDns, username, password, vod.streamId, vod.name)
+        isLoadingSynopsis = false
         delay(200)
         try {
             playButtonFocusRequester.requestFocus()
@@ -161,9 +172,10 @@ fun MovieDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (!vod.year.isNullOrBlank()) {
+                                val displayYear = vodInfo?.releaseDate?.take(4)?.takeIf { it.isNotBlank() } ?: vod.year
+                                if (!displayYear.isNullOrBlank()) {
                                     Text(
-                                        text = vod.year,
+                                        text = displayYear,
                                         color = TextSecondary,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -174,9 +186,10 @@ fun MovieDetailScreen(
                                     )
                                 }
 
-                                if (!vod.rating.isNullOrBlank()) {
+                                val displayRating = vodInfo?.rating?.takeIf { it.isNotBlank() && it != "0" } ?: vod.rating
+                                if (!displayRating.isNullOrBlank()) {
                                     Text(
-                                        text = "★ ${vod.rating}",
+                                        text = "★ $displayRating",
                                         color = AccentSky,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -184,6 +197,22 @@ fun MovieDetailScreen(
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(BgSurfaceDark)
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                if (!vodInfo?.genre.isNullOrBlank()) {
+                                    Text(
+                                        text = vodInfo?.genre.orEmpty(),
+                                        color = AccentSky,
+                                        fontSize = 11.sp
+                                    )
+                                }
+
+                                if (!vodInfo?.duration.isNullOrBlank()) {
+                                    Text(
+                                        text = vodInfo?.duration.orEmpty(),
+                                        color = TextSecondary,
+                                        fontSize = 11.sp
                                     )
                                 }
 
@@ -197,17 +226,11 @@ fun MovieDetailScreen(
                                         .background(AccentEmerald.copy(alpha = 0.15f))
                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
-
-                                Text(
-                                    text = "Full HD 1080p",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Sinopse
+                            // Sinopse Real
                             Text(
                                 text = "Sinopse",
                                 fontSize = 14.sp,
@@ -215,12 +238,32 @@ fun MovieDetailScreen(
                                 color = TextPrimary
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Aproveite a transmissão em alta definição. Selecione uma das opções abaixo para iniciar a reprodução com navegação completa por cenas (avanço e retrocesso de 10s) pelo controle remoto.",
-                                fontSize = 13.sp,
-                                color = TextSecondary,
-                                lineHeight = 18.sp
-                            )
+                            val realPlot = vodInfo?.plot.orEmpty()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(
+                                    text = when {
+                                        isLoadingSynopsis -> "Carregando sinopse..."
+                                        realPlot.isNotBlank() -> realPlot
+                                        else -> "Sinopse não disponibilizada pelo servidor para este título."
+                                    },
+                                    fontSize = 13.sp,
+                                    color = TextSecondary,
+                                    lineHeight = 18.sp
+                                )
+                                if (!vodInfo?.cast.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Elenco: ${vodInfo?.cast}",
+                                        fontSize = 11.sp,
+                                        color = AccentSky
+                                    )
+                                }
+                            }
                         }
 
                         // Botões de Ação D-Pad

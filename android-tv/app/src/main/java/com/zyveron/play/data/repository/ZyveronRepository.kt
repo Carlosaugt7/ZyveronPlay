@@ -36,6 +36,16 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 
+data class VodRealInfo(
+    val plot: String = "",
+    val genre: String = "",
+    val releaseDate: String = "",
+    val duration: String = "",
+    val rating: String = "",
+    val cast: String = "",
+    val director: String = ""
+)
+
 class ZyveronRepository(private val context: Context) {
 
     private val channelDao: ChannelDao = ZyveronDatabase.getInstance(context).channelDao()
@@ -947,6 +957,139 @@ class ZyveronRepository(private val context: Context) {
         } catch (e: Exception) {
             Log.e("ZyveronRepo", "Erro ao carregar episódios da série $seriesId", e)
             Result.failure(e)
+        }
+    }
+
+    suspend fun getVodRealInfo(
+        serverDns: String,
+        username: String,
+        password: String,
+        vodId: Int,
+        fallbackTitle: String
+    ): VodRealInfo = withContext(Dispatchers.IO) {
+        var result = VodRealInfo()
+        if (serverDns.isNotBlank() && username.isNotBlank()) {
+            try {
+                val cleanDns = UrlHelper.normalizeUrl(serverDns)
+                val encUser = java.net.URLEncoder.encode(username.trim(), "UTF-8")
+                val encPass = java.net.URLEncoder.encode(password.trim(), "UTF-8")
+                val url = "$cleanDns/player_api.php?username=$encUser&password=$encPass&action=get_vod_info&vod_id=$vodId"
+                val request = Request.Builder().url(url).build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val json = JSONObject(response.body?.string() ?: "{}")
+                        val info = json.optJSONObject("info")
+                        if (info != null) {
+                            val plot = info.optString("plot", "").ifBlank {
+                                info.optString("description", "").ifBlank {
+                                    info.optString("overview", "")
+                                }
+                            }.trim()
+                            result = VodRealInfo(
+                                plot = plot,
+                                genre = info.optString("genre", "").trim(),
+                                releaseDate = info.optString("releasedate", "").ifBlank {
+                                    info.optString("releaseDate", "")
+                                }.trim(),
+                                duration = info.optString("duration", "").trim(),
+                                rating = info.optString("rating", "").trim(),
+                                cast = info.optString("cast", "").ifBlank {
+                                    info.optString("actors", "")
+                                }.trim(),
+                                director = info.optString("director", "").trim()
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("ZyveronRepo", "Aviso ao buscar get_vod_info $vodId: ${e.message}")
+            }
+        }
+
+        if (result.plot.isBlank()) {
+            val wikiPlot = fetchWikipediaSynopsis(fallbackTitle, isSeries = false)
+            if (wikiPlot.isNotBlank()) {
+                result = result.copy(plot = wikiPlot)
+            }
+        }
+        result
+    }
+
+    suspend fun getSeriesRealPlot(
+        serverDns: String,
+        username: String,
+        password: String,
+        seriesId: Int,
+        fallbackTitle: String,
+        existingPlot: String?
+    ): String = withContext(Dispatchers.IO) {
+        val initial = existingPlot?.trim().orEmpty()
+        if (initial.isNotBlank() && !initial.equals("null", ignoreCase = true)) {
+            return@withContext initial
+        }
+
+        var apiPlot = ""
+        if (serverDns.isNotBlank() && username.isNotBlank()) {
+            try {
+                val cleanDns = UrlHelper.normalizeUrl(serverDns)
+                val encUser = java.net.URLEncoder.encode(username.trim(), "UTF-8")
+                val encPass = java.net.URLEncoder.encode(password.trim(), "UTF-8")
+                val url = "$cleanDns/player_api.php?username=$encUser&password=$encPass&action=get_series_info&series_id=$seriesId"
+                val request = Request.Builder().url(url).build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val json = JSONObject(response.body?.string() ?: "{}")
+                        val info = json.optJSONObject("info")
+                        apiPlot = info?.optString("plot", "")?.trim().orEmpty()
+                        if (apiPlot.equals("null", ignoreCase = true)) apiPlot = ""
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("ZyveronRepo", "Aviso ao buscar sinopse série $seriesId: ${e.message}")
+            }
+        }
+
+        if (apiPlot.isNotBlank()) return@withContext apiPlot
+        fetchWikipediaSynopsis(fallbackTitle, isSeries = true)
+    }
+
+    private fun fetchWikipediaSynopsis(rawTitle: String, isSeries: Boolean): String {
+        val cleanTitle = rawTitle
+            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), " ")
+            .replace(Regex("\\b(DUB|LEG|DUBLADO|LEGENDADO|4K|FHD|HD|SD|CAM|WEB-DL)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleanTitle.length < 2) return ""
+        val query = if (isSeries) "$cleanTitle série" else "$cleanTitle filme"
+        return try {
+            val encQ = java.net.URLEncoder.encode(query, "UTF-8")
+            val searchUrl = "https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encQ&srlimit=1&format=json"
+            val req1 = Request.Builder().url(searchUrl).header("User-Agent", "ZyveronPlay/2.9").build()
+            var pageTitle = ""
+            client.newCall(req1).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val root = JSONObject(resp.body?.string() ?: "{}")
+                    val arr = root.optJSONObject("query")?.optJSONArray("search")
+                    if (arr != null && arr.length() > 0) {
+                        pageTitle = arr.getJSONObject(0).optString("title", "")
+                    }
+                }
+            }
+            if (pageTitle.isBlank()) return ""
+            val encT = java.net.URLEncoder.encode(pageTitle, "UTF-8")
+            val extractUrl = "https://pt.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsentences=4&titles=$encT&format=json"
+            val req2 = Request.Builder().url(extractUrl).header("User-Agent", "ZyveronPlay/2.9").build()
+            client.newCall(req2).execute().use { resp ->
+                if (!resp.isSuccessful) return ""
+                val root = JSONObject(resp.body?.string() ?: "{}")
+                val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return ""
+                val keys = pages.keys()
+                if (!keys.hasNext()) return ""
+                val pageObj = pages.optJSONObject(keys.next()) ?: return ""
+                pageObj.optString("extract", "").trim()
+            }
+        } catch (_: Exception) {
+            ""
         }
     }
 }

@@ -72,6 +72,7 @@ fun SeriesDetailScreen(
     var seasonsData by remember { mutableStateOf<List<SeasonEpisodes>>(emptyList()) }
     var selectedSeasonIndex by remember { mutableIntStateOf(0) }
     var isLoadingEpisodes by remember { mutableStateOf(true) }
+    var realPlot by remember { mutableStateOf(series.plot?.takeIf { it.isNotBlank() && !it.equals("null", true) }.orEmpty()) }
 
     LaunchedEffect(series.seriesId) {
         isLoadingEpisodes = true
@@ -85,6 +86,9 @@ fun SeriesDetailScreen(
             seasonsData = result.getOrDefault(emptyList())
         }
         isLoadingEpisodes = false
+        if (realPlot.isBlank()) {
+            realPlot = repository.getSeriesRealPlot(serverDns, username, password, series.seriesId, series.name, series.plot)
+        }
     }
 
     val currentSeason = seasonsData.getOrNull(selectedSeasonIndex)
@@ -170,12 +174,12 @@ fun SeriesDetailScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Sinopse
+                        // Sinopse Real
                         Text(
-                            text = series.plot ?: "Sem sinopse disponível para esta série.",
+                            text = realPlot.ifBlank { "Sinopse não disponibilizada pelo servidor para esta série." },
                             color = TextSecondary,
                             fontSize = 12.sp,
-                            maxLines = 4,
+                            maxLines = 5,
                             overflow = TextOverflow.Ellipsis
                         )
 
