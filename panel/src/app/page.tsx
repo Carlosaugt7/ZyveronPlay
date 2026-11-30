@@ -42,6 +42,8 @@ export default function DashboardPage() {
   const [otaApkUrl, setOtaApkUrl] = useState("https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk");
   const [otaNotes, setOtaNotes] = useState("Versão 2.9.6: Failover automático de DNS em erro 404 e correção definitiva na Lista 2.");
   const [otaSavedSuccess, setOtaSavedSuccess] = useState(false);
+  const [otaError, setOtaError] = useState<string | null>(null);
+  const [otaSaving, setOtaSaving] = useState(false);
   const [publishedOta, setPublishedOta] = useState<{ versionCode: number; versionName: string } | null>(null);
 
   const loadData = () => {
@@ -91,20 +93,22 @@ export default function DashboardPage() {
         };
 
     FirestoreSync.fetchAppUpdate(target).then((info) => {
-      if (info && info.versionCode >= defaults.versionCode) {
-        setPublishedOta(info);
-        setOtaVersionCode(info.versionCode);
-        setOtaVersionName(info.versionName);
-        setOtaNotes(info.releaseNotes || "");
-        setOtaApkUrl(info.apkUrl || defaults.apkUrl);
+      if (info && info.versionCode) {
+        setPublishedOta({ versionCode: info.versionCode, versionName: info.versionName });
+        if (info.versionCode >= defaults.versionCode) {
+          setOtaVersionCode(info.versionCode);
+          setOtaVersionName(info.versionName);
+          setOtaNotes(info.releaseNotes || "");
+          setOtaApkUrl(info.apkUrl || defaults.apkUrl);
+          return;
+        }
       } else {
-        setOtaVersionCode(defaults.versionCode);
-        setOtaVersionName(defaults.versionName);
-        setOtaApkUrl(info?.apkUrl || defaults.apkUrl);
-        setOtaNotes(defaults.releaseNotes);
-        setPublishedOta({ versionCode: defaults.versionCode, versionName: defaults.versionName });
-        FirestoreSync.syncAppUpdate({ ...defaults, isMandatory: false }, target);
+        setPublishedOta(null);
       }
+      setOtaVersionCode(defaults.versionCode);
+      setOtaVersionName(defaults.versionName);
+      setOtaApkUrl(info?.apkUrl || defaults.apkUrl);
+      setOtaNotes(defaults.releaseNotes);
     });
   };
 
@@ -119,7 +123,11 @@ export default function DashboardPage() {
 
   const handleSaveOtaUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await FirestoreSync.syncAppUpdate(
+    setOtaSaving(true);
+    setOtaSavedSuccess(false);
+    setOtaError(null);
+
+    const res = await FirestoreSync.syncAppUpdate(
       {
         versionCode: Number(otaVersionCode),
         versionName: otaVersionName.trim(),
@@ -129,12 +137,23 @@ export default function DashboardPage() {
       },
       otaTargetApp
     );
+
+    setOtaSaving(false);
+    if (!res.ok) {
+      const raw = res.error || "Erro desconhecido";
+      const friendly = raw.toLowerCase().includes("resource-exhausted") || raw.toLowerCase().includes("quota")
+        ? "Cota diária de gravações do Firebase atingida (RESOURCE_EXHAUSTED). Aguarde o reset diário do plano gratuito, migre para o plano Blaze ou edite direto no Firebase Console → system_config."
+        : `Falha ao publicar no Firebase: ${raw}`;
+      setOtaError(friendly);
+      return;
+    }
+
     setPublishedOta({
       versionCode: Number(otaVersionCode),
       versionName: otaVersionName.trim(),
     });
     setOtaSavedSuccess(true);
-    setTimeout(() => setOtaSavedSuccess(false), 4000);
+    setTimeout(() => setOtaSavedSuccess(false), 5000);
   };
 
   const activeDevices = devices.filter((d) => d.status === "active").length;
@@ -473,9 +492,10 @@ export default function DashboardPage() {
               <div className="md:col-span-3 flex items-end">
                 <button
                   type="submit"
-                  className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs tracking-tight transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950"
+                  disabled={otaSaving}
+                  className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-xs tracking-tight transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950"
                 >
-                  <Download className="w-3.5 h-3.5" /> Publicar Versão para TVs
+                  <Download className="w-3.5 h-3.5" /> {otaSaving ? "Publicando..." : "Publicar Versão para TVs"}
                 </button>
               </div>
 
@@ -496,6 +516,13 @@ export default function DashboardPage() {
             {otaSavedSuccess && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> Versão OTA publicada no Firestore! Aparelhos conectados receberão esta atualização ao checar no menu Ajustes.
+              </div>
+            )}
+
+            {otaError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>{otaError}</span>
               </div>
             )}
           </div>

@@ -157,7 +157,7 @@ export const FirestoreSync = {
   async syncAppUpdate(
     info: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean },
     appTarget: "play" | "plus" = "play"
-  ) {
+  ): Promise<{ ok: boolean; error?: string }> {
     try {
       const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
       const ref = doc(firestore, "system_config", docId);
@@ -170,8 +170,11 @@ export const FirestoreSync = {
         updatedAt: new Date().toISOString()
       }, { merge: true });
       console.log(`[Firestore] Configuração de atualização OTA (${appTarget}) salva: v${info.versionName} (${info.versionCode})`);
-    } catch (e) {
+      return { ok: true };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
       console.error("[Firestore] Erro ao sincronizar app_update:", e);
+      return { ok: false, error: msg };
     }
   },
 
