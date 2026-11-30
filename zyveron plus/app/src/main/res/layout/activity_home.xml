@@ -81,15 +81,18 @@
                 <LinearLayout
                     android:id="@+id/wifiBadge"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="14dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/card_focus_bg"
+                    android:focusable="true"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="8dp">
 
                     <ImageView
                         android:id="@+id/wifiIcon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:src="@drawable/ic_wifi_signal" />
 
                     <LinearLayout
@@ -104,7 +107,7 @@
                             android:layout_height="wrap_content"
                             android:text="Conectado"
                             android:textColor="#FFFFFF"
-                            android:textSize="11sp"
+                            android:textSize="10.5sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -113,18 +116,48 @@
                             android:layout_height="wrap_content"
                             android:text="--%"
                             android:textColor="#9CB0CC"
-                            android:textSize="10sp" />
+                            android:textSize="9.5sp" />
                     </LinearLayout>
+                </LinearLayout>
+
+                <!-- Botão Recarregar / Sincronizar Lista -->
+                <LinearLayout
+                    android:id="@+id/btnRefreshHome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/card_focus_bg"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="9dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔄"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Sincronizar"
+                        android:textColor="#38BDF8"
+                        android:textSize="8.5sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Clima por IP -->
                 <LinearLayout
                     android:id="@+id/weatherBadge"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="14dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/card_focus_bg"
+                    android:focusable="true"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="8dp">
 
                     <TextView
                         android:id="@+id/weatherEmoji"
@@ -145,7 +178,7 @@
                             android:layout_height="wrap_content"
                             android:text="--°C"
                             android:textColor="#FFFFFF"
-                            android:textSize="12sp"
+                            android:textSize="11.5sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -154,7 +187,7 @@
                             android:layout_height="wrap_content"
                             android:text="Localizando..."
                             android:textColor="#9CB0CC"
-                            android:textSize="9.5sp" />
+                            android:textSize="9sp" />
                     </LinearLayout>
                 </LinearLayout>
 

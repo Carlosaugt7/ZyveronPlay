@@ -147,7 +147,7 @@ object PanelApi {
     }
 
     suspend fun fetchSports(url: String = ""): List<SportMatch> = withContext(Dispatchers.IO) {
-        if (url.isNotBlank()) {
+        if (url.isNotBlank() && !url.contains("vortexmax.loja-am.top", ignoreCase = true)) {
             val custom = runCatching {
                 val req = Request.Builder().url(url).build()
                 client.newCall(req).execute().use { resp ->
@@ -172,20 +172,16 @@ object PanelApi {
     private suspend fun fetchEspnSports(): List<SportMatch> = coroutineScope {
         val leagues = listOf(
             "bra.1" to "Brasileirão Série A",
+            "bra.2" to "Brasileirão Série B",
             "conmebol.libertadores" to "Copa Libertadores",
+            "conmebol.sudamericana" to "Copa Sul-Americana",
             "uefa.champions" to "Champions League",
             "eng.1" to "Premier League",
             "esp.1" to "La Liga",
             "ita.1" to "Campeonato Italiano",
-            "mex.1" to "Campeonato Mexicano"
+            "ger.1" to "Bundesliga",
+            "fra.1" to "Ligue 1"
         )
-
-        val cal = java.util.Calendar.getInstance()
-        val fmtParam = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
-        val todayStr = fmtParam.format(cal.time)
-        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
-        val tomorrowStr = fmtParam.format(cal.time)
-        val datesRange = "$todayStr-$tomorrowStr"
 
         val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
@@ -196,22 +192,21 @@ object PanelApi {
         val localDayFmt = java.text.SimpleDateFormat("dd/MM", java.util.Locale("pt", "BR"))
         val localTimeFmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR"))
         val todayLabel = localDayFmt.format(java.util.Date())
-        val tomorrowDate = java.util.Date(System.currentTimeMillis() + 86400_000L)
-        val tomorrowLabel = localDayFmt.format(tomorrowDate)
+        val tomorrowLabel = localDayFmt.format(java.util.Date(System.currentTimeMillis() + 86400_000L))
 
         val deferreds = leagues.map { (slug, fallbackLeague) ->
             async {
                 runCatching {
-                    val espnUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$datesRange"
-                    val req = Request.Builder().url(espnUrl).build()
+                    val espnUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard"
+                    val req = Request.Builder().url(espnUrl).header("User-Agent", "Mozilla/5.0").build()
                     client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@runCatching emptyList<SportMatch>()
+                        if (!resp.isSuccessful) return@runCatching emptyList<Pair<Int, SportMatch>>()
                         val body = resp.body?.string().orEmpty()
-                        if (body.isBlank()) return@runCatching emptyList<SportMatch>()
+                        if (body.isBlank()) return@runCatching emptyList<Pair<Int, SportMatch>>()
                         val root = JsonParser.parseString(body).asJsonObject
                         val leagueName = root.getAsJsonArray("leagues")
                             ?.firstOrNull()?.asJsonObject?.get("name")?.asString ?: fallbackLeague
-                        val events = root.getAsJsonArray("events") ?: return@runCatching emptyList<SportMatch>()
+                        val events = root.getAsJsonArray("events") ?: return@runCatching emptyList<Pair<Int, SportMatch>>()
 
                         events.mapNotNull { evEl ->
                             val ev = evEl.asJsonObject
@@ -236,19 +231,20 @@ object PanelApi {
                             val parsedDate = runCatching { isoFmt.parse(rawDate) }.getOrNull()
                                 ?: runCatching { isoSecFmt.parse(rawDate) }.getOrNull()
 
-                            val timeLabel = when (state) {
+                            val isToday = parsedDate != null && localDayFmt.format(parsedDate) == todayLabel
+                            val (priority, timeLabel) = when (state) {
                                 "in" -> {
                                     val hs = homeObj.get("score")?.asString ?: "0"
                                     val aws = awayObj.get("score")?.asString ?: "0"
-                                    "AO VIVO • $hs x $aws"
+                                    0 to "AO VIVO • $hs x $aws"
                                 }
                                 "post" -> {
                                     val hs = homeObj.get("score")?.asString ?: "0"
                                     val aws = awayObj.get("score")?.asString ?: "0"
-                                    "Encerrado • $hs x $aws"
+                                    (if (isToday) 2 else 4) to "Encerrado • $hs x $aws"
                                 }
                                 else -> {
-                                    if (parsedDate != null) {
+                                    val lbl = if (parsedDate != null) {
                                         val dStr = localDayFmt.format(parsedDate)
                                         val hStr = localTimeFmt.format(parsedDate)
                                         when (dStr) {
@@ -257,10 +253,11 @@ object PanelApi {
                                             else -> "$dStr • $hStr"
                                         }
                                     } else "Em breve"
+                                    (if (isToday) 1 else 3) to lbl
                                 }
                             }
 
-                            SportMatch(
+                            priority to SportMatch(
                                 campeonato = leagueName,
                                 time_casa = homeName,
                                 time_fora = awayName,
@@ -274,6 +271,6 @@ object PanelApi {
             }
         }
 
-        deferreds.awaitAll().flatten()
+        deferreds.awaitAll().flatten().sortedBy { it.first }.map { it.second }
     }
 }

@@ -186,33 +186,43 @@ object FirebaseDeviceService {
             return PlusAuthState.Unregistered(mac, key)
         }
 
-        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in playlists.indices) it else 0 }
-        var activePl = playlists[idx]
+        val resolvedPlaylists = mutableListOf<PlusPlaylistAccount>()
+        for (pl in playlists) {
+            var updated = pl
+            if (pl.serverId.isNotBlank()) {
+                try {
+                    val srvSnap = firestore.collection("servers").document(pl.serverId).get().await()
+                    if (srvSnap.exists()) {
+                        val srvName = srvSnap.getString("name")?.takeIf { it.isNotBlank() } ?: pl.serverName
+                        val srvDns = extractDns(srvSnap, "activeDns", "serverDns", "dns", "url")
+                        val fallbacks = ((srvSnap.get("fallbackDns") as? List<*>)
+                            ?.mapNotNull { normalizeUrl(it?.toString()) }
+                            ?.filter { it.isNotBlank() }) ?: emptyList()
+
+                        updated = pl.copy(
+                            serverName = srvName,
+                            serverDns = if (srvDns.isNotBlank()) srvDns else pl.serverDns,
+                            fallbackDns = fallbacks
+                        )
+                    }
+                } catch (_: Exception) {}
+            }
+            if (updated.serverDns.isNotBlank()) {
+                resolvedPlaylists.add(updated)
+            }
+        }
+
+        if (resolvedPlaylists.isEmpty()) {
+            return PlusAuthState.Unregistered(mac, key)
+        }
+
+        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in resolvedPlaylists.indices) it else 0 }
+        val activePl = resolvedPlaylists[idx]
 
         if (isExpired(activePl.expirationDate)) {
             return PlusAuthState.Expired(mac, activePl.expirationDate)
         }
 
-        if (activePl.serverId.isNotBlank()) {
-            try {
-                val srvSnap = firestore.collection("servers").document(activePl.serverId).get().await()
-                if (srvSnap.exists()) {
-                    val srvName = srvSnap.getString("name")?.takeIf { it.isNotBlank() } ?: activePl.serverName
-                    val srvDns = extractDns(srvSnap, "activeDns", "serverDns", "dns", "url")
-                    val fallbacks = ((srvSnap.get("fallbackDns") as? List<*>)
-                        ?.mapNotNull { normalizeUrl(it?.toString()) }
-                        ?.filter { it.isNotBlank() }) ?: emptyList()
-
-                    activePl = activePl.copy(
-                        serverName = srvName,
-                        serverDns = if (srvDns.isNotBlank()) srvDns else activePl.serverDns,
-                        fallbackDns = fallbacks
-                    )
-                }
-            } catch (_: Exception) {}
-        }
-
-        val updatedList = playlists.mapIndexed { i, p -> if (i == idx) activePl else p }
         val activeState = PlusAuthState.Active(
             mac = mac,
             serverName = activePl.serverName,
@@ -221,7 +231,7 @@ object FirebaseDeviceService {
             username = activePl.username,
             password = activePl.password,
             expirationDate = activePl.expirationDate,
-            playlists = updatedList,
+            playlists = resolvedPlaylists,
             activePlaylistIndex = idx
         )
         persistActiveToSession(context, activeState)
@@ -242,8 +252,14 @@ object FirebaseDeviceService {
             return
         }
 
-        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in playlists.indices) it else 0 }
-        val activePl = playlists[idx]
+        val validPlaylists = playlists.filter { it.serverDns.isNotBlank() || it.serverId.isNotBlank() }
+        if (validPlaylists.isEmpty()) {
+            _authState.value = PlusAuthState.Unregistered(mac, key)
+            return
+        }
+
+        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in validPlaylists.indices) it else 0 }
+        val activePl = validPlaylists[idx]
 
         if (isExpired(activePl.expirationDate)) {
             _authState.value = PlusAuthState.Expired(mac, activePl.expirationDate)
@@ -258,7 +274,7 @@ object FirebaseDeviceService {
             username = activePl.username,
             password = activePl.password,
             expirationDate = activePl.expirationDate,
-            playlists = playlists,
+            playlists = validPlaylists,
             activePlaylistIndex = idx
         )
         persistActiveToSession(context, state)
@@ -266,7 +282,7 @@ object FirebaseDeviceService {
         reportHeartbeat(mac)
 
         if (activePl.serverId.isNotBlank()) {
-            listenToServer(context, activePl.serverId, mac, playlists, idx)
+            listenToServer(context, activePl.serverId, mac, validPlaylists, idx)
         }
     }
 
@@ -359,7 +375,7 @@ object FirebaseDeviceService {
             )
         }
 
-        return list.filter { it.serverDns.isNotBlank() }
+        return list.filter { it.serverDns.isNotBlank() || it.serverId.isNotBlank() }
     }
 
     private fun persistActiveToSession(context: Context, state: PlusAuthState.Active) {
@@ -386,7 +402,7 @@ object FirebaseDeviceService {
                     "isOnline" to true,
                     "lastSeen" to nowMs,
                     "lastSeenIso" to nowIso,
-                    "appVersion" to "Plus 3.0.0"
+                    "appVersion" to "Plus 3.0.1"
                 ),
                 SetOptions.merge()
             )

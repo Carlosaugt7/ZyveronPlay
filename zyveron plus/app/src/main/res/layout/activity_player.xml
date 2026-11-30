@@ -11,17 +11,17 @@
         android:layout_height="match_parent"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
-        app:use_controller="true" />
+        app:use_controller="false" />
 
-    <!-- Banner OSD Superior (Nome do Canal e Atalhos de Troca) -->
+    <!-- Banner OSD Superior -->
     <LinearLayout
         android:id="@+id/playerOsdBanner"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_margin="20dp"
-        android:background="#CC0B0D18"
+        android:background="#D9071022"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="18dp"
         android:paddingVertical="10dp">
 
         <TextView
@@ -37,43 +37,214 @@
             android:id="@+id/playerHint"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="▲ Próximo Canal  •  ▼ Canal Anterior  •  ◀ Categorias/Canais  •  Voltar Sair"
+            android:textColor="#38BDF8"
+            android:textSize="11.5sp" />
+
+        <TextView
+            android:id="@+id/playerNextPrevHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="▲▼ Trocar Canal  •  OK Lista Rápida  •  Voltar Sair"
-            android:textColor="#F5D061"
-            android:textSize="11sp"
+            android:textColor="#9CB0CC"
+            android:textSize="10.5sp"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Painel Lateral Rápido para Troca de Canal (Zapping) -->
+    <!-- Painel Lateral 2 Colunas (TV ao Vivo: Categorias + Canais + Favoritar) -->
     <LinearLayout
         android:id="@+id/quickChannelPanel"
-        android:layout_width="340dp"
+        android:layout_width="560dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="#EA0A0B14"
+        android:background="#F0060E1E"
         android:orientation="vertical"
         android:padding="16dp"
         android:visibility="gone">
 
-        <TextView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="TROCAR CANAL"
-            android:textColor="#F5D061"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="CATEGORIAS &amp; CANAIS"
+                android:textColor="#38BDF8"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnPlayerFavChannel"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="☆ Favoritar"
+                android:textColor="#F5D061"
+                android:textSize="11.5sp" />
+
+            <Button
+                android:id="@+id/btnQuickPanelClose"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="✕ Fechar"
+                android:textColor="#FFFFFF"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerQuickCategories"
+                android:layout_width="225dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="10dp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerQuickChannels"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Barra Inferior de Controles para Filmes e Séries (-10s, Play/Pause, +10s, Ep. Anterior, Próximo Ep.) -->
+    <LinearLayout
+        android:id="@+id/vodControlBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="#E6060E1E"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:text="Escolha outro canal ou pressione Voltar"
-            android:textColor="#9CB0CC"
-            android:textSize="11sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerQuickChannels"
+            <TextView
+                android:id="@+id/vodTimePosition"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ProgressBar
+                android:id="@+id/vodTimeProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="0dp"
+                android:layout_height="6dp"
+                android:layout_marginHorizontal="12dp"
+                android:layout_weight="1"
+                android:max="1000"
+                android:progressTint="#38BDF8" />
+
+            <TextView
+                android:id="@+id/vodTimeDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00"
+                android:textColor="#9CB0CC"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnPrevEpisode"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="⏮ Ep. Anterior"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnRewind10"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="⏪ -10s"
+                android:textColor="#38BDF8"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnPlayPause"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#0284C7"
+                android:focusable="true"
+                android:paddingHorizontal="20dp"
+                android:text="⏸ Pausar"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnForward10"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="+10s ⏩"
+                android:textColor="#38BDF8"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnNextEpisode"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#22C55E"
+                android:focusable="true"
+                android:text="Próximo Ep. ⏭"
+                android:textColor="#050508"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnVodPlayerBack"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:backgroundTint="#331B24"
+                android:focusable="true"
+                android:text="← Voltar"
+                android:textColor="#FCA5A5"
+                android:textSize="12sp" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

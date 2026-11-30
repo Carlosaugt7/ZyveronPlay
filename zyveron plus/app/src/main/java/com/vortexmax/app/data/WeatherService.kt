@@ -31,10 +31,10 @@ object WeatherService {
         "são paulo" to "SP", "sergipe" to "SE", "tocantins" to "TO"
     )
 
-    suspend fun fetchCurrentWeather(context: Context): WeatherInfo? = withContext(Dispatchers.IO) {
+    suspend fun fetchCurrentWeather(context: Context, forceRefresh: Boolean = false): WeatherInfo? = withContext(Dispatchers.IO) {
         val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         val cachedAt = prefs.getLong("ts", 0L)
-        if (System.currentTimeMillis() - cachedAt < CACHE_TTL_MS) {
+        if (!forceRefresh && System.currentTimeMillis() - cachedAt < CACHE_TTL_MS) {
             val t = prefs.getString("temp", null)
             val c = prefs.getString("city", null)
             val e = prefs.getString("emoji", "⛅") ?: "⛅"

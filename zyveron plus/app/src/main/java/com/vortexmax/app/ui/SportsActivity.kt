@@ -20,6 +20,11 @@ class SportsActivity : AppCompatActivity() {
 
         val todayOnly = intent.getBooleanExtra("today_only", false)
         binding.listHeader.text = if (todayOnly) "Jogos de Hoje (Ao Vivo e Programação)" else "Agenda de Jogos (Hoje e Amanhã)"
+        binding.btnListBack.setOnClickListener { finish() }
+        binding.btnListHome.setOnClickListener {
+            startActivity(android.content.Intent(this, HomeActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            finish()
+        }
         binding.recyclerList.layoutManager = GridLayoutManager(this, 3)
 
         val cfg = SessionStore.cachedConfig

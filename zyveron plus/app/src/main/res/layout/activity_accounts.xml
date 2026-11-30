@@ -38,12 +38,24 @@
                     android:textStyle="bold" />
 
                 <Button
+                    android:id="@+id/btnSyncAccounts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:backgroundTint="#0284C7"
+                    android:focusable="true"
+                    android:text="🔄 Sincronizar / Recarregar"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <Button
                     android:id="@+id/btnBackAccounts"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
                     android:backgroundTint="#1E293B"
                     android:focusable="true"
-                    android:text="← Voltar"
+                    android:text="← Voltar / Home"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
             </LinearLayout>

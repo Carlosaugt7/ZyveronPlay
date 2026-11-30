@@ -5,12 +5,18 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.vortexmax.app.data.NewPipeDownloaderImpl
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 
 class VortexApp : Application() {
     override fun onCreate() {
         super.onCreate()
         initFirebase()
-        NewPipe.init(NewPipeDownloaderImpl())
+        NewPipe.init(
+            NewPipeDownloaderImpl(),
+            Localization("pt", "BR"),
+            ContentCountry("BR")
+        )
     }
 
     private fun initFirebase() {

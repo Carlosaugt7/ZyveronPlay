@@ -19,9 +19,12 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.vortexmax.app.data.EpisodeItem
+import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.LiveChannel
 import com.vortexmax.app.data.SessionStore
 import com.vortexmax.app.data.XtreamApi
+import com.vortexmax.app.data.XtreamCategory
 import com.vortexmax.app.databinding.ActivityPlayerBinding
 
 class PlayerActivity : AppCompatActivity() {
@@ -32,9 +35,22 @@ class PlayerActivity : AppCompatActivity() {
     private var channelIndex: Int = -1
     private var channels: List<LiveChannel> = emptyList()
 
-    private val osdHandler = Handler(Looper.getMainLooper())
+    private var episodes: List<EpisodeItem> = emptyList()
+    private var episodeIndex: Int = 0
+    private var seriesTitle: String = ""
+
+    private val uiHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable {
         binding.playerOsdBanner.visibility = View.GONE
+        if (mode != "live") {
+            binding.vodControlBar.visibility = View.GONE
+        }
+    }
+    private val progressTicker = object : Runnable {
+        override fun run() {
+            updateVodProgressUi()
+            uiHandler.postDelayed(this, 1000)
+        }
     }
 
     @OptIn(UnstableApi::class)
@@ -46,6 +62,7 @@ class PlayerActivity : AppCompatActivity() {
 
         mode = intent.getStringExtra("mode") ?: "vod"
         channelIndex = intent.getIntExtra("channel_index", -1)
+        episodeIndex = intent.getIntExtra("episode_index", 0)
         val url = intent.getStringExtra("url").orEmpty()
         val audioUrl = intent.getStringExtra("audio_url").orEmpty()
         val title = intent.getStringExtra("title").orEmpty()
@@ -61,26 +78,105 @@ class PlayerActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED && mode == "series" && episodeIndex + 1 < episodes.size) {
+                    Toast.makeText(this@PlayerActivity, "Iniciando próximo episódio...", Toast.LENGTH_SHORT).show()
+                    playEpisodeAt(episodeIndex + 1)
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                binding.btnPlayPause.text = if (isPlaying) "⏸ Pausar" else "▶ Retomar"
+            }
         })
 
-        if (mode == "live" && XtreamApi.activeLivePlaylist.isNotEmpty()) {
-            channels = XtreamApi.activeLivePlaylist
-            if (channelIndex !in channels.indices) channelIndex = 0
-            binding.playerHint.visibility = View.VISIBLE
-            setupQuickChannelDrawer()
-            playLiveChannelAt(channelIndex)
-        } else {
-            binding.playerHint.visibility = View.GONE
-            playMediaUrl(title, url, audioUrl)
+        when {
+            mode == "live" && XtreamApi.activeLivePlaylist.isNotEmpty() -> {
+                channels = XtreamApi.activeLivePlaylist
+                if (channelIndex !in channels.indices) channelIndex = 0
+                binding.playerHint.visibility = View.VISIBLE
+                binding.playerNextPrevHint.visibility = View.VISIBLE
+                setupLiveDrawer()
+                playLiveChannelAt(channelIndex)
+            }
+            mode == "series" && XtreamApi.activeSeriesEpisodes.isNotEmpty() -> {
+                episodes = XtreamApi.activeSeriesEpisodes
+                seriesTitle = XtreamApi.activeSeriesTitle
+                if (episodeIndex !in episodes.indices) episodeIndex = 0
+                setupVodControls()
+                playEpisodeAt(episodeIndex)
+                uiHandler.post(progressTicker)
+            }
+            else -> {
+                setupVodControls()
+                playMediaUrl(title, url, audioUrl)
+                uiHandler.post(progressTicker)
+            }
         }
     }
 
-    private fun setupQuickChannelDrawer() {
+    private fun setupLiveDrawer() {
+        binding.recyclerQuickCategories.layoutManager = LinearLayoutManager(this)
         binding.recyclerQuickChannels.layoutManager = LinearLayoutManager(this)
+
+        binding.btnQuickPanelClose.setOnClickListener { toggleQuickDrawer(false) }
+        binding.btnPlayerFavChannel.setOnClickListener {
+            val ch = channels.getOrNull(channelIndex) ?: return@setOnClickListener
+            val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_LIVE, ch.stream_id)
+            updatePlayerFavButton(ch)
+            populateQuickCategories()
+            Toast.makeText(
+                this,
+                if (nowFav) "⭐ ${ch.name} favoritado!" else "${ch.name} removido dos favoritos.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        populateQuickCategories()
+        bindQuickChannelList(channels)
+    }
+
+    private fun populateQuickCategories() {
+        val (cats, baseChannels) = XtreamApi.filterLiveByMode(XtreamApi.activeLiveMode)
+        val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_LIVE)
+        val pool = if (XtreamApi.activeLiveMode == "all") XtreamApi.liveChannels else baseChannels
+        val favCount = pool.count { favIds.contains(it.stream_id) }
+
+        val firstAll = cats.firstOrNull() ?: XtreamCategory("", "Todos os Canais")
+        val entries = mutableListOf<Pair<String, String>>()
+        entries.add("" to "${firstAll.category_name} (${baseChannels.size})")
+        entries.add(LiveTvActivity.CAT_FAVORITES to "⭐ Favoritos ($favCount)")
+        for (c in cats.drop(1)) {
+            val cnt = XtreamApi.liveChannels.count { it.category_id == c.category_id }
+            entries.add(c.category_id to "${c.category_name} ($cnt)")
+        }
+
+        binding.recyclerQuickCategories.adapter = LiveTvActivity.SimpleRowAdapter(entries.map { it.second }) { idx ->
+            val cid = entries[idx].first
+            val fIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_LIVE)
+            val newList = when {
+                cid == LiveTvActivity.CAT_FAVORITES -> pool.filter { fIds.contains(it.stream_id) }
+                cid.isBlank() -> baseChannels
+                XtreamApi.activeLiveMode == "all" -> XtreamApi.liveChannels.filter { it.category_id == cid }
+                else -> baseChannels.filter { it.category_id == cid }
+            }
+            if (newList.isEmpty()) {
+                Toast.makeText(this, "Nenhum canal nesta categoria.", Toast.LENGTH_SHORT).show()
+            } else {
+                channels = newList
+                XtreamApi.activeLivePlaylist = newList
+                bindQuickChannelList(newList)
+                binding.recyclerQuickChannels.requestFocus()
+            }
+        }
+    }
+
+    private fun bindQuickChannelList(list: List<LiveChannel>) {
         binding.recyclerQuickChannels.adapter = LiveTvActivity.SimpleRowAdapter(
-            channels.mapIndexed { idx, ch -> "${idx + 1}. ${ch.name}" }
+            list.mapIndexed { idx, ch -> "${idx + 1}. ${ch.name}" }
         ) { idx ->
-            binding.quickChannelPanel.visibility = View.GONE
+            toggleQuickDrawer(false)
             playLiveChannelAt(idx)
         }
     }
@@ -90,6 +186,12 @@ class PlayerActivity : AppCompatActivity() {
         val safeIdx = ((idx % channels.size) + channels.size) % channels.size
         channelIndex = safeIdx
         val ch = channels[safeIdx]
+        val prevCh = channels[((safeIdx - 1) + channels.size) % channels.size]
+        val nextCh = channels[(safeIdx + 1) % channels.size]
+
+        binding.playerNextPrevHint.text = "▲ Próximo: ${nextCh.name}   |   ▼ Anterior: ${prevCh.name}"
+        updatePlayerFavButton(ch)
+
         val url = XtreamApi.liveStreamUrl(
             SessionStore.serverUrl(this),
             SessionStore.username(this),
@@ -97,6 +199,81 @@ class PlayerActivity : AppCompatActivity() {
             ch.stream_id
         )
         playMediaUrl("${safeIdx + 1} • ${ch.name}", url, "")
+    }
+
+    private fun updatePlayerFavButton(ch: LiveChannel) {
+        val fav = FavoritesManager.isFavorite(this, FavoritesManager.TYPE_LIVE, ch.stream_id)
+        binding.btnPlayerFavChannel.text = if (fav) "★ Favorito" else "☆ Favoritar"
+    }
+
+    private fun setupVodControls() {
+        binding.playerHint.visibility = View.VISIBLE
+        binding.playerHint.text = "◀ -10s  •  ▶ +10s  •  OK Controles  •  Voltar Sair"
+
+        binding.btnRewind10.setOnClickListener { seekRelative(-10_000L) }
+        binding.btnForward10.setOnClickListener { seekRelative(10_000L) }
+        binding.btnPlayPause.setOnClickListener {
+            player?.let { if (it.isPlaying) it.pause() else it.play() }
+            showOsdBriefly()
+        }
+        binding.btnVodPlayerBack.setOnClickListener { finish() }
+
+        if (mode == "series" && episodes.isNotEmpty()) {
+            binding.btnPrevEpisode.visibility = View.VISIBLE
+            binding.btnNextEpisode.visibility = View.VISIBLE
+            binding.btnPrevEpisode.setOnClickListener {
+                if (episodeIndex > 0) playEpisodeAt(episodeIndex - 1)
+                else Toast.makeText(this, "Já está no primeiro episódio.", Toast.LENGTH_SHORT).show()
+            }
+            binding.btnNextEpisode.setOnClickListener {
+                if (episodeIndex + 1 < episodes.size) playEpisodeAt(episodeIndex + 1)
+                else Toast.makeText(this, "Já está no último episódio.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun playEpisodeAt(index: Int) {
+        if (episodes.isEmpty()) return
+        val safeIdx = index.coerceIn(0, episodes.lastIndex)
+        episodeIndex = safeIdx
+        val ep = episodes[safeIdx]
+        val url = XtreamApi.seriesStreamUrl(
+            SessionStore.serverUrl(this),
+            SessionStore.username(this),
+            SessionStore.password(this),
+            ep.id,
+            ep.container_extension
+        )
+        binding.btnPrevEpisode.isEnabled = safeIdx > 0
+        binding.btnNextEpisode.isEnabled = safeIdx + 1 < episodes.size
+        playMediaUrl("$seriesTitle · T${ep.season} Ep ${ep.episode_num} — ${ep.title}", url, "")
+    }
+
+    private fun seekRelative(deltaMs: Long) {
+        val exo = player ?: return
+        val dur = exo.duration.coerceAtLeast(0L)
+        val target = (exo.currentPosition + deltaMs).coerceIn(0L, if (dur > 0) dur else Long.MAX_VALUE)
+        exo.seekTo(target)
+        updateVodProgressUi()
+        showOsdBriefly()
+    }
+
+    private fun updateVodProgressUi() {
+        val exo = player ?: return
+        if (mode == "live") return
+        val pos = exo.currentPosition.coerceAtLeast(0L)
+        val dur = exo.duration.coerceAtLeast(0L)
+        binding.vodTimePosition.text = formatTime(pos)
+        binding.vodTimeDuration.text = formatTime(dur)
+        binding.vodTimeProgress.progress = if (dur > 0) ((pos * 1000L) / dur).toInt() else 0
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
     }
 
     @OptIn(UnstableApi::class)
@@ -119,13 +296,16 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showOsdBriefly() {
-        osdHandler.removeCallbacks(hideOsdRunnable)
+        uiHandler.removeCallbacks(hideOsdRunnable)
         binding.playerOsdBanner.visibility = View.VISIBLE
-        osdHandler.postDelayed(hideOsdRunnable, 4500)
+        if (mode != "live") {
+            binding.vodControlBar.visibility = View.VISIBLE
+        }
+        uiHandler.postDelayed(hideOsdRunnable, 5000)
     }
 
     private fun toggleQuickDrawer(show: Boolean) {
-        if (mode != "live" || channels.isEmpty()) return
+        if (mode != "live") return
         if (show) {
             binding.quickChannelPanel.visibility = View.VISIBLE
             binding.recyclerQuickChannels.scrollToPosition(channelIndex.coerceAtLeast(0))
@@ -140,6 +320,10 @@ class PlayerActivity : AppCompatActivity() {
         if (mode == "live" && channels.isNotEmpty()) {
             if (binding.quickChannelPanel.visibility == View.VISIBLE) {
                 if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && binding.recyclerQuickCategories.hasFocus()) {
+                        binding.recyclerQuickChannels.requestFocus()
+                        return true
+                    }
                     toggleQuickDrawer(false)
                     return true
                 }
@@ -155,15 +339,43 @@ class PlayerActivity : AppCompatActivity() {
                     playLiveChannelAt(channelIndex - 1)
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MENU -> {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     toggleQuickDrawer(true)
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (!binding.playerView.isControllerFullyVisible) {
-                        toggleQuickDrawer(true)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    toggleQuickDrawer(true)
+                    binding.recyclerQuickCategories.requestFocus()
+                    return true
+                }
+            }
+        } else {
+            // Filmes e Séries: se barra oculta, Esquerda/Direita buscam +-10s direto; OK/Cima/Baixo abrem barra
+            if (binding.vodControlBar.visibility != View.VISIBLE) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        seekRelative(-10_000L)
                         return true
                     }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        seekRelative(10_000L)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        showOsdBriefly()
+                        binding.btnPlayPause.requestFocus()
+                        return true
+                    }
+                }
+            } else {
+                showOsdBriefly()
+                if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                    seekRelative(-10_000L)
+                    return true
+                }
+                if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                    seekRelative(10_000L)
+                    return true
                 }
             }
         }
@@ -172,16 +384,22 @@ class PlayerActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (binding.quickChannelPanel.visibility == View.VISIBLE) {
-            toggleQuickDrawer(false)
-        } else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
+        when {
+            binding.quickChannelPanel.visibility == View.VISIBLE -> toggleQuickDrawer(false)
+            mode != "live" && binding.vodControlBar.visibility == View.VISIBLE -> {
+                binding.vodControlBar.visibility = View.GONE
+                binding.playerOsdBanner.visibility = View.GONE
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
         }
     }
 
     override fun onDestroy() {
-        osdHandler.removeCallbacks(hideOsdRunnable)
+        uiHandler.removeCallbacks(hideOsdRunnable)
+        uiHandler.removeCallbacks(progressTicker)
         player?.release()
         player = null
         super.onDestroy()

@@ -80,6 +80,28 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun setupHeaderButtons() {
+        binding.btnRefreshHome.setOnClickListener {
+            android.widget.Toast.makeText(this, "🔄 Sincronizando listas e placares...", android.widget.Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                FirebaseDeviceService.checkDeviceOnce(this@HomeActivity)
+                XtreamApi.clearCache()
+                loadWeather(forceRefresh = true)
+                loadHighlightsAndSports()
+            }
+        }
+        binding.wifiBadge.setOnClickListener {
+            val st = WifiMonitor.checkStatus(this)
+            val srv = SessionStore.serverName(this)
+            android.widget.Toast.makeText(
+                this,
+                "Rede: ${st.statusText} (${st.detailText}) • Servidor: $srv",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+        binding.weatherBadge.setOnClickListener {
+            android.widget.Toast.makeText(this, "⛅ Atualizando clima...", android.widget.Toast.LENGTH_SHORT).show()
+            loadWeather(forceRefresh = true)
+        }
         binding.btnAccounts.setOnClickListener { startActivity(Intent(this, AccountsActivity::class.java)) }
         binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.btnLogout.setOnClickListener {
@@ -100,11 +122,11 @@ class HomeActivity : AppCompatActivity() {
         }
         items.add(NavButtonItem("movies", "FILMES", R.drawable.ic_nav_movies, "#3B82F6", "#0D2454"))
         items.add(NavButtonItem("series", "SÉRIES", R.drawable.ic_nav_series, "#C026D3", "#31104E"))
+        items.add(NavButtonItem("kids", "KIDS", R.drawable.ic_nav_kids, "#EC4899", "#421236"))
         items.add(NavButtonItem("sports", "ESPORTES", R.drawable.ic_nav_sports, "#22C55E", "#0B3522"))
         items.add(NavButtonItem("novelas", "NOVELAS", R.drawable.ic_nav_novelas, "#F59E0B", "#3F2608"))
         items.add(NavButtonItem("music", "MÚSICA", R.drawable.ic_nav_music, "#14B8A6", "#0B3438"))
         items.add(NavButtonItem("youtube", "YouTube", R.drawable.ic_nav_youtube, "#EF4444", "#5C1216"))
-        items.add(NavButtonItem("kids", "KIDS", R.drawable.ic_nav_kids, "#EC4899", "#421236"))
 
         val lm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.recyclerNavCircles.layoutManager = lm
@@ -193,9 +215,11 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadWeather() {
+    private var sportsTickerJob: kotlinx.coroutines.Job? = null
+
+    private fun loadWeather(forceRefresh: Boolean = false) {
         lifecycleScope.launch {
-            val info = WeatherService.fetchCurrentWeather(this@HomeActivity)
+            val info = WeatherService.fetchCurrentWeather(this@HomeActivity, forceRefresh)
             if (info != null) {
                 binding.weatherEmoji.text = info.iconEmoji
                 binding.weatherTemp.text = info.tempLabel
@@ -216,39 +240,65 @@ class HomeActivity : AppCompatActivity() {
             XtreamApi.loadVod(server, user, pass)
             XtreamApi.loadSeries(server, user, pass)
 
-            val blockedVodCats = XtreamApi.vodCategories.filter { XtreamApi.isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
-            val blockedSeriesCats = XtreamApi.seriesCategories.filter { XtreamApi.isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
+            val vodCatMap = XtreamApi.vodCategories.associateBy { it.category_id }
+            val seriesCatMap = XtreamApi.seriesCategories.associateBy { it.category_id }
 
             val movies = XtreamApi.vodItems
-                .filter { !blockedVodCats.contains(it.category_id) && !XtreamApi.isAdultCategory(it.name) }
+                .filter { item ->
+                    val cName = vodCatMap[item.category_id]?.category_name.orEmpty()
+                    !XtreamApi.isAdultCategory(cName) && !XtreamApi.isAdultCategory(item.name)
+                }
                 .take(4)
                 .map { Highlight(it.name, it.stream_icon, false, it.stream_id, it.container_extension) }
 
             val series = XtreamApi.seriesItems
-                .filter { !blockedSeriesCats.contains(it.category_id) && !XtreamApi.isAdultCategory(it.name) }
+                .filter { item ->
+                    val cName = seriesCatMap[item.category_id]?.category_name.orEmpty()
+                    !XtreamApi.isAdultCategory(cName) && !XtreamApi.isAdultCategory(item.name)
+                }
                 .take(4)
                 .map { Highlight(it.name, it.cover, true, it.series_id, "mp4") }
 
             val highlights = (movies.take(2) + series.take(2) + movies.drop(2) + series.drop(2)).take(6)
             binding.recyclerHighlights.adapter = HighlightAdapter(highlights) { item ->
                 if (item.isSeries) {
-                    startActivity(Intent(this@HomeActivity, SeriesDetailActivity::class.java).putExtra("series_id", item.id).putExtra("title", item.title))
+                    startActivity(
+                        Intent(this@HomeActivity, SeriesDetailActivity::class.java)
+                            .putExtra("series_id", item.id)
+                            .putExtra("title", item.title)
+                            .putExtra("cover", item.poster)
+                    )
                 } else {
-                    val url = XtreamApi.vodStreamUrl(server, user, pass, item.id, item.ext)
-                    startActivity(Intent(this@HomeActivity, PlayerActivity::class.java).putExtra("url", url).putExtra("title", item.title).putExtra("mode", "vod"))
+                    startActivity(
+                        Intent(this@HomeActivity, MovieDetailActivity::class.java)
+                            .putExtra("vod_id", item.id)
+                            .putExtra("title", item.title)
+                            .putExtra("cover", item.poster)
+                            .putExtra("ext", item.ext)
+                    )
                 }
             }
         }
 
-        lifecycleScope.launch {
+        sportsTickerJob?.cancel()
+        sportsTickerJob = lifecycleScope.launch {
             val cfg = SessionStore.cachedConfig
             val all = PanelApi.fetchSports(cfg.sports_api_url)
-            val featured = all.firstOrNull { (it.horario ?: "").contains("AO VIVO", ignoreCase = true) } ?: all.firstOrNull()
-            bindFeaturedMatch(featured)
+            if (all.isEmpty()) {
+                bindFeaturedMatch(null, 0, 0)
+                return@launch
+            }
+            val displayList = all.take(15)
+            var idx = 0
+            while (isActive) {
+                bindFeaturedMatch(displayList[idx], idx + 1, displayList.size)
+                delay(5000)
+                idx = (idx + 1) % displayList.size
+            }
         }
     }
 
-    private fun bindFeaturedMatch(match: SportMatch?) {
+    private fun bindFeaturedMatch(match: SportMatch?, pos: Int, total: Int) {
         if (match == null) {
             binding.featuredLeague.text = "⚽ Agenda de Jogos"
             binding.featuredTeamHome.text = "Confira a"
@@ -263,7 +313,8 @@ class HomeActivity : AppCompatActivity() {
         val awayName = match.time_fora ?: match.fora ?: match.away ?: "Fora"
         val horario = match.horario ?: match.hora ?: match.time ?: "Em breve"
 
-        binding.featuredLeague.text = "⚽ $league"
+        val counter = if (total > 1) " ($pos/$total)" else ""
+        binding.featuredLeague.text = "⚽ $league$counter"
         binding.featuredTeamHome.text = homeName.uppercase()
         binding.featuredTeamAway.text = awayName.uppercase()
 

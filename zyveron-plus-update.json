@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "3.0.0",
+  "versionCode": 31,
+  "versionName": "3.0.1",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.0: Nova Home azul com banner Boas Vindas, barra circular néon (TV ao Vivo, Filmes, Séries, Esportes, Novelas, Música, YouTube e Kids), Clima por IP, Wi-Fi %, Em Alta, Agenda e Jogos de Hoje.",
+  "releaseNotes": "Versão 3.0.1: Tela de capa e sinopse real em Filmes e Séries, Favoritos, Pesquisa, Contagens nas categorias, YouTube com mini capas corrigido, Agenda rotativa ao vivo, Sincronização de listas e controles +-10s e próximo episódio.",
   "isMandatory": false
 }

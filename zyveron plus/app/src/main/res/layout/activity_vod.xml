@@ -1,82 +1,160 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/vortex_bg"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:background="#040B1A">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.45"
+        android:scaleType="centerCrop"
+        android:src="@drawable/zyveron_plus_bg" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="14dp">
 
-        <TextView
-            android:id="@+id/vodHeader"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Filmes"
-            android:textColor="@color/vortex_accent"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+        <!-- Barra Superior: Título + Pesquisa + Voltar + Home -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <!-- Abas exclusivas do modo Kids -->
+            <TextView
+                android:id="@+id/vodHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:text="Filmes"
+                android:textColor="#38BDF8"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/vodSearchInput"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="#CC0D1B35"
+                android:hint="Pesquisar título..."
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#9CB0CC"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnVodSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#0284C7"
+                android:focusable="true"
+                android:text="🔍"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btnVodClearSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="✕"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnVodBack"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#1E293B"
+                android:focusable="true"
+                android:text="← Voltar"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnVodHome"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:backgroundTint="#0284C7"
+                android:focusable="true"
+                android:text="🏠 Home"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Abas exclusivas de Kids / Novelas -->
         <LinearLayout
             android:id="@+id/kidsTabs"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal"
             android:visibility="gone">
 
             <Button
                 android:id="@+id/tabKidsLive"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
-                android:backgroundTint="@color/vortex_primary"
-                android:text="TV Infantil"
+                android:backgroundTint="#0284C7"
+                android:focusable="true"
+                android:text="TV"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/tabKidsMovies"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
                 android:backgroundTint="#1E3356"
-                android:text="Filmes Infantil"
-                android:textColor="@color/vortex_text"
+                android:focusable="true"
+                android:text="Filmes"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp" />
 
             <Button
                 android:id="@+id/tabKidsSeries"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:backgroundTint="#1E3356"
-                android:text="Séries Infantil"
-                android:textColor="@color/vortex_text"
+                android:focusable="true"
+                android:text="Séries"
+                android:textColor="#FFFFFF"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="10dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerVodCategories"
+                android:layout_width="250dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="12dp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerVodGrid"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginTop="12dp"
-        android:orientation="horizontal">
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerVodCategories"
-            android:layout_width="220dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="12dp" />
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerVodGrid"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

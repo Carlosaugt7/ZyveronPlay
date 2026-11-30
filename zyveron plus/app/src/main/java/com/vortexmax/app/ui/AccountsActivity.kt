@@ -1,15 +1,18 @@
 package com.vortexmax.app.ui
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.vortexmax.app.data.DeviceIdentityHelper
 import com.vortexmax.app.data.FirebaseDeviceService
 import com.vortexmax.app.data.PlusAuthState
 import com.vortexmax.app.data.SessionStore
 import com.vortexmax.app.data.XtreamApi
 import com.vortexmax.app.databinding.ActivityAccountsBinding
+import kotlinx.coroutines.launch
 
 class AccountsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityAccountsBinding
@@ -19,10 +22,41 @@ class AccountsActivity : AppCompatActivity() {
         binding = ActivityAccountsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.btnBackAccounts.setOnClickListener { finish() }
+        binding.btnBackAccounts.setOnClickListener {
+            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            finish()
+        }
+
+        binding.btnSyncAccounts.setOnClickListener { syncAllContent() }
 
         renderAccountInfo()
+        lifecycleScope.launch {
+            FirebaseDeviceService.checkDeviceOnce(this@AccountsActivity)
+            renderAccountInfo()
+        }
         binding.btnBackAccounts.requestFocus()
+    }
+
+    private fun syncAllContent() {
+        binding.btnSyncAccounts.isEnabled = false
+        Toast.makeText(this, "🔄 Sincronizando contas e catálogo...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            FirebaseDeviceService.checkDeviceOnce(this@AccountsActivity)
+            XtreamApi.clearCache()
+            val server = SessionStore.serverUrl(this@AccountsActivity)
+            val user = SessionStore.username(this@AccountsActivity)
+            val pass = SessionStore.password(this@AccountsActivity)
+            XtreamApi.loadLive(server, user, pass)
+            XtreamApi.loadVod(server, user, pass)
+            XtreamApi.loadSeries(server, user, pass)
+            renderAccountInfo()
+            binding.btnSyncAccounts.isEnabled = true
+            Toast.makeText(
+                this@AccountsActivity,
+                "✅ Sincronizado: ${XtreamApi.liveChannels.size} canais, ${XtreamApi.vodItems.size} filmes, ${XtreamApi.seriesItems.size} séries!",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun renderAccountInfo() {
@@ -48,8 +82,8 @@ class AccountsActivity : AppCompatActivity() {
                 binding.pl1StatusBadge.setBackgroundColor(0xFF22C55E.toInt())
                 binding.pl1StatusBadge.setTextColor(0xFF050508.toInt())
             } else {
-                binding.pl1StatusBadge.text = "ATIVAR"
-                binding.pl1StatusBadge.setBackgroundColor(0xFF1E293B.toInt())
+                binding.pl1StatusBadge.text = "SELECIONAR"
+                binding.pl1StatusBadge.setBackgroundColor(0xFF0284C7.toInt())
                 binding.pl1StatusBadge.setTextColor(0xFFFFFFFF.toInt())
             }
 
@@ -58,6 +92,7 @@ class AccountsActivity : AppCompatActivity() {
                     XtreamApi.clearCache()
                     FirebaseDeviceService.switchPlaylist(this, 0)
                     Toast.makeText(this, "Lista 1 selecionada!", Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                     finish()
                 }
             }
@@ -72,8 +107,8 @@ class AccountsActivity : AppCompatActivity() {
                     binding.pl2StatusBadge.setBackgroundColor(0xFF22C55E.toInt())
                     binding.pl2StatusBadge.setTextColor(0xFF050508.toInt())
                 } else {
-                    binding.pl2StatusBadge.text = "ATIVAR"
-                    binding.pl2StatusBadge.setBackgroundColor(0xFF1E293B.toInt())
+                    binding.pl2StatusBadge.text = "SELECIONAR"
+                    binding.pl2StatusBadge.setBackgroundColor(0xFF0284C7.toInt())
                     binding.pl2StatusBadge.setTextColor(0xFFFFFFFF.toInt())
                 }
 
@@ -82,6 +117,7 @@ class AccountsActivity : AppCompatActivity() {
                         XtreamApi.clearCache()
                         FirebaseDeviceService.switchPlaylist(this, 1)
                         Toast.makeText(this, "Lista 2 selecionada!", Toast.LENGTH_SHORT).show()
+                        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         finish()
                     }
                 }
@@ -91,6 +127,7 @@ class AccountsActivity : AppCompatActivity() {
         } else {
             binding.pl1Title.text = "Lista 1 • ${SessionStore.serverName(this)}"
             binding.pl1Subtitle.text = "Usuário: ${SessionStore.username(this)}"
+            binding.cardPlaylist2.visibility = View.GONE
         }
     }
 }

@@ -46,22 +46,51 @@ data class EpisodeItem(
     val season: Int = 1
 )
 
+data class VodDetailInfo(
+    val title: String = "",
+    val cover: String = "",
+    val backdrop: String = "",
+    val plot: String = "",
+    val genre: String = "",
+    val releaseDate: String = "",
+    val duration: String = "",
+    val rating: String = "",
+    val cast: String = "",
+    val director: String = ""
+)
+
+data class SeriesDetailInfo(
+    val title: String = "",
+    val cover: String = "",
+    val backdrop: String = "",
+    val plot: String = "",
+    val genre: String = "",
+    val releaseDate: String = "",
+    val rating: String = "",
+    val cast: String = "",
+    val episodes: List<EpisodeItem> = emptyList()
+)
+
 object XtreamApi {
     private val gson = Gson()
-    private val adultKeywords = listOf("adult", "adulto", "xxx", "+18", "18+", "porn", "erotic", "sex", "hentai", "hot ")
-    private val kidsKeywords = listOf("kid", "infantil", "desenho", "crian", "animac", "disney", "cartoon", "nick", "gloob", "discovery kids")
+    private val adultKeywords = listOf(
+        "adult", "adulto", "adulta", "xxx", "+18", "18+", "porn", "erotic", "erótico",
+        "sexo", "sexhot", "sexy", "hentai", "hot ", "playboy", "venus", "penthouse",
+        "brazzers", "priv", "spicy", "nude", "xvideos", "onlyfans"
+    )
+    private val kidsKeywords = listOf("kid", "infantil", "desenho", "crian", "animac", "cartoon", "nick", "gloob", "discovery kids", "disney junior", "disney channel")
     private val sportsKeywords = listOf(
         "esport", "sport", "futebol", "football", "soccer", "premiere", "sportv",
         "espn", "cazé", "caze", "combate", "ufc", "luta", "fight", "boxe", "mma",
         "wwe", "nba", "nfl", "dazn", "bandsports", "fox sports", "tnt sports",
         "nosso futebol", "paramount", "goat", "f1", "formula", "tenis", "tênis",
-        "jogos", "jogo do dia", "ppv", "pay-per-view"
+        "jogos", "jogo do dia", "ppv", "pay-per-view", "max & disney", "max&disney", "disney+"
     )
     private val todayGamesKeywords = listOf(
         "jogo", "jogos", "ao vivo hoje", "ppv", "pay-per-view", "premiere",
         "brasileir", "paulist", "carioca", "libertadores", "sul-americana",
         "champions", "copa do brasil", "cazé", "caze", "paramount",
-        "nosso futebol", "sportv", "espn", "tnt sports"
+        "nosso futebol", "sportv", "espn", "tnt sports", "max & disney", "max&disney"
     )
     private val novelaKeywords = listOf(
         "novela", "turca", "turcas", "folhetim", "mexicana", "mexicanas",
@@ -77,10 +106,13 @@ object XtreamApi {
     var liveCategories: List<XtreamCategory> = emptyList()
     var liveChannels: List<LiveChannel> = emptyList()
     var activeLivePlaylist: List<LiveChannel> = emptyList()
+    var activeLiveMode: String = "all"
     var vodCategories: List<XtreamCategory> = emptyList()
     var vodItems: List<VodItem> = emptyList()
     var seriesCategories: List<XtreamCategory> = emptyList()
     var seriesItems: List<SeriesItem> = emptyList()
+    var activeSeriesEpisodes: List<EpisodeItem> = emptyList()
+    var activeSeriesTitle: String = ""
 
     fun isAdultCategory(name: String): Boolean {
         val low = name.lowercase()
@@ -88,8 +120,18 @@ object XtreamApi {
     }
 
     fun isKidsCategory(name: String): Boolean {
+        if (isAdultCategory(name)) return false
         val low = name.lowercase()
-        return kidsKeywords.any { low.contains(it) }
+        // Garante que "MAX & Disney+" (esportes) ou categorias esportivas não entrem em Kids
+        if (low.contains("max & disney") || low.contains("max&disney") || low.contains("disney+") || isSportsMatch("", name)) {
+            return false
+        }
+        return kidsKeywords.any { low.contains(it) } || (low.contains("disney") && !low.contains("max"))
+    }
+
+    fun sortCategoriesAdultLast(cats: List<XtreamCategory>): List<XtreamCategory> {
+        val (adult, nonAdult) = cats.partition { isAdultCategory(it.category_name) }
+        return nonAdult + adult
     }
 
     fun isSportsMatch(catName: String, itemName: String = ""): Boolean {
@@ -117,19 +159,22 @@ object XtreamApi {
         if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
         val c = catName.lowercase()
         val n = itemName.lowercase()
-        // Evita falso positivo em categorias genéricas chamadas "Live TV"
         val cleanCat = if (c == "live" || c == "live tv" || c == "tv ao vivo") "" else c
         return musicKeywords.any { cleanCat.contains(it) || n.contains(it) }
     }
 
     fun filterLiveByMode(mode: String): Pair<List<XtreamCategory>, List<LiveChannel>> {
+        if (mode == "all" || mode.isBlank()) {
+            // Adultos ficam no final das categorias; "Todos os Canais" exclui adultos para segurança
+            val orderedCats = sortCategoriesAdultLast(liveCategories)
+            val adultCatIds = liveCategories.filter { isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
+            val nonAdultChannels = liveChannels.filter { !adultCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
+            return (listOf(XtreamCategory("", "Todos os Canais")) + orderedCats) to nonAdultChannels
+        }
+
         val blockedCatIds = liveCategories.filter { isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
         val safeCats = liveCategories.filter { !blockedCatIds.contains(it.category_id) }
         val safeChannels = liveChannels.filter { !blockedCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
-
-        if (mode == "all" || mode.isBlank()) {
-            return (listOf(XtreamCategory("", "Todos os Canais")) + safeCats) to safeChannels
-        }
 
         val matcher: (String, String) -> Boolean = when (mode) {
             "sports" -> ::isSportsMatch
@@ -208,34 +253,168 @@ object XtreamApi {
         }
     }
 
-    suspend fun loadSeriesEpisodes(server: String, user: String, pass: String, seriesId: Int): List<EpisodeItem> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder().url(apiUrl(server, user, pass, "get_series_info", "&series_id=$seriesId")).build()
-            PanelApi.client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val root = JsonParser.parseString(body).asJsonObject
-                val episodesObj = root.getAsJsonObject("episodes") ?: return@runCatching emptyList()
-                val list = mutableListOf<EpisodeItem>()
-                for ((seasonKey, el) in episodesObj.entrySet()) {
-                    val seasonNum = seasonKey.toIntOrNull() ?: 1
-                    if (!el.isJsonArray) continue
-                    for (item in el.asJsonArray) {
-                        val obj = item.asJsonObject
-                        list.add(
-                            EpisodeItem(
-                                id = obj.get("id")?.asString.orEmpty(),
-                                episode_num = obj.get("episode_num")?.asInt ?: 1,
-                                title = obj.get("title")?.asString ?: "Episódio",
-                                container_extension = obj.get("container_extension")?.asString ?: "mp4",
-                                season = seasonNum
-                            )
-                        )
-                    }
+    suspend fun loadVodDetail(
+        server: String,
+        user: String,
+        pass: String,
+        vodId: Int,
+        fallbackTitle: String,
+        fallbackCover: String
+    ): VodDetailInfo = withContext(Dispatchers.IO) {
+        var detail = VodDetailInfo(title = fallbackTitle, cover = fallbackCover)
+        for (candidate in candidateServers(server)) {
+            val found = runCatching {
+                val req = Request.Builder().url(apiUrl(candidate, user, pass, "get_vod_info", "&vod_id=$vodId")).build()
+                PanelApi.client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string().orEmpty()
+                    val root = JsonParser.parseString(body).asJsonObject
+                    val info = root.getAsJsonObject("info")
+                    val movieData = root.getAsJsonObject("movie_data")
+                    val plot = info?.get("plot")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: info?.get("description")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: info?.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: ""
+                    val backdropArr = info?.getAsJsonArray("backdrop_path")
+                    val backdrop = backdropArr?.firstOrNull()?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    VodDetailInfo(
+                        title = info?.get("name")?.takeIf { !it.isJsonNull }?.asString
+                            ?: movieData?.get("name")?.takeIf { !it.isJsonNull }?.asString
+                            ?: fallbackTitle,
+                        cover = info?.get("movie_image")?.takeIf { !it.isJsonNull }?.asString?.ifBlank { fallbackCover }
+                            ?: fallbackCover,
+                        backdrop = backdrop,
+                        plot = plot,
+                        genre = info?.get("genre")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        releaseDate = info?.get("releasedate")?.takeIf { !it.isJsonNull }?.asString
+                            ?: info?.get("releaseDate")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        duration = info?.get("duration")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        rating = info?.get("rating")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        cast = info?.get("cast")?.takeIf { !it.isJsonNull }?.asString
+                            ?: info?.get("actors")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        director = info?.get("director")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    )
                 }
-                list.sortedWith(compareBy({ it.season }, { it.episode_num }))
+            }.getOrNull()
+            if (found != null) {
+                detail = found
+                break
             }
-        }.getOrDefault(emptyList())
+        }
+        if (detail.plot.isBlank()) {
+            val wiki = fetchWikipediaSynopsis(detail.title.ifBlank { fallbackTitle }, isSeries = false)
+            if (wiki.isNotBlank()) detail = detail.copy(plot = wiki)
+        }
+        detail
     }
+
+    suspend fun loadSeriesDetail(
+        server: String,
+        user: String,
+        pass: String,
+        seriesId: Int,
+        fallbackTitle: String,
+        fallbackCover: String,
+        fallbackPlot: String = ""
+    ): SeriesDetailInfo = withContext(Dispatchers.IO) {
+        var detail = SeriesDetailInfo(title = fallbackTitle, cover = fallbackCover, plot = fallbackPlot)
+        for (candidate in candidateServers(server)) {
+            val found = runCatching {
+                val req = Request.Builder().url(apiUrl(candidate, user, pass, "get_series_info", "&series_id=$seriesId")).build()
+                PanelApi.client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string().orEmpty()
+                    val root = JsonParser.parseString(body).asJsonObject
+                    val info = root.getAsJsonObject("info")
+                    val plot = info?.get("plot")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                        ?: fallbackPlot
+                    val backdropArr = info?.getAsJsonArray("backdrop_path")
+                    val backdrop = backdropArr?.firstOrNull()?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+
+                    val episodesObj = root.getAsJsonObject("episodes")
+                    val epList = mutableListOf<EpisodeItem>()
+                    if (episodesObj != null) {
+                        for ((seasonKey, el) in episodesObj.entrySet()) {
+                            val seasonNum = seasonKey.toIntOrNull() ?: 1
+                            if (!el.isJsonArray) continue
+                            for (item in el.asJsonArray) {
+                                val obj = item.asJsonObject
+                                epList.add(
+                                    EpisodeItem(
+                                        id = obj.get("id")?.asString.orEmpty(),
+                                        episode_num = obj.get("episode_num")?.asInt ?: 1,
+                                        title = obj.get("title")?.asString ?: "Episódio",
+                                        container_extension = obj.get("container_extension")?.asString ?: "mp4",
+                                        season = seasonNum
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    SeriesDetailInfo(
+                        title = info?.get("name")?.takeIf { !it.isJsonNull }?.asString ?: fallbackTitle,
+                        cover = info?.get("cover")?.takeIf { !it.isJsonNull }?.asString?.ifBlank { fallbackCover } ?: fallbackCover,
+                        backdrop = backdrop,
+                        plot = plot,
+                        genre = info?.get("genre")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        releaseDate = info?.get("releaseDate")?.takeIf { !it.isJsonNull }?.asString
+                            ?: info?.get("releasedate")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        rating = info?.get("rating")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        cast = info?.get("cast")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+                        episodes = epList.sortedWith(compareBy({ it.season }, { it.episode_num }))
+                    )
+                }
+            }.getOrNull()
+            if (found != null) {
+                detail = found
+                break
+            }
+        }
+        if (detail.plot.isBlank()) {
+            val wiki = fetchWikipediaSynopsis(detail.title.ifBlank { fallbackTitle }, isSeries = true)
+            if (wiki.isNotBlank()) detail = detail.copy(plot = wiki)
+        }
+        detail
+    }
+
+    private fun fetchWikipediaSynopsis(rawTitle: String, isSeries: Boolean): String {
+        val cleanTitle = rawTitle
+            .replace(Regex("\\[.*?\\]|\\(.*?\\)"), " ")
+            .replace(Regex("\\b(DUB|LEG|DUBLADO|LEGENDADO|4K|FHD|HD|SD|CAM|WEB-DL)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleanTitle.length < 2) return ""
+        val query = if (isSeries) "$cleanTitle série" else "$cleanTitle filme"
+        return runCatching {
+            val encQ = URLEncoder.encode(query, "UTF-8")
+            val searchUrl = "https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encQ&srlimit=1&format=json"
+            val req1 = Request.Builder().url(searchUrl).header("User-Agent", "ZyveronPlus/3.0").build()
+            var pageTitle = ""
+            PanelApi.client.newCall(req1).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching ""
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                pageTitle = root.getAsJsonObject("query")
+                    ?.getAsJsonArray("search")
+                    ?.firstOrNull()?.asJsonObject
+                    ?.get("title")?.asString.orEmpty()
+            }
+            if (pageTitle.isBlank()) return@runCatching ""
+            val encT = URLEncoder.encode(pageTitle, "UTF-8")
+            val extractUrl = "https://pt.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsentences=4&titles=$encT&format=json"
+            val req2 = Request.Builder().url(extractUrl).header("User-Agent", "ZyveronPlus/3.0").build()
+            PanelApi.client.newCall(req2).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching ""
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                val pages = root.getAsJsonObject("query")?.getAsJsonObject("pages") ?: return@runCatching ""
+                val firstEntry = pages.entrySet().firstOrNull()?.value?.asJsonObject ?: return@runCatching ""
+                firstEntry.get("extract")?.asString?.trim().orEmpty()
+            }
+        }.getOrDefault("")
+    }
+
+    suspend fun loadSeriesEpisodes(server: String, user: String, pass: String, seriesId: Int): List<EpisodeItem> =
+        loadSeriesDetail(server, user, pass, seriesId, "", "").episodes
 
     fun clearCache() {
         resolvedServerOverride = null
