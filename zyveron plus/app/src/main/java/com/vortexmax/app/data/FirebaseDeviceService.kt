@@ -52,8 +52,12 @@ object FirebaseDeviceService {
 
     private var deviceListener: ListenerRegistration? = null
     private var serverListener: ListenerRegistration? = null
+    private var listeningMac: String = ""
     private var listeningServerId: String = ""
+    private var lastSnapshotSignature: String = ""
     private var latestDeviceSnap: DocumentSnapshot? = null
+    private const val HEARTBEAT_PREF = "zyveron_plus_hb"
+    private const val HEARTBEAT_INTERVAL_MS = 12L * 60L * 60L * 1000L // 12 horas
 
     fun normalizeUrl(rawUrl: String?): String {
         if (rawUrl.isNullOrBlank()) return ""
@@ -154,6 +158,10 @@ object FirebaseDeviceService {
         val mac = DeviceIdentityHelper.getVirtualMac(context)
         val key = DeviceIdentityHelper.getDeviceKey(context)
 
+        if (deviceListener != null && listeningMac == mac) {
+            return
+        }
+        listeningMac = mac
         deviceListener?.remove()
         deviceListener = firestore.collection("devices").document(mac)
             .addSnapshotListener { snap, err ->
@@ -235,20 +243,28 @@ object FirebaseDeviceService {
             activePlaylistIndex = idx
         )
         persistActiveToSession(context, activeState)
-        reportHeartbeat(mac)
+        reportHeartbeatIfNeeded(context, mac)
         return activeState
     }
 
     private fun processRealtimeSnapshot(context: Context, snap: DocumentSnapshot, mac: String, key: String) {
         val status = snap.getString("status")?.trim() ?: "active"
-        if (status == "blocked") {
-            _authState.value = PlusAuthState.Blocked(mac, "Acesso bloqueado pela administração.")
+        val playlists = buildPlaylists(snap)
+        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in playlists.indices) it else 0 }
+        val signature = buildString {
+            append(status).append('|').append(idx).append('|')
+            playlists.forEach { p ->
+                append(p.serverId).append(':').append(p.serverDns).append(':').append(p.username).append(':').append(p.expirationDate).append('|')
+            }
+        }
+        // Ignora snapshots disparados apenas por metadados/lastSeen para evitar loops e recargas
+        if (signature == lastSnapshotSignature && _authState.value is PlusAuthState.Active) {
             return
         }
+        lastSnapshotSignature = signature
 
-        val playlists = buildPlaylists(snap)
-        if (playlists.isEmpty()) {
-            _authState.value = PlusAuthState.Unregistered(mac, key)
+        if (status == "blocked") {
+            _authState.value = PlusAuthState.Blocked(mac, "Acesso bloqueado pela administração.")
             return
         }
 
@@ -258,8 +274,8 @@ object FirebaseDeviceService {
             return
         }
 
-        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in validPlaylists.indices) it else 0 }
-        val activePl = validPlaylists[idx]
+        val safeIdx = idx.let { if (it in validPlaylists.indices) it else 0 }
+        val activePl = validPlaylists[safeIdx]
 
         if (isExpired(activePl.expirationDate)) {
             _authState.value = PlusAuthState.Expired(mac, activePl.expirationDate)
@@ -275,14 +291,14 @@ object FirebaseDeviceService {
             password = activePl.password,
             expirationDate = activePl.expirationDate,
             playlists = validPlaylists,
-            activePlaylistIndex = idx
+            activePlaylistIndex = safeIdx
         )
         persistActiveToSession(context, state)
         _authState.value = state
-        reportHeartbeat(mac)
+        // NUNCA gravar heartbeat dentro do listener em tempo real (evita loop infinito no Firestore)
 
         if (activePl.serverId.isNotBlank()) {
-            listenToServer(context, activePl.serverId, mac, validPlaylists, idx)
+            listenToServer(context, activePl.serverId, mac, validPlaylists, safeIdx)
         }
     }
 
@@ -327,6 +343,7 @@ object FirebaseDeviceService {
 
     fun switchPlaylist(context: Context, index: Int) {
         SessionStore.saveSelectedPlaylistIndex(context, index)
+        lastSnapshotSignature = ""
         listeningServerId = ""
         latestDeviceSnap?.let {
             processRealtimeSnapshot(
@@ -391,9 +408,14 @@ object FirebaseDeviceService {
         )
     }
 
-    private fun reportHeartbeat(mac: String) {
+    private fun reportHeartbeatIfNeeded(context: Context, mac: String) {
         try {
+            val prefs = context.getSharedPreferences(HEARTBEAT_PREF, Context.MODE_PRIVATE)
             val nowMs = System.currentTimeMillis()
+            val lastAt = prefs.getLong("last_hb_at_$mac", 0L)
+            if (nowMs - lastAt < HEARTBEAT_INTERVAL_MS) return
+
+            prefs.edit().putLong("last_hb_at_$mac", nowMs).apply()
             val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }.format(Date(nowMs))
@@ -402,7 +424,7 @@ object FirebaseDeviceService {
                     "isOnline" to true,
                     "lastSeen" to nowMs,
                     "lastSeenIso" to nowIso,
-                    "appVersion" to "Plus 3.0.1"
+                    "appVersion" to "Plus 3.0.2"
                 ),
                 SetOptions.merge()
             )
@@ -411,8 +433,12 @@ object FirebaseDeviceService {
 
     fun stopListening() {
         deviceListener?.remove()
+        deviceListener = null
         serverListener?.remove()
+        serverListener = null
+        listeningMac = ""
         listeningServerId = ""
+        lastSnapshotSignature = ""
     }
 
     private fun isExpired(dateStr: String): Boolean {

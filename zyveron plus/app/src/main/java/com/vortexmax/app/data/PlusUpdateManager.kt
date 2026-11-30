@@ -51,7 +51,9 @@ object PlusUpdateManager {
     suspend fun checkForUpdates(): PlusUpdateResult = withContext(Dispatchers.IO) {
         val currentCode = BuildConfig.VERSION_CODE
         val currentName = BuildConfig.VERSION_NAME
+        var bestRemote: PlusUpdateInfo? = null
 
+        // 1. Consulta Firestore
         try {
             val doc = FirebaseFirestore.getInstance()
                 .collection("system_config")
@@ -66,18 +68,15 @@ object PlusUpdateManager {
                 val notes = doc.getString("releaseNotes")?.trim() ?: "Melhorias e novidades do Zyveron Plus."
                 val mandatory = doc.getBoolean("isMandatory") ?: false
 
-                if (remoteCode > currentCode && apkUrl.isNotBlank()) {
-                    return@withContext PlusUpdateResult.UpdateAvailable(
-                        PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
-                    )
-                } else if (remoteCode > 0) {
-                    return@withContext PlusUpdateResult.UpToDate(currentName)
+                if (remoteCode > 0 && apkUrl.isNotBlank()) {
+                    bestRemote = PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Firestore OTA fallback para GitHub: ${e.message}")
         }
 
+        // 2. Consulta também JSON direto no GitHub para pegar sempre a maior versão
         try {
             val req = Request.Builder().url(FALLBACK_JSON_URL).build()
             client.newCall(req).execute().use { resp ->
@@ -90,20 +89,24 @@ object PlusUpdateManager {
                         val apkUrl = json.optString("apkUrl", DEFAULT_APK_URL)
                         val notes = json.optString("releaseNotes", "Melhorias de estabilidade.")
                         val mandatory = json.optBoolean("isMandatory", false)
-                        if (remoteCode > currentCode && apkUrl.isNotBlank()) {
-                            return@withContext PlusUpdateResult.UpdateAvailable(
-                                PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
-                            )
+                        if (remoteCode > (bestRemote?.versionCode ?: 0) && apkUrl.isNotBlank()) {
+                            bestRemote = PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
                         }
-                        return@withContext PlusUpdateResult.UpToDate(currentName)
                     }
                 }
             }
         } catch (e: Exception) {
-            return@withContext PlusUpdateResult.Error("Falha ao verificar atualização: ${e.message}")
+            if (bestRemote == null) {
+                return@withContext PlusUpdateResult.Error("Falha ao verificar atualização: ${e.message}")
+            }
         }
 
-        PlusUpdateResult.UpToDate(currentName)
+        val candidate = bestRemote
+        if (candidate != null && candidate.versionCode > currentCode) {
+            PlusUpdateResult.UpdateAvailable(candidate)
+        } else {
+            PlusUpdateResult.UpToDate(currentName)
+        }
     }
 
     suspend fun downloadApk(context: Context, apkUrl: String, onProgress: (Int) -> Unit): Result<File> =

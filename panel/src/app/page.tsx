@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 31,
-          versionName: "3.0.1",
+          versionCode: 32,
+          versionName: "3.0.2",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.1: Sinopse real em Filmes/Séries, Favoritos, Pesquisa, Contagens, YouTube mini capas, Agenda rotativa, Contas 2 listas e controles +-10s.",
+          releaseNotes: "Versão 3.0.2: Economia extrema no Firebase, checagem OTA dupla, sinopse real, Favoritos, YouTube mini capas e Agenda rotativa.",
         }
       : {
           versionCode: 22,
