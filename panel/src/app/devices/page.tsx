@@ -33,6 +33,7 @@ export default function DevicesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [resellerFilter, setResellerFilter] = useState<string>("all");
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
   // Modal de Novo Aparelho
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -111,7 +112,13 @@ export default function DevicesPage() {
     const unsubscribe = store.subscribe(() => {
       loadData();
     });
-    return () => unsubscribe();
+    const unsubErr = FirestoreSync.subscribeToWriteErrors((msg) => {
+      setCloudSyncError(msg);
+    });
+    return () => {
+      unsubscribe();
+      unsubErr();
+    };
   }, [user]);
 
   // Formata MAC automaticamente: 00:1A:79:...
@@ -421,6 +428,22 @@ export default function DevicesPage() {
       />
 
       <main className="p-8 space-y-6 flex-1">
+        {cloudSyncError && (
+          <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+              <span>{cloudSyncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCloudSyncError(null)}
+              className="text-rose-300 hover:text-white font-bold px-2 py-1"
+            >
+              Fechar
+            </button>
+          </div>
+        )}
+
         {/* Top Actions Bar */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 flex-1">

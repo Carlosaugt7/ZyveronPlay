@@ -17,11 +17,32 @@ import {
   CreditLogDocument 
 } from "@/types";
 
+const writeErrorListeners = new Set<(errMsg: string) => void>();
+
+function notifyWriteError(contextLabel: string, err: unknown) {
+  const raw = err instanceof Error ? err.message : String(err);
+  const friendly =
+    raw.toLowerCase().includes("resource-exhausted") || raw.toLowerCase().includes("quota")
+      ? `Cota diária do Firebase atingida ao salvar ${contextLabel} (RESOURCE_EXHAUSTED). A TV só receberá após o reset diário ou ativação do plano Blaze.`
+      : `Falha ao salvar ${contextLabel} no Firebase: ${raw}`;
+  writeErrorListeners.forEach((cb) => {
+    try {
+      cb(friendly);
+    } catch (_) {}
+  });
+}
+
 /**
  * Serviço de sincronização bidirecional em tempo real com o Cloud Firestore.
  * Garante que qualquer alteração no painel seja refletida na TV no mesmo milissegundo.
  */
 export const FirestoreSync = {
+  subscribeToWriteErrors(callback: (errMsg: string) => void): () => void {
+    writeErrorListeners.add(callback);
+    return () => {
+      writeErrorListeners.delete(callback);
+    };
+  },
 
   // --- SERVIDORES ---
   async syncServerToFirestore(server: ServerDocument) {
@@ -47,6 +68,7 @@ export const FirestoreSync = {
       console.log(`[Firestore] Servidor sincronizado: ${server.id}`);
     } catch (e) {
       console.error("[Firestore] Erro ao sincronizar servidor:", e);
+      notifyWriteError("servidor", e);
     }
   },
 
@@ -95,6 +117,7 @@ export const FirestoreSync = {
       console.log(`[Firestore] Aparelho ativado/atualizado com sucesso: ${cleanMac}`);
     } catch (e) {
       console.error("[Firestore] Erro ao sincronizar aparelho:", e);
+      notifyWriteError(`aparelho ${device.mac}`, e);
     }
   },
 
@@ -109,6 +132,7 @@ export const FirestoreSync = {
       console.log(`[Firestore] Status do aparelho atualizado para ${newStatus}: ${cleanMac}`);
     } catch (e) {
       console.error("[Firestore] Erro ao atualizar status:", e);
+      notifyWriteError(`status de ${mac}`, e);
     }
   },
 
