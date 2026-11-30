@@ -14,9 +14,12 @@ local.properties
 .cxx/
 *.apk
 !zyveron-play-tv.apk
+!zyveron-plus-tv.apk
 !panel/public/zyveron-play-tv.apk
+!panel/public/zyveron-plus-tv.apk
 !panel/public/app.apk
 *.aab
+*.idsig
 
 # OS
 .DS_Store

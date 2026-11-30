@@ -1,0 +1,416 @@
+package com.vortexmax.app.data
+
+import android.content.Context
+import android.util.Log
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+data class PlusPlaylistAccount(
+    val listIndex: Int,
+    val serverId: String,
+    val serverName: String,
+    val serverDns: String,
+    val fallbackDns: List<String> = emptyList(),
+    val username: String,
+    val password: String,
+    val expirationDate: String
+)
+
+sealed class PlusAuthState {
+    object Loading : PlusAuthState()
+    data class Unregistered(val mac: String, val deviceKey: String) : PlusAuthState()
+    data class Blocked(val mac: String, val reason: String) : PlusAuthState()
+    data class Expired(val mac: String, val expirationDate: String) : PlusAuthState()
+    data class Active(
+        val mac: String,
+        val serverName: String,
+        val serverDns: String,
+        val fallbackDns: List<String>,
+        val username: String,
+        val password: String,
+        val expirationDate: String,
+        val playlists: List<PlusPlaylistAccount>,
+        val activePlaylistIndex: Int
+    ) : PlusAuthState()
+}
+
+object FirebaseDeviceService {
+
+    private val firestore by lazy { FirebaseFirestore.getInstance() }
+    private val _authState = MutableStateFlow<PlusAuthState>(PlusAuthState.Loading)
+    val authState: StateFlow<PlusAuthState> = _authState.asStateFlow()
+
+    private var deviceListener: ListenerRegistration? = null
+    private var serverListener: ListenerRegistration? = null
+    private var listeningServerId: String = ""
+    private var latestDeviceSnap: DocumentSnapshot? = null
+
+    fun normalizeUrl(rawUrl: String?): String {
+        if (rawUrl.isNullOrBlank()) return ""
+        var trimmed = rawUrl.trim().replace("\"", "").replace("'", "").trimEnd('/')
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed = "http://$trimmed"
+        }
+        val accidentalSuffixes = listOf("/player_api.php", "/get.php", "/xmltv.php")
+        for (suffix in accidentalSuffixes) {
+            val idx = trimmed.indexOf(suffix, ignoreCase = true)
+            if (idx > 0) trimmed = trimmed.substring(0, idx)
+        }
+        return try {
+            val uri = java.net.URI(trimmed)
+            val scheme = (uri.scheme ?: "http").lowercase()
+            val host = uri.host ?: return trimmed.trimEnd('/')
+            val port = when {
+                uri.port == 80 && scheme == "http" -> ""
+                uri.port == 443 && scheme == "https" -> ""
+                uri.port > 0 -> ":${uri.port}"
+                else -> ""
+            }
+            "$scheme://$host$port"
+        } catch (_: Exception) {
+            trimmed.trimEnd('/')
+        }
+    }
+
+    private fun extractDns(snapshot: DocumentSnapshot?, vararg keys: String): String {
+        if (snapshot == null) return ""
+        for (key in keys) {
+            val v = snapshot.getString(key)?.trim()
+            if (!v.isNullOrBlank()) {
+                val n = normalizeUrl(v)
+                if (n.isNotBlank()) return n
+            }
+        }
+        return ""
+    }
+
+    suspend fun checkDeviceOnce(context: Context): PlusAuthState {
+        val mac = DeviceIdentityHelper.getVirtualMac(context)
+        val key = DeviceIdentityHelper.getDeviceKey(context)
+        return try {
+            val snap = firestore.collection("devices").document(mac).get().await()
+            if (!snap.exists()) {
+                val state = PlusAuthState.Unregistered(mac, key)
+                _authState.value = state
+                state
+            } else {
+                latestDeviceSnap = snap
+                val state = parseSnapshotAndResolveServer(context, snap, mac, key)
+                _authState.value = state
+                state
+            }
+        } catch (e: Exception) {
+            Log.w("FirebaseDeviceService", "Erro ao consultar Firestore: ${e.message}")
+            // Se tiver sessão cacheada localmente, mantém ativa offline/resiliente
+            val savedServer = SessionStore.serverUrl(context)
+            val savedUser = SessionStore.username(context)
+            val savedPass = SessionStore.password(context)
+            if (savedServer.isNotBlank() && savedUser.isNotBlank() && savedPass.isNotBlank()) {
+                val fallbackList = SessionStore.fallbackDns(context)
+                val cachedPl = PlusPlaylistAccount(
+                    listIndex = 1,
+                    serverId = "",
+                    serverName = SessionStore.serverName(context),
+                    serverDns = savedServer,
+                    fallbackDns = fallbackList,
+                    username = savedUser,
+                    password = savedPass,
+                    expirationDate = SessionStore.expirationDate(context)
+                )
+                val state = PlusAuthState.Active(
+                    mac = mac,
+                    serverName = cachedPl.serverName,
+                    serverDns = savedServer,
+                    fallbackDns = fallbackList,
+                    username = savedUser,
+                    password = savedPass,
+                    expirationDate = cachedPl.expirationDate,
+                    playlists = listOf(cachedPl),
+                    activePlaylistIndex = 0
+                )
+                _authState.value = state
+                state
+            } else {
+                val state = PlusAuthState.Unregistered(mac, key)
+                _authState.value = state
+                state
+            }
+        }
+    }
+
+    fun startListening(context: Context) {
+        val mac = DeviceIdentityHelper.getVirtualMac(context)
+        val key = DeviceIdentityHelper.getDeviceKey(context)
+
+        deviceListener?.remove()
+        deviceListener = firestore.collection("devices").document(mac)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    Log.e("FirebaseDeviceService", "Erro listener MAC: ${err.message}")
+                    return@addSnapshotListener
+                }
+                if (snap == null || !snap.exists()) {
+                    _authState.value = PlusAuthState.Unregistered(mac, key)
+                    return@addSnapshotListener
+                }
+                latestDeviceSnap = snap
+                processRealtimeSnapshot(context, snap, mac, key)
+            }
+    }
+
+    private suspend fun parseSnapshotAndResolveServer(
+        context: Context,
+        snap: DocumentSnapshot,
+        mac: String,
+        key: String
+    ): PlusAuthState {
+        val status = snap.getString("status")?.trim() ?: "active"
+        if (status == "blocked") {
+            return PlusAuthState.Blocked(mac, "Acesso bloqueado pela administração.")
+        }
+
+        val playlists = buildPlaylists(snap)
+        if (playlists.isEmpty()) {
+            return PlusAuthState.Unregistered(mac, key)
+        }
+
+        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in playlists.indices) it else 0 }
+        var activePl = playlists[idx]
+
+        if (isExpired(activePl.expirationDate)) {
+            return PlusAuthState.Expired(mac, activePl.expirationDate)
+        }
+
+        if (activePl.serverId.isNotBlank()) {
+            try {
+                val srvSnap = firestore.collection("servers").document(activePl.serverId).get().await()
+                if (srvSnap.exists()) {
+                    val srvName = srvSnap.getString("name")?.takeIf { it.isNotBlank() } ?: activePl.serverName
+                    val srvDns = extractDns(srvSnap, "activeDns", "serverDns", "dns", "url")
+                    val fallbacks = ((srvSnap.get("fallbackDns") as? List<*>)
+                        ?.mapNotNull { normalizeUrl(it?.toString()) }
+                        ?.filter { it.isNotBlank() }) ?: emptyList()
+
+                    activePl = activePl.copy(
+                        serverName = srvName,
+                        serverDns = if (srvDns.isNotBlank()) srvDns else activePl.serverDns,
+                        fallbackDns = fallbacks
+                    )
+                }
+            } catch (_: Exception) {}
+        }
+
+        val updatedList = playlists.mapIndexed { i, p -> if (i == idx) activePl else p }
+        val activeState = PlusAuthState.Active(
+            mac = mac,
+            serverName = activePl.serverName,
+            serverDns = activePl.serverDns,
+            fallbackDns = activePl.fallbackDns,
+            username = activePl.username,
+            password = activePl.password,
+            expirationDate = activePl.expirationDate,
+            playlists = updatedList,
+            activePlaylistIndex = idx
+        )
+        persistActiveToSession(context, activeState)
+        reportHeartbeat(mac)
+        return activeState
+    }
+
+    private fun processRealtimeSnapshot(context: Context, snap: DocumentSnapshot, mac: String, key: String) {
+        val status = snap.getString("status")?.trim() ?: "active"
+        if (status == "blocked") {
+            _authState.value = PlusAuthState.Blocked(mac, "Acesso bloqueado pela administração.")
+            return
+        }
+
+        val playlists = buildPlaylists(snap)
+        if (playlists.isEmpty()) {
+            _authState.value = PlusAuthState.Unregistered(mac, key)
+            return
+        }
+
+        val idx = SessionStore.selectedPlaylistIndex(context).let { if (it in playlists.indices) it else 0 }
+        val activePl = playlists[idx]
+
+        if (isExpired(activePl.expirationDate)) {
+            _authState.value = PlusAuthState.Expired(mac, activePl.expirationDate)
+            return
+        }
+
+        val state = PlusAuthState.Active(
+            mac = mac,
+            serverName = activePl.serverName,
+            serverDns = activePl.serverDns,
+            fallbackDns = activePl.fallbackDns,
+            username = activePl.username,
+            password = activePl.password,
+            expirationDate = activePl.expirationDate,
+            playlists = playlists,
+            activePlaylistIndex = idx
+        )
+        persistActiveToSession(context, state)
+        _authState.value = state
+        reportHeartbeat(mac)
+
+        if (activePl.serverId.isNotBlank()) {
+            listenToServer(context, activePl.serverId, mac, playlists, idx)
+        }
+    }
+
+    private fun listenToServer(
+        context: Context,
+        serverId: String,
+        mac: String,
+        playlists: List<PlusPlaylistAccount>,
+        activeIdx: Int
+    ) {
+        if (listeningServerId == serverId && serverListener != null) return
+        listeningServerId = serverId
+        serverListener?.remove()
+
+        serverListener = firestore.collection("servers").document(serverId)
+            .addSnapshotListener { srvSnap, _ ->
+                if (srvSnap == null || !srvSnap.exists()) return@addSnapshotListener
+                val srvName = srvSnap.getString("name")?.takeIf { it.isNotBlank() }
+                val srvDns = extractDns(srvSnap, "activeDns", "serverDns", "dns", "url")
+                val fallbacks = ((srvSnap.get("fallbackDns") as? List<*>)
+                    ?.mapNotNull { normalizeUrl(it?.toString()) }
+                    ?.filter { it.isNotBlank() }) ?: emptyList()
+
+                val cur = _authState.value
+                if (cur is PlusAuthState.Active) {
+                    val newDns = if (srvDns.isNotBlank()) srvDns else cur.serverDns
+                    val newName = srvName ?: cur.serverName
+                    val updatedList = cur.playlists.mapIndexed { i, p ->
+                        if (i == activeIdx) p.copy(serverName = newName, serverDns = newDns, fallbackDns = fallbacks) else p
+                    }
+                    val updated = cur.copy(
+                        serverName = newName,
+                        serverDns = newDns,
+                        fallbackDns = fallbacks,
+                        playlists = updatedList
+                    )
+                    persistActiveToSession(context, updated)
+                    _authState.value = updated
+                }
+            }
+    }
+
+    fun switchPlaylist(context: Context, index: Int) {
+        SessionStore.saveSelectedPlaylistIndex(context, index)
+        listeningServerId = ""
+        latestDeviceSnap?.let {
+            processRealtimeSnapshot(
+                context,
+                it,
+                DeviceIdentityHelper.getVirtualMac(context),
+                DeviceIdentityHelper.getDeviceKey(context)
+            )
+        }
+    }
+
+    private fun buildPlaylists(snap: DocumentSnapshot): List<PlusPlaylistAccount> {
+        val list = mutableListOf<PlusPlaylistAccount>()
+        val u1 = snap.getString("username")?.trim() ?: ""
+        val p1 = snap.getString("password")?.trim() ?: ""
+        val dns1 = extractDns(snap, "serverDns", "activeDns", "dns", "url")
+        val dns2 = extractDns(snap, "serverDns2", "activeDns2", "dns2", "url2")
+
+        if (u1.isNotBlank()) {
+            list.add(
+                PlusPlaylistAccount(
+                    listIndex = 1,
+                    serverId = snap.getString("serverId")?.trim() ?: "",
+                    serverName = snap.getString("serverName")?.trim()?.ifBlank { "Lista 1" } ?: "Lista 1",
+                    serverDns = dns1.ifBlank { dns2 },
+                    username = u1,
+                    password = p1,
+                    expirationDate = snap.getString("expirationDate")?.trim() ?: ""
+                )
+            )
+        }
+
+        val u2 = snap.getString("username2")?.trim() ?: ""
+        val p2 = snap.getString("password2")?.trim() ?: ""
+        if (u2.isNotBlank()) {
+            list.add(
+                PlusPlaylistAccount(
+                    listIndex = 2,
+                    serverId = snap.getString("serverId2")?.trim() ?: "",
+                    serverName = snap.getString("serverName2")?.trim()?.ifBlank { "Lista 2" } ?: "Lista 2",
+                    serverDns = dns2.ifBlank { dns1 },
+                    username = u2,
+                    password = p2,
+                    expirationDate = snap.getString("expirationDate2")?.trim() ?: ""
+                )
+            )
+        }
+
+        return list.filter { it.serverDns.isNotBlank() }
+    }
+
+    private fun persistActiveToSession(context: Context, state: PlusAuthState.Active) {
+        SessionStore.saveSession(
+            context = context,
+            serverUrl = state.serverDns,
+            username = state.username,
+            password = state.password,
+            bearer = SessionStore.bearer(context),
+            serverName = state.serverName,
+            expirationDate = state.expirationDate,
+            fallbackDns = state.fallbackDns
+        )
+    }
+
+    private fun reportHeartbeat(mac: String) {
+        try {
+            val nowMs = System.currentTimeMillis()
+            val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.format(Date(nowMs))
+            firestore.collection("devices").document(mac).set(
+                mapOf(
+                    "isOnline" to true,
+                    "lastSeen" to nowMs,
+                    "lastSeenIso" to nowIso,
+                    "appVersion" to "Plus 3.0.0"
+                ),
+                SetOptions.merge()
+            )
+        } catch (_: Exception) {}
+    }
+
+    fun stopListening() {
+        deviceListener?.remove()
+        serverListener?.remove()
+        listeningServerId = ""
+    }
+
+    private fun isExpired(dateStr: String): Boolean {
+        if (dateStr.isBlank()) return false
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd")
+        for (pattern in patterns) {
+            try {
+                val fmt = SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val d = fmt.parse(dateStr)
+                if (d != null) return d.before(Date())
+            } catch (_: Exception) {}
+        }
+        return false
+    }
+}

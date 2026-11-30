@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.VortexMax" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/vortex_bg</item>
+        <item name="colorPrimary">@color/vortex_primary</item>
+        <item name="colorSecondary">@color/vortex_accent</item>
+        <item name="android:textColorPrimary">@color/vortex_text</item>
+    </style>
+</resources>

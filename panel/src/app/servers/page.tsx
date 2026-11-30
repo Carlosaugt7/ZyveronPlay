@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect, useMemo } from "react";
 import { Navbar } from "@/components/Navbar";
 import { useAuth } from "@/context/AuthContext";
 import { store } from "@/lib/store";
@@ -12,17 +11,15 @@ import {
   Zap,
   ArrowRightLeft,
   CheckCircle2,
-  AlertTriangle,
   Radio,
   Tv,
-  Globe,
   Trash2,
-  ExternalLink,
   Pencil,
-  ShieldCheck
+  ShieldCheck,
+  Layers
 } from "lucide-react";
 
-// Paleta de cores suaves e distintas para os cards de Servidores & DNS (Sem roxo/violeta)
+// Paleta de cores suaves e distintas para os cards de Painéis & Servidores (Sem roxo/violeta)
 const SERVER_CARD_THEMES = [
   {
     name: "sky",
@@ -77,19 +74,6 @@ const SERVER_CARD_THEMES = [
     accentBtn: "bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border-cyan-500/35 hover:shadow-cyan-950/50",
   },
   {
-    name: "indigo",
-    cardBg: "bg-gradient-to-br from-[#0d162d] via-[#101d3c] to-[#080d14]",
-    border: "border-indigo-500/25 hover:border-indigo-400/50",
-    shadow: "shadow-lg shadow-indigo-950/30 hover:shadow-indigo-900/40",
-    iconBg: "bg-indigo-500/15 border-indigo-500/30 text-indigo-400 shadow-sm shadow-indigo-500/20",
-    dnsBox: "bg-[#0a1124]/80 border-indigo-500/20 text-indigo-300",
-    dnsLabel: "text-indigo-300/70",
-    contingencyBadge: "bg-indigo-500/10 text-indigo-300 border-indigo-500/20",
-    badge: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
-    glow: "from-indigo-500/10 to-transparent",
-    accentBtn: "bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border-indigo-500/35 hover:shadow-indigo-950/50",
-  },
-  {
     name: "teal",
     cardBg: "bg-gradient-to-br from-[#091b19] via-[#0c2623] to-[#080d14]",
     border: "border-teal-500/25 hover:border-teal-400/50",
@@ -117,35 +101,53 @@ const SERVER_CARD_THEMES = [
   }
 ];
 
+interface BladeDraft {
+  id?: string;
+  bladeName: string;
+  activeDns: string;
+  contingencyDns: string;
+}
+
+interface PanelGroup {
+  panelGroupId: string;
+  panelName: string;
+  status: ServerStatus;
+  notes: string;
+  ownerRole?: string;
+  ownerName?: string;
+  ownerId?: string;
+  totalDevices: number;
+  blades: ServerDocument[];
+}
+
 export default function ServersPage() {
   const { user } = useAuth();
   const [servers, setServers] = useState<ServerDocument[]>([]);
 
-  // Modal Novo Servidor
+  // Modal Novo Painel (com até 3 servidores/lâminas)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [nameInput, setNameInput] = useState("");
-  const [activeDnsInput, setActiveDnsInput] = useState("");
-  const [fallback1Input, setFallback1Input] = useState("");
-  const [fallback2Input, setFallback2Input] = useState("");
+  const [panelNameInput, setPanelNameInput] = useState("");
   const [notesInput, setNotesInput] = useState("");
+  const [addBlades, setAddBlades] = useState<BladeDraft[]>([
+    { bladeName: "One", activeDns: "", contingencyDns: "" }
+  ]);
 
-  // Modal Editar Servidor
+  // Modal Editar Painel (e suas lâminas até 3)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [editingServer, setEditingServer] = useState<ServerDocument | null>(null);
-  const [editNameInput, setEditNameInput] = useState("");
-  const [editActiveDnsInput, setEditActiveDnsInput] = useState("");
-  const [editFallback1Input, setEditFallback1Input] = useState("");
-  const [editFallback2Input, setEditFallback2Input] = useState("");
+  const [editingPanelGroupId, setEditingPanelGroupId] = useState("");
+  const [editPanelNameInput, setEditPanelNameInput] = useState("");
   const [editNotesInput, setEditNotesInput] = useState("");
   const [editStatusInput, setEditStatusInput] = useState<ServerStatus>("active");
+  const [editBlades, setEditBlades] = useState<BladeDraft[]>([]);
 
-  // Modal Troca em Massa de DNS
+  // Modal Troca em Massa de DNS (por Lâmina)
   const [isDnsModalOpen, setIsDnsModalOpen] = useState(false);
   const [selectedServer, setSelectedServer] = useState<ServerDocument | null>(null);
   const [newDnsInput, setNewDnsInput] = useState("");
+  const [forceAllDevicesInput, setForceAllDevicesInput] = useState(true);
   const [dnsSuccessMsg, setDnsSuccessMsg] = useState("");
 
-  // Modal Migração em Lote entre Servidores
+  // Modal Migração em Lote entre Servidores/Lâminas
   const [isMigrateModalOpen, setIsMigrateModalOpen] = useState(false);
   const [sourceServerId, setSourceServerId] = useState("");
   const [targetServerId, setTargetServerId] = useState("");
@@ -164,68 +166,135 @@ export default function ServersPage() {
     return () => unsubscribe();
   }, [user]);
 
-  const handleAddServer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nameInput.trim() || !activeDnsInput.trim() || !user) return;
-    const fallbacks = [fallback1Input.trim(), fallback2Input.trim()].filter((f) => f.length > 0);
+  // Agrupa servidores por Painel (compatível 100% com servidores legados)
+  const panelGroups: PanelGroup[] = useMemo(() => {
+    const map = new Map<string, PanelGroup>();
+    servers.forEach((srv) => {
+      const groupId = srv.panelGroupId || srv.id;
+      const pName = srv.panelName || srv.name;
+      if (!map.has(groupId)) {
+        map.set(groupId, {
+          panelGroupId: groupId,
+          panelName: pName,
+          status: srv.status || "active",
+          notes: srv.notes || "",
+          ownerRole: srv.ownerRole,
+          ownerName: srv.ownerName,
+          ownerId: srv.ownerId,
+          totalDevices: 0,
+          blades: [],
+        });
+      }
+      const group = map.get(groupId)!;
+      group.blades.push(srv);
+      group.totalDevices += srv.deviceCount || 0;
+    });
 
-    store.addServer(
-      nameInput.trim(),
-      activeDnsInput.trim(),
-      fallbacks,
-      notesInput.trim(),
-      { uid: user.uid, name: user.name, role: user.role }
-    );
-    setIsAddModalOpen(false);
-    setNameInput("");
-    setActiveDnsInput("");
-    setFallback1Input("");
-    setFallback2Input("");
-    setNotesInput("");
-    loadData();
+    // Ordena as lâminas dentro de cada painel
+    const list = Array.from(map.values());
+    list.forEach((g) => {
+      g.blades.sort((a, b) => (a.bladeOrder ?? 0) - (b.bladeOrder ?? 0));
+    });
+    return list;
+  }, [servers]);
+
+  // Handlers de Novo Painel
+  const handleAddBladeField = () => {
+    if (addBlades.length >= 3) return;
+    setAddBlades([...addBlades, { bladeName: `Servidor ${addBlades.length + 1}`, activeDns: "", contingencyDns: "" }]);
   };
 
-  const handleOpenEditModal = (srv: ServerDocument) => {
-    setEditingServer(srv);
-    setEditNameInput(srv.name);
-    setEditActiveDnsInput(srv.activeDns);
-    setEditFallback1Input(srv.fallbackDns[0] || "");
-    setEditFallback2Input(srv.fallbackDns[1] || "");
-    setEditNotesInput(srv.notes || "");
-    setEditStatusInput(srv.status || "active");
+  const handleRemoveAddBladeField = (idx: number) => {
+    if (addBlades.length <= 1) return;
+    setAddBlades(addBlades.filter((_, i) => i !== idx));
+  };
+
+  const handleCreatePanel = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!panelNameInput.trim() || !user) return;
+    try {
+      store.addPanelWithBlades(panelNameInput, addBlades, notesInput, {
+        uid: user.uid,
+        name: user.name,
+        role: user.role,
+      });
+      setIsAddModalOpen(false);
+      setPanelNameInput("");
+      setNotesInput("");
+      setAddBlades([{ bladeName: "One", activeDns: "", contingencyDns: "" }]);
+      loadData();
+    } catch (err: any) {
+      alert(err.message || "Erro ao cadastrar painel.");
+    }
+  };
+
+  // Handlers de Edição de Painel
+  const handleOpenEditPanel = (group: PanelGroup) => {
+    setEditingPanelGroupId(group.panelGroupId);
+    setEditPanelNameInput(group.panelName);
+    setEditNotesInput(group.notes);
+    setEditStatusInput(group.status);
+    setEditBlades(
+      group.blades.slice(0, 3).map((b, idx) => ({
+        id: b.id,
+        bladeName: b.bladeName || (group.blades.length === 1 ? "Principal" : `Servidor ${idx + 1}`),
+        activeDns: b.activeDns,
+        contingencyDns: b.fallbackDns?.[0] || "",
+      }))
+    );
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEditServer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingServer || !editNameInput.trim() || !editActiveDnsInput.trim()) return;
-    const fallbacks = [editFallback1Input.trim(), editFallback2Input.trim()].filter((f) => f.length > 0);
-    store.updateServer(editingServer.id, {
-      name: editNameInput.trim(),
-      activeDns: editActiveDnsInput.trim(),
-      fallbackDns: fallbacks,
-      notes: editNotesInput.trim(),
-      status: editStatusInput
-    });
-    setIsEditModalOpen(false);
-    setEditingServer(null);
-    loadData();
+  const handleAddEditBladeField = () => {
+    if (editBlades.length >= 3) return;
+    setEditBlades([...editBlades, { bladeName: `Servidor ${editBlades.length + 1}`, activeDns: "", contingencyDns: "" }]);
   };
 
-  const handleDeleteServer = (srv: ServerDocument) => {
-    if (confirm(`Deseja realmente excluir o servidor "${srv.name}"?`)) {
+  const handleRemoveEditBladeField = (idx: number) => {
+    if (editBlades.length <= 1) return;
+    setEditBlades(editBlades.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveEditPanel = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPanelGroupId || !editPanelNameInput.trim() || !user) return;
+    try {
+      store.updatePanelWithBlades(
+        editingPanelGroupId,
+        editPanelNameInput,
+        editBlades,
+        editNotesInput,
+        editStatusInput,
+        { uid: user.uid, name: user.name, role: user.role }
+      );
+      setIsEditModalOpen(false);
+      setEditingPanelGroupId("");
+      loadData();
+    } catch (err: any) {
+      alert(err.message || "Erro ao salvar alterações do painel.");
+    }
+  };
+
+  const handleDeletePanel = (group: PanelGroup) => {
+    if (
+      confirm(
+        `Deseja realmente excluir o painel "${group.panelName}" e suas ${group.blades.length} lâmina(s)/servidor(es)?`
+      )
+    ) {
       try {
-        store.deleteServer(srv.id);
+        store.deletePanelGroup(group.panelGroupId);
         loadData();
       } catch (err: any) {
-        alert(err.message || "Erro ao excluir servidor.");
+        alert(err.message || "Erro ao excluir painel.");
       }
     }
   };
 
+  // Handlers de Troca Rápida de DNS (por Lâmina)
   const handleOpenDnsModal = (srv: ServerDocument) => {
     setSelectedServer(srv);
     setNewDnsInput(srv.activeDns);
+    setForceAllDevicesInput(true);
     setDnsSuccessMsg("");
     setIsDnsModalOpen(true);
   };
@@ -234,12 +303,19 @@ export default function ServersPage() {
     e.preventDefault();
     if (!selectedServer || !newDnsInput.trim()) return;
     try {
-      const result = store.updateServerDns(selectedServer.id, newDnsInput.trim());
-      setDnsSuccessMsg(`DNS do servidor "${selectedServer.name}" atualizado com sucesso! ${result.updatedDevicesCount} aparelho(s) atualizado(s) e sincronizado(s) com o novo DNS.`);
+      const result = store.updateServerDns(
+        selectedServer.id,
+        newDnsInput.trim(),
+        undefined,
+        forceAllDevicesInput
+      );
+      setDnsSuccessMsg(
+        `DNS de "${selectedServer.name}" atualizado! ${result.updatedDevicesCount} aparelho(s) (Lista 1 e Lista 2) sincronizados automaticamente.`
+      );
       loadData();
       setTimeout(() => {
         setIsDnsModalOpen(false);
-      }, 2000);
+      }, 1800);
     } catch (err: any) {
       alert(err.message || "Erro ao atualizar DNS");
     }
@@ -248,7 +324,7 @@ export default function ServersPage() {
   const handleMigrate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!sourceServerId || !targetServerId || sourceServerId === targetServerId) {
-      alert("Selecione dois servidores diferentes para a migração.");
+      alert("Selecione duas lâminas/servidores diferentes para a migração.");
       return;
     }
     const count = store.migrateDevicesServer(sourceServerId, targetServerId);
@@ -259,13 +335,13 @@ export default function ServersPage() {
 
   const totalScreens = servers.reduce((acc, s) => acc + (s.deviceCount || 0), 0);
   const activeServersCount = servers.filter((s) => (s.status || "active") === "active").length;
-  const totalContingencies = servers.reduce((acc, s) => acc + (s.fallbackDns?.length || 0), 0);
+  const totalContingencies = servers.reduce((acc, s) => acc + (s.fallbackDns?.filter(Boolean).length || 0), 0);
 
   return (
     <>
       <Navbar
-        title="Servidores & Troca de DNS em Massa"
-        subtitle="Gerenciamento da infraestrutura de transmissão e contingência de bloqueios"
+        title="Painéis, Servidores & Troca de DNS"
+        subtitle="Gerencie cada Painel com até 3 lâminas/servidores e rotas principal + contingência"
         onRefresh={loadData}
       />
 
@@ -278,14 +354,14 @@ export default function ServersPage() {
             </div>
             <div>
               <h3 className="text-sm font-bold text-white">
-                Como Funciona a Troca em Massa (Server Pointer)
+                Estrutura por Painel (Lâminas & Contingência Automática)
               </h3>
               <p className="text-xs text-zinc-300 max-w-2xl mt-0.5">
-                Os clientes na TV não salvam o DNS fixo, mas sim o código do servidor. Se um DNS for bloqueado por uma operadora, basta alterar o endereço abaixo para que 100% dos aparelhos migrem automaticamente no mesmo segundo.
+                Cadastre o Painel (ex: Azonix Play) com até 3 servidores/lâminas (ex: One, Best), cada um com sua DNS Principal e DNS de Contingência. Ao trocar a DNS de uma lâmina, todos os aparelhos vinculados na Lista 1 e Lista 2 atualizam em tempo real.
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => {
                 if (servers.length >= 2) {
@@ -293,7 +369,7 @@ export default function ServersPage() {
                   setTargetServerId(servers[1].id);
                   setIsMigrateModalOpen(true);
                 } else {
-                  alert("Cadastre ao menos 2 servidores para usar a migração em lote.");
+                  alert("Cadastre ao menos 2 servidores/lâminas para usar a migração em lote.");
                 }
               }}
               className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border border-zinc-700 font-medium text-xs transition flex items-center gap-1.5"
@@ -304,25 +380,25 @@ export default function ServersPage() {
               onClick={() => setIsAddModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs tracking-tight transition flex items-center gap-1.5 shadow-lg shadow-emerald-950"
             >
-              <Plus className="w-4 h-4" /> Novo Servidor
+              <Plus className="w-4 h-4" /> Novo Painel
             </button>
           </div>
         </div>
 
-        {/* Métricas Resumidas com Cores Suaves Distintas e Sombreamento */}
+        {/* Métricas Resumidas */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1826] to-[#0a1017] border border-sky-500/20 hover:border-sky-500/40 transition-all duration-300 shadow-lg shadow-sky-950/20 hover:shadow-sky-950/40">
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1826] to-[#0a1017] border border-sky-500/20 hover:border-sky-500/40 transition-all duration-300 shadow-lg shadow-sky-950/20">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-sky-200/80">Total de Servidores</span>
+              <span className="text-xs font-medium text-sky-200/80">Painéis Cadastrados</span>
               <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
-                <Server className="w-4 h-4" />
+                <Layers className="w-4 h-4" />
               </div>
             </div>
-            <p className="text-2xl font-bold text-white mt-3">{servers.length}</p>
-            <p className="text-[11px] text-zinc-400 mt-1">Servidores cadastrados no painel</p>
+            <p className="text-2xl font-bold text-white mt-3">{panelGroups.length}</p>
+            <p className="text-[11px] text-zinc-400 mt-1">{servers.length} lâmina(s)/servidor(es) no total</p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0a1e1b] to-[#0a1017] border border-emerald-500/20 hover:border-emerald-500/40 transition-all duration-300 shadow-lg shadow-emerald-950/20 hover:shadow-emerald-950/40">
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0a1e1b] to-[#0a1017] border border-emerald-500/20 hover:border-emerald-500/40 transition-all duration-300 shadow-lg shadow-emerald-950/20">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-emerald-200/80">Servidores Ativos</span>
               <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
@@ -333,7 +409,7 @@ export default function ServersPage() {
             <p className="text-[11px] text-zinc-400 mt-1">100% operacionais na rede</p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#1c160a] to-[#0a1017] border border-amber-500/20 hover:border-amber-500/40 transition-all duration-300 shadow-lg shadow-amber-950/20 hover:shadow-amber-950/40">
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#1c160a] to-[#0a1017] border border-amber-500/20 hover:border-amber-500/40 transition-all duration-300 shadow-lg shadow-amber-950/20">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-amber-200/80">Telas Conectadas</span>
               <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -341,136 +417,153 @@ export default function ServersPage() {
               </div>
             </div>
             <p className="text-2xl font-bold text-white mt-3">{totalScreens}</p>
-            <p className="text-[11px] text-zinc-400 mt-1">Aparelhos ativos distribuídos</p>
+            <p className="text-[11px] text-zinc-400 mt-1">Vínculos em Lista 1 e Lista 2</p>
           </div>
 
-          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#091b22] to-[#0a1017] border border-cyan-500/20 hover:border-cyan-500/40 transition-all duration-300 shadow-lg shadow-cyan-950/20 hover:shadow-cyan-950/40">
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-[#091b22] to-[#0a1017] border border-cyan-500/20 hover:border-cyan-500/40 transition-all duration-300 shadow-lg shadow-cyan-950/20">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-cyan-200/80">Rotas de Contingência</span>
+              <span className="text-xs font-medium text-cyan-200/80">DNS de Contingência</span>
               <div className="w-8 h-8 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
                 <ShieldCheck className="w-4 h-4" />
               </div>
             </div>
             <p className="text-2xl font-bold text-cyan-400 mt-3">{totalContingencies}</p>
-            <p className="text-[11px] text-zinc-400 mt-1">Rotas reservas prontas para uso</p>
+            <p className="text-[11px] text-zinc-400 mt-1">Rotas reservas prontas para failover</p>
           </div>
         </div>
 
-        {/* Lista de Servidores */}
-        {servers.length === 0 ? (
+        {/* Lista de Cards de Painéis */}
+        {panelGroups.length === 0 ? (
           <div className="p-8 rounded-2xl bg-[#0c121a] border border-zinc-800/80 text-center space-y-3">
             <div className="w-12 h-12 rounded-xl bg-zinc-800/80 border border-zinc-700 flex items-center justify-center text-zinc-400 mx-auto">
               <Server className="w-6 h-6" />
             </div>
-            <h4 className="text-sm font-bold text-white">Nenhum Servidor Cadastrado</h4>
+            <h4 className="text-sm font-bold text-white">Nenhum Painel Cadastrado</h4>
             <p className="text-xs text-zinc-400 max-w-md mx-auto">
-              Você ainda não possui servidores e DNS configurados em sua conta. Cadastre seu servidor para poder ativar aparelhos e gerenciar seus clientes de forma isolada.
+              Cadastre seu primeiro Painel (ex: Azonix Play) com até 3 lâminas de servidores e suas DNS principal e contingência.
             </p>
             <button
               onClick={() => setIsAddModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs tracking-tight transition inline-flex items-center gap-1.5 shadow-lg shadow-emerald-950"
             >
-              <Plus className="w-4 h-4" /> Cadastrar Meu Primeiro Servidor
+              <Plus className="w-4 h-4" /> Cadastrar Meu Primeiro Painel
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {servers.map((srv, idx) => {
+          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
+            {panelGroups.map((group, idx) => {
               const theme = SERVER_CARD_THEMES[idx % SERVER_CARD_THEMES.length];
               return (
                 <div
-                  key={srv.id}
-                  className={`group relative overflow-hidden p-5 rounded-2xl ${theme.cardBg} border ${theme.border} ${theme.shadow} transition-all duration-300 hover:-translate-y-1 hover:shadow-xl flex flex-col justify-between space-y-4`}
+                  key={group.panelGroupId}
+                  className={`group relative overflow-hidden p-5 rounded-2xl ${theme.cardBg} border ${theme.border} ${theme.shadow} transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl flex flex-col justify-between space-y-4`}
                 >
-                  {/* Efeito Glow Suave no Canto */}
                   <div className={`absolute -top-12 -right-12 w-32 h-32 rounded-full bg-gradient-to-br ${theme.glow} blur-2xl pointer-events-none opacity-60 group-hover:opacity-100 transition-opacity duration-300`} />
 
-                  <div className="relative z-10">
-                    <div className="flex items-center justify-between">
+                  <div className="relative z-10 space-y-4">
+                    {/* Header do Painel */}
+                    <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <div className={`w-9 h-9 rounded-xl ${theme.iconBg} flex items-center justify-center transition-transform duration-300 group-hover:scale-105`}>
-                          <Server className="w-4 h-4" />
+                        <div className={`w-10 h-10 rounded-xl ${theme.iconBg} flex items-center justify-center shrink-0`}>
+                          <Layers className="w-5 h-5" />
                         </div>
                         <div>
-                          <h4 className="text-sm font-bold text-white group-hover:text-white flex items-center gap-2">
-                            {srv.name}
-                          </h4>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <p className="text-[10px] text-zinc-400 font-mono">{srv.id}</p>
-                            {user?.role === "superadmin" && (
-                              <span className="text-[9px] bg-zinc-900/90 text-sky-400 border border-zinc-700/80 px-1.5 py-0.2 rounded font-medium">
-                                {srv.ownerRole === "superadmin" ? "Admin Master" : `Revenda: ${srv.ownerName || srv.ownerId}`}
-                              </span>
-                            )}
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] uppercase tracking-wider font-bold text-zinc-400">
+                              Painel
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900/80 border border-zinc-700/80 text-zinc-300 font-semibold">
+                              {group.blades.length}/3 Lâminas
+                            </span>
                           </div>
+                          <h4 className="text-base font-extrabold text-white tracking-tight">
+                            {group.panelName}
+                          </h4>
+                          {user?.role === "superadmin" && (
+                            <span className="inline-block mt-0.5 text-[9px] bg-zinc-900/90 text-sky-400 border border-zinc-700/80 px-1.5 py-0.2 rounded font-medium">
+                              {group.ownerRole === "superadmin" ? "Admin Master" : `Revenda: ${group.ownerName || group.ownerId}`}
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <span className={`flex items-center gap-1 text-[10px] ${theme.badge} px-2.5 py-0.5 rounded-full font-semibold shadow-sm`}>
-                        <Radio className="w-2.5 h-2.5 animate-pulse" /> Ativo
+                      <span className={`flex items-center gap-1 text-[10px] ${theme.badge} px-2.5 py-0.5 rounded-full font-semibold shadow-sm shrink-0`}>
+                        <Radio className="w-2.5 h-2.5 animate-pulse" /> {group.status === "maintenance" ? "Manutenção" : group.status === "inactive" ? "Inativo" : "Ativo"}
                       </span>
                     </div>
 
-                    {srv.notes && (
-                      <p className="text-xs text-zinc-300 mt-3 line-clamp-2">{srv.notes}</p>
+                    {group.notes && (
+                      <p className="text-xs text-zinc-300 line-clamp-2">{group.notes}</p>
                     )}
 
-                    {/* DNS Primário Atual */}
-                    <div className={`mt-4 p-3.5 rounded-xl ${theme.dnsBox} border space-y-1.5 shadow-inner`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`text-[10px] font-bold uppercase tracking-wider block ${theme.dnsLabel}`}>
-                          DNS Primário (Principal)
-                        </span>
-                        <span className="text-[10px] font-mono text-zinc-400">Ativo na Rede</span>
-                      </div>
-                      <p className="text-xs font-mono break-all select-all font-bold">
-                        {srv.activeDns}
-                      </p>
-                    </div>
-
-                    {/* Contingência */}
-                    {srv.fallbackDns && srv.fallbackDns.length > 0 && (
-                      <div className="mt-3 space-y-1.5">
-                        <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider block">
-                          Rotas de Contingência:
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {srv.fallbackDns.map((fb, fbIdx) => (
-                            <span
-                              key={fbIdx}
-                              className={`text-[11px] font-mono px-2 py-0.5 rounded-lg border ${theme.contingencyBadge} flex items-center gap-1 shadow-sm`}
+                    {/* Lista das Lâminas/Servidores (1 a 3) */}
+                    <div className="space-y-2.5">
+                      {group.blades.map((blade, bIdx) => (
+                        <div
+                          key={blade.id}
+                          className={`p-3 rounded-xl ${theme.dnsBox} border space-y-2 shadow-inner`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/30 text-white border border-white/10">
+                                #{bIdx + 1}
+                              </span>
+                              <span className="text-xs font-bold text-white truncate">
+                                {blade.bladeName || blade.name}
+                              </span>
+                              <span className="text-[10px] text-zinc-400 shrink-0">
+                                ({blade.deviceCount ?? 0} telas)
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => handleOpenDnsModal(blade)}
+                              className={`px-2 py-1 rounded-lg ${theme.accentBtn} border text-[10px] font-bold transition flex items-center gap-1 shrink-0`}
+                              title="Trocar DNS desta lâmina"
                             >
-                              <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" />
-                              {fb}
-                            </span>
-                          ))}
+                              <Zap className="w-3 h-3" /> Trocar DNS
+                            </button>
+                          </div>
+
+                          <div className="space-y-1 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-semibold uppercase text-emerald-400 shrink-0">
+                                Principal:
+                              </span>
+                              <span className="font-mono text-white font-semibold truncate select-all">
+                                {blade.activeDns}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-semibold uppercase text-cyan-400/80 shrink-0">
+                                Contingência:
+                              </span>
+                              <span className="font-mono text-zinc-300 truncate select-all">
+                                {blade.fallbackDns?.[0] || <span className="text-zinc-500 italic">Não configurada</span>}
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      ))}
+                    </div>
                   </div>
 
+                  {/* Rodapé do Card do Painel */}
                   <div className="relative z-10 pt-3 border-t border-zinc-800/80 flex items-center justify-between">
                     <div className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium">
                       <Tv className="w-3.5 h-3.5 text-zinc-400" />
-                      <span><strong className="text-white">{srv.deviceCount ?? 0}</strong> telas ativas</span>
+                      <span><strong className="text-white">{group.totalDevices}</strong> telas vinculadas</span>
                     </div>
 
                     <div className="flex items-center gap-1.5">
                       <button
-                        onClick={() => handleOpenEditModal(srv)}
+                        onClick={() => handleOpenEditPanel(group)}
                         className="px-2.5 py-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/80 text-xs font-medium transition flex items-center gap-1 shadow-sm"
-                        title="Editar servidor"
+                        title="Editar painel e servidores"
                       >
-                        <Pencil className="w-3.5 h-3.5 text-zinc-400" /> Editar
+                        <Pencil className="w-3.5 h-3.5 text-zinc-400" /> Editar Painel
                       </button>
                       <button
-                        onClick={() => handleOpenDnsModal(srv)}
-                        className={`px-3 py-1.5 rounded-lg ${theme.accentBtn} border text-xs font-bold transition flex items-center gap-1.5 shadow-sm`}
-                      >
-                        <Zap className="w-3.5 h-3.5" /> Trocar DNS
-                      </button>
-                      <button
-                        onClick={() => handleDeleteServer(srv)}
-                        title="Excluir servidor"
+                        onClick={() => handleDeletePanel(group)}
+                        title="Excluir painel"
                         className="p-1.5 rounded-lg bg-zinc-800/90 hover:bg-rose-950/40 text-zinc-400 hover:text-rose-400 border border-zinc-700/80 text-xs transition shadow-sm"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -483,7 +576,7 @@ export default function ServersPage() {
           </div>
         )}
 
-        {/* Modal: Troca de DNS em Massa */}
+        {/* Modal: Troca de DNS em Massa por Lâmina */}
         {isDnsModalOpen && selectedServer && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
             <div className="w-full max-w-lg bg-[#0f1722] border border-zinc-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col overflow-hidden">
@@ -494,10 +587,10 @@ export default function ServersPage() {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-white">
-                      Trocar DNS em Massa: {selectedServer.name}
+                      Trocar DNS: {selectedServer.name}
                     </h3>
                     <p className="text-[11px] text-zinc-300">
-                      Afetará {selectedServer.deviceCount ?? 0} telas em tempo real
+                      Afetará {selectedServer.deviceCount ?? 0} vínculo(s) em Lista 1 e Lista 2
                     </p>
                   </div>
                 </div>
@@ -520,7 +613,7 @@ export default function ServersPage() {
                 <form onSubmit={handleUpdateDns} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      DNS Atual
+                      DNS Principal Atual
                     </label>
                     <input
                       type="text"
@@ -530,10 +623,10 @@ export default function ServersPage() {
                     />
                   </div>
 
-                  {selectedServer.fallbackDns.length > 0 && (
+                  {selectedServer.fallbackDns && selectedServer.fallbackDns.length > 0 && (
                     <div>
                       <label className="block text-zinc-300 font-medium mb-1">
-                        Escolher de uma Contingência já Cadastrada:
+                        Usar DNS de Contingência desta Lâmina:
                       </label>
                       <select
                         onChange={(e) => {
@@ -542,26 +635,23 @@ export default function ServersPage() {
                         defaultValue=""
                         className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
                       >
-                        <option value="">-- Selecione uma contingência para preencher --</option>
+                        <option value="">-- Selecione a contingência para promover --</option>
                         {selectedServer.fallbackDns.map((fb, idx) => (
                           <option key={idx} value={fb}>
                             Contingência {idx + 1}: {fb}
                           </option>
                         ))}
                       </select>
-                      <p className="text-[10px] text-zinc-400 mt-1">
-                        Ao selecionar, o campo abaixo será preenchido para substituir o DNS Primário.
-                      </p>
                     </div>
                   )}
 
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      Novo Endereço de DNS Principal * (ou digite manualmente)
+                      Novo Endereço de DNS Principal *
                     </label>
                     <input
                       type="text"
-                      placeholder="http://novo-dns-02.zyveronplay.com:8080"
+                      placeholder="http://novo-dns.servidor.com:8080"
                       value={newDnsInput}
                       onChange={(e) => setNewDnsInput(e.target.value)}
                       className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
@@ -569,9 +659,17 @@ export default function ServersPage() {
                     />
                   </div>
 
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px]">
-                    <span className="font-bold">Aviso importante:</span> A alteração atualiza a DNS Primária deste servidor e migra os aparelhos que utilizavam a DNS Primária anterior. Aparelhos configurados em contingência específica são preservados.
-                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={forceAllDevicesInput}
+                      onChange={(e) => setForceAllDevicesInput(e.target.checked)}
+                      className="rounded bg-zinc-900 border-zinc-700 text-emerald-500 focus:ring-0"
+                    />
+                    <span>
+                      <strong>Propagar para 100% dos aparelhos</strong> vinculados a esta lâmina (Lista 1 e Lista 2), evitando erro 404 por rotas antigas.
+                    </span>
+                  </label>
 
                   <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-2 shrink-0 bg-[#0f1722]">
                     <button
@@ -585,7 +683,7 @@ export default function ServersPage() {
                       type="submit"
                       className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold tracking-tight transition flex items-center gap-1.5 shadow-lg shadow-sky-950"
                     >
-                      <Zap className="w-3.5 h-3.5" /> Atualizar DNS Imediatamente
+                      <Zap className="w-3.5 h-3.5" /> Atualizar DNS Agora
                     </button>
                   </div>
                 </form>
@@ -594,18 +692,18 @@ export default function ServersPage() {
           </div>
         )}
 
-        {/* Modal: Novo Servidor */}
+        {/* Modal: Novo Painel com até 3 Lâminas/Servidores */}
         {isAddModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-            <div className="w-full max-w-lg bg-[#0f1722] border border-zinc-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="w-full max-w-2xl bg-[#0f1722] border border-zinc-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col overflow-hidden">
               <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4 shrink-0 bg-[#0f1722]">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                    <Server className="w-4 h-4" />
+                    <Layers className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">Cadastrar Novo Servidor</h3>
-                    <p className="text-[11px] text-zinc-300">Adicione um novo cluster de streaming à rede</p>
+                    <h3 className="text-sm font-bold text-white">Cadastrar Novo Painel</h3>
+                    <p className="text-[11px] text-zinc-300">Adicione o nome do painel e até 3 servidores/lâminas</p>
                   </div>
                 </div>
                 <button
@@ -616,73 +714,114 @@ export default function ServersPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleAddServer} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
-                <div>
-                  <label className="block text-zinc-300 font-medium mb-1">
-                    Nome do Servidor *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Servidor Turbo BR 03"
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-zinc-300 font-medium mb-1">
-                    DNS Ativo Principal *
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="http://stream03.zyveronplay.com:8080"
-                    value={activeDnsInput}
-                    onChange={(e) => setActiveDnsInput(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
-                    required
-                  />
-                </div>
-
+              <form onSubmit={handleCreatePanel} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      DNS Contingência 1 (Opcional)
+                      Nome do Painel *
                     </label>
                     <input
                       type="text"
-                      placeholder="http://backup01.zyveronplay.com:8080"
-                      value={fallback1Input}
-                      onChange={(e) => setFallback1Input(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
+                      placeholder="Ex: Azonix Play"
+                      value={panelNameInput}
+                      onChange={(e) => setPanelNameInput(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
+                      required
                     />
                   </div>
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      DNS Contingência 2 (Opcional)
+                      Observações Internas
                     </label>
                     <input
                       type="text"
-                      placeholder="http://backup02.zyveronplay.com:8080"
-                      value={fallback2Input}
-                      onChange={(e) => setFallback2Input(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
+                      placeholder="Ex: Painel principal com 3 lâminas"
+                      value={notesInput}
+                      onChange={(e) => setNotesInput(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-zinc-300 font-medium mb-1">
-                    Observações Internas
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Dedicado a clientes fibra ótica"
-                    value={notesInput}
-                    onChange={(e) => setNotesInput(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
-                  />
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                  <span className="font-bold text-emerald-400">
+                    Servidores / Lâminas do Painel ({addBlades.length}/3)
+                  </span>
+                  {addBlades.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={handleAddBladeField}
+                      className="px-3 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Adicionar Lâmina
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {addBlades.map((blade, idx) => (
+                    <div key={idx} className="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white">Servidor / Lâmina #{idx + 1}</span>
+                        {addBlades.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAddBladeField(idx)}
+                            className="text-rose-400 hover:text-rose-300 text-[11px] flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" /> Remover
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-zinc-400 mb-1">Nome da Lâmina *</label>
+                          <input
+                            type="text"
+                            placeholder="Ex: One, Best"
+                            value={blade.bladeName}
+                            onChange={(e) => {
+                              const copy = [...addBlades];
+                              copy[idx].bladeName = e.target.value;
+                              setAddBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-zinc-400 mb-1">DNS 1 (Principal) *</label>
+                          <input
+                            type="text"
+                            placeholder="http://dns1.com:80"
+                            value={blade.activeDns}
+                            onChange={(e) => {
+                              const copy = [...addBlades];
+                              copy[idx].activeDns = e.target.value;
+                              setAddBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-zinc-400 mb-1">DNS 2 (Contingência)</label>
+                          <input
+                            type="text"
+                            placeholder="http://dns2.com:80"
+                            value={blade.contingencyDns}
+                            onChange={(e) => {
+                              const copy = [...addBlades];
+                              copy[idx].contingencyDns = e.target.value;
+                              setAddBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-2 shrink-0 bg-[#0f1722]">
@@ -697,7 +836,7 @@ export default function ServersPage() {
                     type="submit"
                     className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold tracking-tight transition shadow-lg shadow-emerald-950"
                   >
-                    Salvar Servidor
+                    Salvar Painel
                   </button>
                 </div>
               </form>
@@ -705,18 +844,18 @@ export default function ServersPage() {
           </div>
         )}
 
-        {/* Modal: Editar Servidor */}
-        {isEditModalOpen && editingServer && (
+        {/* Modal: Editar Painel e Lâminas (até 3) */}
+        {isEditModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-            <div className="w-full max-w-lg bg-[#0f1722] border border-zinc-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="w-full max-w-2xl bg-[#0f1722] border border-zinc-800 rounded-2xl shadow-2xl my-auto max-h-[92vh] flex flex-col overflow-hidden">
               <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4 shrink-0 bg-[#0f1722]">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0">
                     <Pencil className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white">Editar Servidor: {editingServer.name}</h3>
-                    <p className="text-[11px] text-zinc-300">Atualize as configurações e rotas deste cluster</p>
+                    <h3 className="text-sm font-bold text-white">Editar Painel: {editPanelNameInput}</h3>
+                    <p className="text-[11px] text-zinc-300">Configure até 3 servidores e suas respectivas DNS principal/contingência</p>
                   </div>
                 </div>
                 <button
@@ -727,61 +866,20 @@ export default function ServersPage() {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveEditServer} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
-                <div>
-                  <label className="block text-zinc-300 font-medium mb-1">
-                    Nome do Servidor *
-                  </label>
-                  <input
-                    type="text"
-                    value={editNameInput}
-                    onChange={(e) => setEditNameInput(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-zinc-300 font-medium mb-1">
-                    DNS Ativo Principal *
-                  </label>
-                  <input
-                    type="text"
-                    value={editActiveDnsInput}
-                    onChange={(e) => setEditActiveDnsInput(e.target.value)}
-                    className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
-                    required
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <form onSubmit={handleSaveEditPanel} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      DNS Contingência 1 (Opcional)
+                      Nome do Painel *
                     </label>
                     <input
                       type="text"
-                      placeholder="http://backup01.zyveronplay.com:8080"
-                      value={editFallback1Input}
-                      onChange={(e) => setEditFallback1Input(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                      value={editPanelNameInput}
+                      onChange={(e) => setEditPanelNameInput(e.target.value)}
+                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                      required
                     />
                   </div>
-                  <div>
-                    <label className="block text-zinc-300 font-medium mb-1">
-                      DNS Contingência 2 (Opcional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="http://backup02.zyveronplay.com:8080"
-                      value={editFallback2Input}
-                      onChange={(e) => setEditFallback2Input(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
                       Status Operacional
@@ -793,12 +891,12 @@ export default function ServersPage() {
                     >
                       <option value="active">Ativo</option>
                       <option value="maintenance">Manutenção</option>
-                      <option value="offline">Offline</option>
+                      <option value="inactive">Inativo</option>
                     </select>
                   </div>
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
-                      Observações Internas
+                      Observações
                     </label>
                     <input
                       type="text"
@@ -807,6 +905,88 @@ export default function ServersPage() {
                       className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
                     />
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
+                  <span className="font-bold text-sky-400">
+                    Servidores / Lâminas do Painel ({editBlades.length}/3)
+                  </span>
+                  {editBlades.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={handleAddEditBladeField}
+                      className="px-3 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 font-semibold flex items-center gap-1 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Adicionar Lâmina
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {editBlades.map((blade, idx) => (
+                    <div key={blade.id || idx} className="p-3.5 rounded-xl bg-zinc-950/70 border border-zinc-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white">
+                          Servidor / Lâmina #{idx + 1}
+                          {blade.id && <span className="ml-2 text-[10px] font-mono text-zinc-500">({blade.id})</span>}
+                        </span>
+                        {editBlades.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveEditBladeField(idx)}
+                            className="text-rose-400 hover:text-rose-300 text-[11px] flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" /> Remover
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-zinc-400 mb-1">Nome da Lâmina *</label>
+                          <input
+                            type="text"
+                            value={blade.bladeName}
+                            onChange={(e) => {
+                              const copy = [...editBlades];
+                              copy[idx].bladeName = e.target.value;
+                              setEditBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-zinc-400 mb-1">DNS 1 (Principal) *</label>
+                          <input
+                            type="text"
+                            value={blade.activeDns}
+                            onChange={(e) => {
+                              const copy = [...editBlades];
+                              copy[idx].activeDns = e.target.value;
+                              setEditBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-zinc-400 mb-1">DNS 2 (Contingência)</label>
+                          <input
+                            type="text"
+                            placeholder="http://backup.com:80"
+                            value={blade.contingencyDns}
+                            onChange={(e) => {
+                              const copy = [...editBlades];
+                              copy[idx].contingencyDns = e.target.value;
+                              setEditBlades(copy);
+                            }}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="pt-3 border-t border-zinc-800 flex items-center justify-end gap-2 shrink-0 bg-[#0f1722]">
@@ -821,7 +1001,7 @@ export default function ServersPage() {
                     type="submit"
                     className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold tracking-tight transition shadow-lg shadow-sky-950"
                   >
-                    Salvar Alterações
+                    Salvar Painel
                   </button>
                 </div>
               </form>
@@ -840,7 +1020,7 @@ export default function ServersPage() {
                   </div>
                   <div>
                     <h3 className="text-sm font-bold text-white">Migração de Telas em Lote</h3>
-                    <p className="text-[11px] text-zinc-300">Transfira clientes de um servidor para outro</p>
+                    <p className="text-[11px] text-zinc-300">Transfira clientes entre lâminas/servidores</p>
                   </div>
                 </div>
                 <button
@@ -854,7 +1034,7 @@ export default function ServersPage() {
               <form onSubmit={handleMigrate} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
                 <div>
                   <label className="block text-zinc-300 font-medium mb-1">
-                    Servidor de Origem (Mover de)
+                    Servidor / Lâmina de Origem (Mover de)
                   </label>
                   <select
                     value={sourceServerId}
@@ -871,7 +1051,7 @@ export default function ServersPage() {
 
                 <div>
                   <label className="block text-zinc-300 font-medium mb-1">
-                    Servidor de Destino (Mover para)
+                    Servidor / Lâmina de Destino (Mover para)
                   </label>
                   <select
                     value={targetServerId}
@@ -909,4 +1089,3 @@ export default function ServersPage() {
     </>
   );
 }
-

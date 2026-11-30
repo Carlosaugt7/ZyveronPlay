@@ -227,8 +227,20 @@ class LocalStore {
   // --- SERVIDORES & DNS EM MASSA (ISOLAMENTO MULTI-TENANT POR CONTA) ---
   getServers(userRole?: UserRole, userId?: string): ServerDocument[] {
     this.init();
+    const withCounts = this.servers.map(s => {
+      const count = this.devices.filter(d => d.serverId === s.id || d.serverId2 === s.id).length;
+      return {
+        ...s,
+        panelGroupId: s.panelGroupId || s.id,
+        panelName: s.panelName || s.name,
+        bladeName: s.bladeName || "Principal",
+        bladeOrder: s.bladeOrder ?? 0,
+        deviceCount: count,
+      };
+    });
+
     if (!userId) {
-      return [...this.servers];
+      return withCounts;
     }
 
     const isSuper =
@@ -237,42 +249,53 @@ class LocalStore {
 
     if (isSuper) {
       // O Administrador Mestre visualiza exclusivamente os servidores pertencentes a ele
-      return this.servers.filter(
+      return withCounts.filter(
         s => !s.ownerId || s.ownerId === "usr-admin-master" || s.ownerRole === "superadmin"
       );
     }
 
     // Isolamento estrito por conta: Revenda Master e Sub-Revenda visualizam
     // exclusivamente os servidores e DNS cadastrados por elas mesmas
-    return this.servers.filter(s => s.ownerId === userId);
+    return withCounts.filter(s => s.ownerId === userId);
   }
 
-  updateServerDns(serverId: string, newDns: string, fallbacks?: string[]): { server: ServerDocument; updatedDevicesCount: number } {
+  updateServerDns(
+    serverId: string,
+    newDns: string,
+    fallbacks?: string[],
+    forceAllDevices: boolean = true
+  ): { server: ServerDocument; updatedDevicesCount: number } {
     this.init();
     const srv = this.servers.find(s => s.id === serverId);
     if (!srv) throw new Error("Servidor não encontrado.");
-    const oldPrimaryDns = srv.activeDns;
+    const oldPrimaryDns = normalizeDnsUrl(srv.activeDns);
     const cleanDns = normalizeDnsUrl(newDns);
     srv.activeDns = cleanDns;
-    if (fallbacks) srv.fallbackDns = fallbacks.filter(f => f.trim()).map(normalizeDnsUrl);
+    if (fallbacks) {
+      srv.fallbackDns = fallbacks.filter(f => f.trim()).map(normalizeDnsUrl);
+    }
     srv.updatedAt = new Date().toISOString();
     this.save();
     FirestoreSync.syncServerToFirestore(srv);
 
-    // Atualiza apenas os aparelhos que estavam usando a DNS Primária anterior (Opção A)
-    // Aparelhos configurados especificamente em contingência permanecem intactos
+    // Atualiza todos os aparelhos vinculados a esta lâmina (Lista 1 e Lista 2)
+    // Quando forceAllDevices = true (padrão), garante 100% de propagação evitando erro 404 na Lista 2
     let updatedDevicesCount = 0;
     this.devices.forEach(dev => {
       let changed = false;
       if (dev.serverId === serverId) {
-        if (!dev.serverDns || dev.serverDns === oldPrimaryDns) {
+        const cur1 = normalizeDnsUrl(dev.serverDns || "");
+        if (forceAllDevices || !cur1 || cur1 === oldPrimaryDns) {
           dev.serverDns = cleanDns;
+          dev.serverName = srv.name;
           changed = true;
         }
       }
       if (dev.serverId2 === serverId) {
-        if (!dev.serverDns2 || dev.serverDns2 === oldPrimaryDns) {
+        const cur2 = normalizeDnsUrl(dev.serverDns2 || "");
+        if (forceAllDevices || !cur2 || cur2 === oldPrimaryDns) {
           dev.serverDns2 = cleanDns;
+          dev.serverName2 = srv.name;
           changed = true;
         }
       }
@@ -295,6 +318,10 @@ class LocalStore {
     serverId: string,
     data: {
       name?: string;
+      panelGroupId?: string;
+      panelName?: string;
+      bladeName?: string;
+      bladeOrder?: number;
       activeDns?: string;
       fallbackDns?: string[];
       notes?: string;
@@ -304,8 +331,12 @@ class LocalStore {
     this.init();
     const srv = this.servers.find(s => s.id === serverId);
     if (!srv) throw new Error("Servidor não encontrado.");
-    
+
     if (data.name !== undefined) srv.name = data.name.trim();
+    if (data.panelGroupId !== undefined) srv.panelGroupId = data.panelGroupId;
+    if (data.panelName !== undefined) srv.panelName = data.panelName.trim();
+    if (data.bladeName !== undefined) srv.bladeName = data.bladeName.trim();
+    if (data.bladeOrder !== undefined) srv.bladeOrder = data.bladeOrder;
     if (data.notes !== undefined) srv.notes = data.notes.trim();
     if (data.status !== undefined) srv.status = data.status;
     if (data.fallbackDns !== undefined) {
@@ -314,19 +345,33 @@ class LocalStore {
 
     if (data.activeDns !== undefined && data.activeDns.trim()) {
       const cleanDns = normalizeDnsUrl(data.activeDns);
-      const oldPrimaryDns = srv.activeDns;
+      const oldPrimaryDns = normalizeDnsUrl(srv.activeDns);
       srv.activeDns = cleanDns;
 
-      // Se a DNS primária foi alterada, atualiza aparelhos que usavam o primário antigo
+      // Atualiza aparelhos vinculados (Lista 1 e Lista 2) quando a DNS primária ou nome mudam
       this.devices.forEach(dev => {
         let changed = false;
-        if (dev.serverId === serverId && (!dev.serverDns || dev.serverDns === oldPrimaryDns)) {
-          dev.serverDns = cleanDns;
-          changed = true;
+        if (dev.serverId === serverId) {
+          const cur1 = normalizeDnsUrl(dev.serverDns || "");
+          if (!cur1 || cur1 === oldPrimaryDns || cur1 !== cleanDns) {
+            dev.serverDns = cleanDns;
+            changed = true;
+          }
+          if (dev.serverName !== srv.name) {
+            dev.serverName = srv.name;
+            changed = true;
+          }
         }
-        if (dev.serverId2 === serverId && (!dev.serverDns2 || dev.serverDns2 === oldPrimaryDns)) {
-          dev.serverDns2 = cleanDns;
-          changed = true;
+        if (dev.serverId2 === serverId) {
+          const cur2 = normalizeDnsUrl(dev.serverDns2 || "");
+          if (!cur2 || cur2 === oldPrimaryDns || cur2 !== cleanDns) {
+            dev.serverDns2 = cleanDns;
+            changed = true;
+          }
+          if (dev.serverName2 !== srv.name) {
+            dev.serverName2 = srv.name;
+            changed = true;
+          }
         }
         if (changed) {
           dev.updatedAt = new Date().toISOString();
@@ -347,15 +392,21 @@ class LocalStore {
     activeDns: string,
     fallbackDns: string[],
     notes: string = "",
-    ownerUser?: { uid: string; name: string; role: UserRole }
+    ownerUser?: { uid: string; name: string; role: UserRole },
+    panelMeta?: { panelGroupId?: string; panelName?: string; bladeName?: string; bladeOrder?: number }
   ): ServerDocument {
     this.init();
     const cleanDns = normalizeDnsUrl(activeDns);
+    const id = "srv-" + Math.random().toString(36).substring(2, 9);
     const newServer: ServerDocument = {
-      id: "srv-" + Math.random().toString(36).substring(2, 9),
+      id,
       name: name.trim(),
+      panelGroupId: panelMeta?.panelGroupId || id,
+      panelName: (panelMeta?.panelName || name).trim(),
+      bladeName: (panelMeta?.bladeName || "Principal").trim(),
+      bladeOrder: panelMeta?.bladeOrder ?? 0,
       activeDns: cleanDns,
-      fallbackDns: fallbackDns.map(normalizeDnsUrl),
+      fallbackDns: fallbackDns.filter(f => f.trim()).map(normalizeDnsUrl),
       status: "active",
       notes: notes.trim(),
       deviceCount: 0,
@@ -370,6 +421,119 @@ class LocalStore {
     FirestoreSync.syncServerToFirestore(newServer);
     this.notify();
     return newServer;
+  }
+
+  addPanelWithBlades(
+    panelName: string,
+    blades: { bladeName: string; activeDns: string; contingencyDns?: string }[],
+    notes: string = "",
+    ownerUser?: { uid: string; name: string; role: UserRole }
+  ): ServerDocument[] {
+    this.init();
+    const cleanPanelName = panelName.trim();
+    const limitedBlades = blades.slice(0, 3).filter(b => b.activeDns.trim().length > 0);
+    if (!cleanPanelName || limitedBlades.length === 0) {
+      throw new Error("Informe o nome do painel e pelo menos 1 servidor com DNS principal.");
+    }
+
+    const panelGroupId = "pnl-" + Math.random().toString(36).substring(2, 9);
+    const created: ServerDocument[] = [];
+
+    limitedBlades.forEach((b, idx) => {
+      const bName = b.bladeName.trim() || `Servidor ${idx + 1}`;
+      const displayName = limitedBlades.length === 1 && bName === "Principal"
+        ? cleanPanelName
+        : `${cleanPanelName} • ${bName}`;
+      const fallbacks = b.contingencyDns && b.contingencyDns.trim() ? [b.contingencyDns.trim()] : [];
+      const srv = this.addServer(displayName, b.activeDns, fallbacks, notes, ownerUser, {
+        panelGroupId,
+        panelName: cleanPanelName,
+        bladeName: bName,
+        bladeOrder: idx,
+      });
+      created.push(srv);
+    });
+
+    return created;
+  }
+
+  updatePanelWithBlades(
+    panelGroupId: string,
+    panelName: string,
+    blades: { id?: string; bladeName: string; activeDns: string; contingencyDns?: string }[],
+    notes: string = "",
+    status: ServerStatus = "active",
+    ownerUser?: { uid: string; name: string; role: UserRole }
+  ): ServerDocument[] {
+    this.init();
+    const cleanPanelName = panelName.trim();
+    const limitedBlades = blades.slice(0, 3).filter(b => b.activeDns.trim().length > 0);
+    if (!cleanPanelName || limitedBlades.length === 0) {
+      throw new Error("O painel precisa ter um nome e ao menos 1 servidor válido.");
+    }
+
+    const existingBlades = this.servers.filter(s => (s.panelGroupId || s.id) === panelGroupId);
+    const keptIds = new Set<string>();
+    const result: ServerDocument[] = [];
+
+    limitedBlades.forEach((b, idx) => {
+      const bName = b.bladeName.trim() || `Servidor ${idx + 1}`;
+      const displayName = limitedBlades.length === 1 && bName === "Principal"
+        ? cleanPanelName
+        : `${cleanPanelName} • ${bName}`;
+      const fallbacks = b.contingencyDns && b.contingencyDns.trim() ? [b.contingencyDns.trim()] : [];
+
+      if (b.id && existingBlades.some(eb => eb.id === b.id)) {
+        keptIds.add(b.id);
+        const updated = this.updateServer(b.id, {
+          name: displayName,
+          panelGroupId,
+          panelName: cleanPanelName,
+          bladeName: bName,
+          bladeOrder: idx,
+          activeDns: b.activeDns,
+          fallbackDns: fallbacks,
+          notes,
+          status,
+        });
+        result.push(updated);
+      } else {
+        const refOwner = existingBlades[0]
+          ? { uid: existingBlades[0].ownerId || "usr-admin-master", name: existingBlades[0].ownerName || "Administrador", role: existingBlades[0].ownerRole || "superadmin" as UserRole }
+          : ownerUser;
+        const created = this.addServer(displayName, b.activeDns, fallbacks, notes, refOwner, {
+          panelGroupId,
+          panelName: cleanPanelName,
+          bladeName: bName,
+          bladeOrder: idx,
+        });
+        if (status !== "active") {
+          this.updateServer(created.id, { status });
+        }
+        keptIds.add(created.id);
+        result.push(created);
+      }
+    });
+
+    // Remove lâminas que foram excluídas da edição do painel
+    existingBlades.forEach(eb => {
+      if (!keptIds.has(eb.id)) {
+        this.deleteServer(eb.id);
+      }
+    });
+
+    return result;
+  }
+
+  deletePanelGroup(panelGroupId: string): void {
+    this.init();
+    const toRemove = this.servers.filter(s => (s.panelGroupId || s.id) === panelGroupId);
+    toRemove.forEach(s => {
+      FirestoreSync.removeServerFromFirestore(s.id);
+    });
+    this.servers = this.servers.filter(s => (s.panelGroupId || s.id) !== panelGroupId);
+    this.save();
+    this.notify();
   }
 
   deleteServer(serverId: string): void {

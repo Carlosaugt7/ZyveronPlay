@@ -15,7 +15,29 @@ object UrlHelper {
         ) {
             trimmed = "http://$trimmed"
         }
-        return trimmed
+        // Remove sufixos acidentais de endpoints Xtream caso colados no campo DNS
+        val accidentalSuffixes = listOf("/player_api.php", "/get.php", "/xmltv.php")
+        for (suffix in accidentalSuffixes) {
+            val idx = trimmed.indexOf(suffix, ignoreCase = true)
+            if (idx > 0) {
+                trimmed = trimmed.substring(0, idx)
+            }
+        }
+        // Normaliza usando java.net.URI para remover barras extras e portas padrão (:80/:443)
+        return try {
+            val uri = java.net.URI(trimmed)
+            val scheme = (uri.scheme ?: "http").lowercase()
+            val host = uri.host ?: return trimmed.trimEnd('/')
+            val port = when {
+                uri.port == 80 && scheme == "http" -> ""
+                uri.port == 443 && scheme == "https" -> ""
+                uri.port > 0 -> ":${uri.port}"
+                else -> ""
+            }
+            "$scheme://$host$port"
+        } catch (_: Exception) {
+            trimmed.trimEnd('/')
+        }
     }
 
     fun buildLiveStreamUrl(serverDns: String, username: String, password: String, streamId: Int, protocol: String = "ts"): String {

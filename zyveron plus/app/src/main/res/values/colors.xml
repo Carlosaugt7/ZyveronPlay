@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vortex_bg">#070D19</color>
+    <color name="vortex_surface">#101B2E</color>
+    <color name="vortex_surface_alt">#162540</color>
+    <color name="vortex_primary">#0878F9</color>
+    <color name="vortex_accent">#66DFFF</color>
+    <color name="vortex_text">#F3F7FF</color>
+    <color name="vortex_muted">#9CB0CC</color>
+    <color name="wifi_good">#22C55E</color>
+    <color name="wifi_medium">#FACC15</color>
+    <color name="wifi_weak">#EF4444</color>
+</resources>

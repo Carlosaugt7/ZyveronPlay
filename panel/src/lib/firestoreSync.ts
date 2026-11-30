@@ -30,6 +30,10 @@ export const FirestoreSync = {
       await setDoc(ref, {
         id: server.id,
         name: server.name,
+        panelGroupId: server.panelGroupId || server.id,
+        panelName: server.panelName || server.name,
+        bladeName: server.bladeName || "Principal",
+        bladeOrder: server.bladeOrder ?? 0,
         activeDns: server.activeDns,
         fallbackDns: server.fallbackDns || [],
         status: server.status || "active",

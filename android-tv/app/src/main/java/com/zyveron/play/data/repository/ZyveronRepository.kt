@@ -317,13 +317,15 @@ class ZyveronRepository(private val context: Context) {
     }
 
     /**
-     * Sincronização completa e segura de Canais, Filmes e Séries (com preservação estrita de cache)
+     * Sincronização completa e segura de Canais, Filmes e Séries (com preservação estrita de cache e failover automático de DNS)
      */
     suspend fun syncXtreamCatalog(
         serverDns: String,
         username: String,
         password: String,
-        forceClearFirst: Boolean = false
+        forceClearFirst: Boolean = false,
+        fallbackDns: List<String> = emptyList(),
+        onResolvedWorkingDns: ((String) -> Unit)? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (!syncMutex.tryLock()) {
             Log.w("ZyveronRepo", "Sincronização já em execução. Aguardando liberação.")
@@ -339,7 +341,11 @@ class ZyveronRepository(private val context: Context) {
                 return@withContext Result.failure(IllegalArgumentException("DNS ou usuário não configurado"))
             }
 
-            Log.d("ZyveronRepo", "Iniciando sincronização de catálogo em $cleanDns (forceClear=$forceClearFirst)...")
+            val candidates = (listOf(cleanDns) + fallbackDns.map { UrlHelper.normalizeUrl(it) })
+                .filter { it.isNotBlank() }
+                .distinct()
+
+            Log.d("ZyveronRepo", "Iniciando sincronização de catálogo em $cleanDns (candidatos=${candidates.size}, forceClear=$forceClearFirst)...")
             clearEpgCache()
 
             if (forceClearFirst) {
@@ -349,36 +355,53 @@ class ZyveronRepository(private val context: Context) {
                 _seriesCount.value = 0
             }
 
-            // 1. SINCRONIZA CANAIS AO VIVO COM ATUALIZAÇÃO IMEDIATA DA UI
+            // 1. SINCRONIZA CANAIS AO VIVO COM FAILOVER AUTOMÁTICO ENTRE DNS PRINCIPAL E CONTINGÊNCIAS
             var liveError: Throwable? = null
-            try {
-                syncLiveStreams(cleanDns, cleanUser, cleanPass)
-                val currentLive = channelDao.getChannelCount()
-                _liveCount.value = currentLive
-                Log.d("ZyveronRepo", "Live channels sincronizados: $currentLive canais disponíveis imediatamente na UI.")
-            } catch (t: Throwable) {
-                liveError = t
-                Log.e("ZyveronRepo", "Falha na sincronização de Canais: ${t.message}", t)
+            var workingDns = cleanDns
+            var liveSuccess = false
+            for (candidate in candidates) {
+                try {
+                    Log.d("ZyveronRepo", "Tentando sincronizar canais em: $candidate")
+                    syncLiveStreams(candidate, cleanUser, cleanPass)
+                    val currentLive = channelDao.getChannelCount()
+                    _liveCount.value = currentLive
+                    workingDns = candidate
+                    liveSuccess = true
+                    liveError = null
+                    Log.d("ZyveronRepo", "Live channels sincronizados em $candidate: $currentLive canais.")
+                    if (workingDns != cleanDns) {
+                        onResolvedWorkingDns?.invoke(workingDns)
+                    }
+                    break
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    liveError = t
+                    Log.w("ZyveronRepo", "Falha em $candidate (${t.message}). Tentando próxima rota se disponível...")
+                }
             }
 
-            // 2. SINCRONIZA FILMES (VOD) COM ATUALIZAÇÃO IMEDIATA DA UI
-            try {
-                syncVodStreams(cleanDns, cleanUser, cleanPass)
-                val currentVod = channelDao.getVodCount()
-                _vodCount.value = currentVod
-                Log.d("ZyveronRepo", "VODs sincronizados: $currentVod filmes disponíveis imediatamente na UI.")
-            } catch (t: Throwable) {
-                Log.e("ZyveronRepo", "Falha na sincronização de VODs: ${t.message}", t)
-            }
+            // 2. SINCRONIZA FILMES (VOD) NA ROTA FUNCIONAL
+            if (liveSuccess || candidates.size == 1) {
+                try {
+                    syncVodStreams(workingDns, cleanUser, cleanPass)
+                    val currentVod = channelDao.getVodCount()
+                    _vodCount.value = currentVod
+                    Log.d("ZyveronRepo", "VODs sincronizados em $workingDns: $currentVod filmes disponíveis.")
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    Log.e("ZyveronRepo", "Falha na sincronização de VODs: ${t.message}", t)
+                }
 
-            // 3. SINCRONIZA SÉRIES COM ATUALIZAÇÃO IMEDIATA DA UI
-            try {
-                syncSeriesStreams(cleanDns, cleanUser, cleanPass)
-                val currentSeries = channelDao.getSeriesCount()
-                _seriesCount.value = currentSeries
-                Log.d("ZyveronRepo", "Séries sincronizadas: $currentSeries séries disponíveis imediatamente na UI.")
-            } catch (t: Throwable) {
-                Log.e("ZyveronRepo", "Falha na sincronização de Séries: ${t.message}", t)
+                // 3. SINCRONIZA SÉRIES NA ROTA FUNCIONAL
+                try {
+                    syncSeriesStreams(workingDns, cleanUser, cleanPass)
+                    val currentSeries = channelDao.getSeriesCount()
+                    _seriesCount.value = currentSeries
+                    Log.d("ZyveronRepo", "Séries sincronizadas em $workingDns: $currentSeries séries disponíveis.")
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    Log.e("ZyveronRepo", "Falha na sincronização de Séries: ${t.message}", t)
+                }
             }
 
             val totalChannels = channelDao.getChannelCount()
@@ -388,12 +411,13 @@ class ZyveronRepository(private val context: Context) {
 
             Log.d("ZyveronRepo", "Sincronização concluída: ${_liveCount.value} canais, ${_vodCount.value} filmes, ${_seriesCount.value} séries.")
 
-            if (totalChannels == 0 && liveError != null) {
+            if (!liveSuccess && totalChannels == 0 && liveError != null) {
                 Result.failure(liveError)
             } else {
                 Result.success(totalChannels)
             }
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             Log.e("ZyveronRepo", "Erro na sincronização de catálogo", t)
             Result.failure(t)
         } finally {

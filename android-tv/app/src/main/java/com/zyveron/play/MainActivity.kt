@@ -271,9 +271,13 @@ fun MainContent(
                 }
 
                 var isSyncing by remember { mutableStateOf(false) }
+                var activeSyncJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
-                fun performSync(isManual: Boolean, forceClear: Boolean = false) {
-                    if (isSyncing) {
+                fun performSync(isManual: Boolean, forceClear: Boolean = false, cancelPrevious: Boolean = false) {
+                    if (cancelPrevious) {
+                        activeSyncJob?.cancel()
+                        isSyncing = false
+                    } else if (isSyncing) {
                         if (isManual) {
                             android.widget.Toast.makeText(context, "⏳ Atualização já em andamento. Aguarde...", android.widget.Toast.LENGTH_SHORT).show()
                         }
@@ -293,7 +297,7 @@ fun MainContent(
                         return
                     }
 
-                    coroutineScope.launch {
+                    activeSyncJob = coroutineScope.launch {
                         isSyncing = true
                         try {
                             if (isManual) {
@@ -304,7 +308,11 @@ fun MainContent(
                                 serverDns = cleanDns,
                                 username = state.username,
                                 password = state.password,
-                                forceClearFirst = forceClear
+                                forceClearFirst = forceClear,
+                                fallbackDns = state.fallbackDns,
+                                onResolvedWorkingDns = { workingDns ->
+                                    deviceManager.reportWorkingDns(workingDns)
+                                }
                             )
 
                             if (isManual) {
@@ -329,6 +337,7 @@ fun MainContent(
                                 }
                             }
                         } catch (t: Throwable) {
+                            if (t is kotlinx.coroutines.CancellationException) throw t
                             Log.e("MainActivity", "Erro crítico durante sincronização", t)
                             if (isManual) {
                                 android.widget.Toast.makeText(context, "⚠️ Erro: ${t.message ?: "Falha na sincronização"}", android.widget.Toast.LENGTH_LONG).show()
@@ -339,14 +348,14 @@ fun MainContent(
                     }
                 }
 
-                // Sincroniza automaticamente quando o banco estiver incompleto para a lista atual
+                // Sincroniza automaticamente quando o banco estiver incompleto ou quando a DNS/lista mudar
                 LaunchedEffect(cleanDns, state.username, state.activePlaylistIndex) {
                     if (cleanDns.isNotBlank() && state.username.isNotBlank()) {
                         val currentChannels = repository.getChannelCount()
                         val currentVods = repository.getVodCount()
                         val currentSeries = repository.getSeriesCount()
-                        if ((currentChannels == 0 || currentVods == 0 || currentSeries == 0) && !isSyncing) {
-                            performSync(isManual = false, forceClear = false)
+                        if (currentChannels == 0 || currentVods == 0 || currentSeries == 0) {
+                            performSync(isManual = false, forceClear = false, cancelPrevious = true)
                         }
                     }
                 }
@@ -528,6 +537,8 @@ fun MainContent(
                             activePlaylistIndex = state.activePlaylistIndex,
                             onSelectPlaylist = { idx ->
                                 if (idx != state.activePlaylistIndex) {
+                                    activeSyncJob?.cancel()
+                                    isSyncing = false
                                     coroutineScope.launch {
                                         android.widget.Toast.makeText(context, "🔄 Alternando para Lista ${idx + 1}...", android.widget.Toast.LENGTH_SHORT).show()
                                         repository.clearAllCatalog()

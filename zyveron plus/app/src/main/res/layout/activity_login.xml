@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/vortex_bg">
+
+    <ImageView
+        android:id="@+id/loginBackground"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.22"
+        android:scaleType="centerCrop" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <!-- Cabeçalho Logo + Versão -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/loginLogo"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/vortex_logo" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="Zyveron "
+                    android:textColor="@color/vortex_text"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Plus"
+                    android:textColor="@color/vortex_accent"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/loginVersionText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="v3.0.0"
+                    android:textColor="@color/vortex_muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- Card Principal de Ativação via MAC -->
+            <LinearLayout
+                android:layout_width="540dp"
+                android:layout_height="wrap_content"
+                android:background="@drawable/card_focus_bg"
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <TextView
+                    android:id="@+id/loginCardTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="Aparelho Não Vinculado"
+                    android:textColor="@color/vortex_text"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/loginCardSubtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:text="Para sincronizar suas listas de reprodução e gerenciar seu reprodutor, vincule este dispositivo no Painel Administrativo usando as credenciais abaixo:"
+                    android:textColor="@color/vortex_muted"
+                    android:textSize="12sp" />
+
+                <!-- Credenciais MAC + KEY lado a lado -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1.2"
+                        android:background="#162540"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ENDEREÇO MAC (VIRTUAL)"
+                            android:textColor="@color/vortex_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/loginMacValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="monospace"
+                            android:text="02:00:00:00:00:00"
+                            android:textColor="@color/vortex_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="0.9"
+                        android:background="#162540"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="DEVICE KEY (CHAVE)"
+                            android:textColor="@color/vortex_muted"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/loginKeyValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="monospace"
+                            android:text="000000"
+                            android:textColor="@color/vortex_accent"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/loginStatusIndicator"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:gravity="center"
+                    android:text="● Aguardando vinculação no painel web (Sincronização em tempo real)..."
+                    android:textColor="@color/vortex_accent"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/loginError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:textColor="#FF6B6B"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
+                <!-- Botões Principais -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnEnter"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1.3"
+                        android:backgroundTint="@color/vortex_primary"
+                        android:focusable="true"
+                        android:text="Recarregar / Entrar"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnManualLogin"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#1E3356"
+                        android:focusable="true"
+                        android:text="Login Manual"
+                        android:textColor="@color/vortex_text"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnExit"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="0.7"
+                        android:backgroundTint="#2B1B24"
+                        android:focusable="true"
+                        android:text="Sair"
+                        android:textColor="#FCA5A5"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Aviso Legal para Conformidade com Lojas Oficiais -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:text="O Zyveron Plus é exclusivamente um reprodutor multimídia e não fornece conteúdos pré-carregados. O usuário é responsável por suas próprias listas de reprodução legais."
+                    android:textColor="#7D91B0"
+                    android:textSize="10sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

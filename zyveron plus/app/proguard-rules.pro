@@ -1,0 +1,6 @@
+-keep class com.vortexmax.app.data.** { *; }
+-dontwarn org.schabi.newpipe.**
+-keep class org.schabi.newpipe.** { *; }
+-dontwarn java.beans.**
+-dontwarn org.mozilla.javascript.**
+-keep class org.mozilla.javascript.** { *; }

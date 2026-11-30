@@ -841,8 +841,10 @@ export default function DevicesPage() {
                       checked={enableSecondList}
                       onChange={(e) => {
                         setEnableSecondList(e.target.checked);
-                        if (e.target.checked && !serverId2Input && servers.length > 0) {
-                          setServerId2Input(servers[1]?.id || servers[0]?.id);
+                        if (e.target.checked && servers.length > 0) {
+                          const targetSrv = servers.find((srv) => srv.id === serverId2Input) || servers[1] || servers[0];
+                          if (!serverId2Input) setServerId2Input(targetSrv.id);
+                          if (!serverDns2Input) setServerDns2Input(targetSrv.activeDns);
                         }
                       }}
                       className="rounded bg-zinc-900 border-zinc-700 text-sky-500 focus:ring-0"
@@ -1151,8 +1153,10 @@ export default function DevicesPage() {
                       checked={editEnableSecondList}
                       onChange={(e) => {
                         setEditEnableSecondList(e.target.checked);
-                        if (e.target.checked && !editServerId2Input && servers.length > 0) {
-                          setEditServerId2Input(servers[1]?.id || servers[0]?.id);
+                        if (e.target.checked && servers.length > 0) {
+                          const targetSrv = servers.find((srv) => srv.id === editServerId2Input) || servers[1] || servers[0];
+                          if (!editServerId2Input) setEditServerId2Input(targetSrv.id);
+                          if (!editServerDns2Input) setEditServerDns2Input(targetSrv.activeDns);
                         }
                       }}
                       className="rounded bg-zinc-900 border-zinc-700 text-emerald-500 focus:ring-0"
@@ -1195,6 +1199,32 @@ export default function DevicesPage() {
                             onChange={(e) => setEditServerDns2Input(e.target.value)}
                             className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-emerald-500"
                           />
+                          {(() => {
+                            const curServer2 = servers.find((s) => s.id === editServerId2Input);
+                            if (!curServer2 || (!curServer2.activeDns && (!curServer2.fallbackDns || curServer2.fallbackDns.length === 0))) return null;
+                            return (
+                              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[10px] text-zinc-400">Rotas rápidas:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditServerDns2Input(curServer2.activeDns)}
+                                  className="text-[10px] bg-zinc-800 hover:bg-zinc-700 text-sky-400 px-1.5 py-0.5 rounded border border-zinc-700 font-mono"
+                                >
+                                  Principal
+                                </button>
+                                {curServer2.fallbackDns && curServer2.fallbackDns.map((fb, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => setEditServerDns2Input(fb)}
+                                    className="text-[10px] bg-zinc-800 hover:bg-zinc-700 text-emerald-400 px-1.5 py-0.5 rounded border border-zinc-700 font-mono"
+                                  >
+                                    Contingência {idx + 1}
+                                  </button>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 

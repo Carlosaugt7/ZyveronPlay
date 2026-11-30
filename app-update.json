@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "2.9.5",
+  "versionCode": 21,
+  "versionName": "2.9.6",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-  "releaseNotes": "Versão 2.9.5: Liberação de conteúdo adulto (+18) com proteção por senha (PIN padrão 0000) e pastas posicionadas ao final da lista.",
+  "releaseNotes": "Versão 2.9.6: Failover automático para DNS de contingência em erros 404/conexão e correção definitiva na sincronização da Lista 2.",
   "isMandatory": false
 }

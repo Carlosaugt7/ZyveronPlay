@@ -43,6 +43,10 @@ export type ServerStatus = "active" | "maintenance" | "inactive";
 export interface ServerDocument {
   id: string;
   name: string;
+  panelGroupId?: string; // ID agrupador do Painel (permite até 3 servidores/lâminas por painel)
+  panelName?: string; // Nome do Painel (ex: Azonix Play)
+  bladeName?: string; // Nome da lâmina/servidor dentro do painel (ex: One, Best)
+  bladeOrder?: number; // Ordem da lâmina (0, 1, 2)
   activeDns: string;
   fallbackDns: string[];
   status: ServerStatus;

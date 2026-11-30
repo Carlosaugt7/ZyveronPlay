@@ -96,6 +96,7 @@ class FirestoreDeviceManager(private val context: Context) {
     private var currentResellerId: String = ""
     private var lastProcessedSignature: DeviceSnapshotSignature? = null
     private var listeningServerId: String = ""
+    private val serverSnapshotsCache = java.util.concurrent.ConcurrentHashMap<String, com.google.firebase.firestore.DocumentSnapshot>()
 
     val virtualMac: String = DeviceIdentityHelper.getVirtualMac(context)
     val deviceKey: String = DeviceIdentityHelper.getDeviceKey(context)
@@ -103,9 +104,25 @@ class FirestoreDeviceManager(private val context: Context) {
     fun switchPlaylist(index: Int) {
         selectedPlaylistIndex = index
         prefs.edit().putInt("selected_playlist_idx", index).apply()
-        // Força reprocessamento da lista selecionada resetando a assinatura
+        // Força reprocessamento da lista selecionada resetando a assinatura e o listener de servidor
         lastProcessedSignature = null
+        listeningServerId = ""
         latestSnapshot?.let { processSnapshot(it) }
+    }
+
+    fun reportWorkingDns(workingDns: String) {
+        val clean = UrlHelper.normalizeUrl(workingDns)
+        if (clean.isBlank()) return
+        val current = _authState.value
+        if (current is DeviceAuthState.Active && current.serverDns != clean) {
+            val updatedPlaylists = current.playlists.mapIndexed { idx, pl ->
+                if (idx == current.activePlaylistIndex) pl.copy(serverDns = clean) else pl
+            }
+            val updated = current.copy(serverDns = clean, playlists = updatedPlaylists)
+            saveCachedActiveState(updated)
+            _authState.value = updated
+            Log.d("FirestoreDeviceManager", "Failover aplicado para DNS operacional: $clean")
+        }
     }
 
     fun startListening() {
@@ -294,8 +311,20 @@ class FirestoreDeviceManager(private val context: Context) {
         playlists: List<PlaylistAccount>,
         activePlaylistIndex: Int
     ) {
-        val currentDns = (_authState.value as? DeviceAuthState.Active)?.serverDns ?: ""
-        if (listeningServerId == serverId && serverListener != null && currentDns.isNotBlank()) {
+        // Se já temos snapshot em cache deste servidor (ex: ao alternar Lista 1 <-> Lista 2), aplica imediatamente
+        serverSnapshotsCache[serverId]?.let { cachedSnap ->
+            applyServerSnapshot(
+                cachedSnap,
+                fallbackServerName,
+                username,
+                password,
+                expDate,
+                playlists,
+                activePlaylistIndex
+            )
+        }
+
+        if (listeningServerId == serverId && serverListener != null) {
             return
         }
         listeningServerId = serverId
@@ -307,48 +336,73 @@ class FirestoreDeviceManager(private val context: Context) {
                     Log.e("FirestoreDeviceManager", "Erro ao obter servidor $serverId", error)
                     return@addSnapshotListener
                 }
-
-                val activeServerName = snapshot?.getString("name")?.takeIf { it.isNotBlank() } ?: fallbackServerName
-                val rawDns = extractDns(snapshot, "activeDns", "serverDns", "dns", "url", "server_dns", "serverUrl")
-                if (rawDns.isBlank()) {
-                    // Mantém o DNS atual configurado no aparelho, nunca sobrescreve com vazio
-                    return@addSnapshotListener
+                if (snapshot != null && snapshot.exists()) {
+                    serverSnapshotsCache[serverId] = snapshot
+                    applyServerSnapshot(
+                        snapshot,
+                        fallbackServerName,
+                        username,
+                        password,
+                        expDate,
+                        playlists,
+                        activePlaylistIndex
+                    )
                 }
-                val activeDns = rawDns
-                @Suppress("UNCHECKED_CAST")
-                val fallbackDns = (snapshot?.get("fallbackDns") as? List<String>) ?: emptyList()
-
-                val current = _authState.value
-                if (current is DeviceAuthState.Active &&
-                    current.serverDns == activeDns &&
-                    current.serverName == activeServerName &&
-                    current.username == username &&
-                    current.activePlaylistIndex == activePlaylistIndex &&
-                    current.playlists == playlists
-                ) {
-                    return@addSnapshotListener
-                }
-
-                Log.d("FirestoreDeviceManager", "Servidor atualizado: $activeServerName [$activeDns]")
-                val updatedPlaylists = playlists.mapIndexed { idx, pl ->
-                    if (idx == activePlaylistIndex) {
-                        pl.copy(serverName = activeServerName, serverDns = activeDns)
-                    } else pl
-                }
-                val updatedState = DeviceAuthState.Active(
-                    mac = virtualMac,
-                    serverName = activeServerName,
-                    serverDns = activeDns,
-                    fallbackDns = fallbackDns,
-                    username = username,
-                    password = password,
-                    expirationDate = expDate,
-                    playlists = updatedPlaylists,
-                    activePlaylistIndex = activePlaylistIndex
-                )
-                saveCachedActiveState(updatedState)
-                _authState.value = updatedState
             }
+    }
+
+    private fun applyServerSnapshot(
+        snapshot: com.google.firebase.firestore.DocumentSnapshot,
+        fallbackServerName: String,
+        username: String,
+        password: String,
+        expDate: String,
+        playlists: List<PlaylistAccount>,
+        activePlaylistIndex: Int
+    ) {
+        val activeServerName = snapshot.getString("name")?.takeIf { it.isNotBlank() } ?: fallbackServerName
+        val rawDns = extractDns(snapshot, "activeDns", "serverDns", "dns", "url", "server_dns", "serverUrl")
+        if (rawDns.isBlank()) {
+            return
+        }
+        val activeDns = rawDns
+        @Suppress("UNCHECKED_CAST")
+        val fallbackDns = ((snapshot.get("fallbackDns") as? List<*>)
+            ?.mapNotNull { it?.toString()?.trim() }
+            ?.map { UrlHelper.normalizeUrl(it) }
+            ?.filter { it.isNotBlank() }) ?: emptyList()
+
+        val current = _authState.value
+        if (current is DeviceAuthState.Active &&
+            current.serverDns == activeDns &&
+            current.fallbackDns == fallbackDns &&
+            current.serverName == activeServerName &&
+            current.username == username &&
+            current.activePlaylistIndex == activePlaylistIndex &&
+            current.playlists == playlists
+        ) {
+            return
+        }
+
+        Log.d("FirestoreDeviceManager", "Servidor atualizado: $activeServerName [$activeDns] (fallbacks: ${fallbackDns.size})")
+        val updatedPlaylists = playlists.mapIndexed { idx, pl ->
+            if (idx == activePlaylistIndex) {
+                pl.copy(serverName = activeServerName, serverDns = activeDns)
+            } else pl
+        }
+        val updatedState = DeviceAuthState.Active(
+            mac = virtualMac,
+            serverName = activeServerName,
+            serverDns = activeDns,
+            fallbackDns = fallbackDns,
+            username = username,
+            password = password,
+            expirationDate = expDate,
+            playlists = updatedPlaylists,
+            activePlaylistIndex = activePlaylistIndex
+        )
+        saveCachedActiveState(updatedState)
+        _authState.value = updatedState
     }
 
     private fun listenToBroadcastMessages() {
