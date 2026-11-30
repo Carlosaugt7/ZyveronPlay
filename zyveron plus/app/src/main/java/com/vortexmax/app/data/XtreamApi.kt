@@ -53,6 +53,7 @@ object XtreamApi {
 
     var liveCategories: List<XtreamCategory> = emptyList()
     var liveChannels: List<LiveChannel> = emptyList()
+    var activeLivePlaylist: List<LiveChannel> = emptyList()
     var vodCategories: List<XtreamCategory> = emptyList()
     var vodItems: List<VodItem> = emptyList()
     var seriesCategories: List<XtreamCategory> = emptyList()

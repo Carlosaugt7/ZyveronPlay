@@ -31,34 +31,94 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private fun search(query: String) {
+        Toast.makeText(this, "Pesquisando no YouTube...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val results = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val extractor = ServiceList.YouTube.getSearchExtractor(query)
                     extractor.fetchPage()
                     extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
-                }.getOrDefault(emptyList())
+                }
             }
-            binding.recyclerYt.adapter = LiveTvActivity.SimpleRowAdapter(results.map { "${it.name} — ${it.uploaderName}" }) { idx ->
-                playVideo(results[idx])
+            result.onSuccess { results ->
+                if (results.isEmpty()) {
+                    Toast.makeText(this@YouTubeActivity, "Nenhum vídeo encontrado para \"$query\".", Toast.LENGTH_SHORT).show()
+                }
+                binding.recyclerYt.adapter = LiveTvActivity.SimpleRowAdapter(
+                    results.map { "${it.name} — ${it.uploaderName}" }
+                ) { idx ->
+                    playVideo(results[idx])
+                }
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@YouTubeActivity,
+                    "Erro na busca YouTube: ${err.message ?: "tente novamente"}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
 
     private fun playVideo(item: StreamInfoItem) {
+        Toast.makeText(this, "Abrindo vídeo sem anúncios...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val url = withContext(Dispatchers.IO) {
+            val extracted = withContext(Dispatchers.IO) {
                 runCatching {
                     val info = StreamInfo.getInfo(ServiceList.YouTube, item.url)
-                    info.videoStreams.firstOrNull { it.isVideoOnly == false }?.content
-                        ?: info.hlsUrl
-                        ?: info.dashMpdUrl
-                }.getOrNull()
+
+                    // 1. Tenta stream muxed (vídeo + áudio juntos) de maior qualidade
+                    val muxed = info.videoStreams
+                        .filter { !it.isVideoOnly && it.content.isNotBlank() }
+                        .maxByOrNull { it.height }
+                        ?.content
+
+                    if (!muxed.isNullOrBlank()) {
+                        return@runCatching Pair(muxed, "")
+                    }
+
+                    // 2. Tenta HLS ao vivo ou manifesto DASH
+                    val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
+                    if (hls != null) {
+                        return@runCatching Pair(hls, "")
+                    }
+
+                    // 3. Combina vídeo HD (videoOnly) + melhor faixa de áudio no ExoPlayer
+                    val videoOnly = info.videoOnlyStreams
+                        .filter { it.content.isNotBlank() && it.height <= 1080 }
+                        .maxByOrNull { it.height }
+                        ?.content
+                    val bestAudio = info.audioStreams
+                        .filter { it.content.isNotBlank() }
+                        .maxByOrNull { it.averageBitrate }
+                        ?.content
+
+                    if (!videoOnly.isNullOrBlank() && !bestAudio.isNullOrBlank()) {
+                        return@runCatching Pair(videoOnly, bestAudio)
+                    }
+
+                    val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() } ?: ""
+                    Pair(dash, "")
+                }
             }
-            if (url.isNullOrBlank()) {
-                Toast.makeText(this@YouTubeActivity, "Não foi possível extrair o vídeo.", Toast.LENGTH_SHORT).show()
-            } else {
-                startActivity(Intent(this@YouTubeActivity, PlayerActivity::class.java).putExtra("url", url).putExtra("title", item.name))
+
+            extracted.onSuccess { (videoUrl, audioUrl) ->
+                if (videoUrl.isBlank()) {
+                    Toast.makeText(this@YouTubeActivity, "Stream indisponível para este vídeo.", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(
+                        Intent(this@YouTubeActivity, PlayerActivity::class.java)
+                            .putExtra("url", videoUrl)
+                            .putExtra("audio_url", audioUrl)
+                            .putExtra("title", item.name)
+                            .putExtra("mode", "vod")
+                    )
+                }
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@YouTubeActivity,
+                    "Falha ao extrair vídeo: ${err.message ?: "verifique sua conexão"}",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

@@ -75,6 +75,13 @@ dependencies {
     // Imagens com cache em disco/memória
     implementation("com.github.bumptech.glide:glide:4.16.0")
 
-    // YouTube sem anúncios (NewPipeExtractor)
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.4")
+    // YouTube sem anúncios (NewPipeExtractor atualizado para 2026)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+}
+
+configurations.all {
+    resolutionStrategy {
+        // Evita conflito de DescriptorProtos entre protobuf-javalite 4.x e Firebase protolite-well-known-types
+        force("com.google.protobuf:protobuf-javalite:3.25.1")
+    }
 }

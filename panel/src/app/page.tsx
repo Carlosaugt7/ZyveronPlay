@@ -35,11 +35,12 @@ export default function DashboardPage() {
   const [newDnsInput, setNewDnsInput] = useState("");
   const [quickDnsSuccess, setQuickDnsSuccess] = useState(false);
 
-  // Estado para Atualização OTA do APK da TV
-  const [otaVersionCode, setOtaVersionCode] = useState(20);
-  const [otaVersionName, setOtaVersionName] = useState("2.9.5");
+  // Estado para Atualização OTA dos APKs (Zyveron Play e Zyveron Plus)
+  const [otaTargetApp, setOtaTargetApp] = useState<"play" | "plus">("play");
+  const [otaVersionCode, setOtaVersionCode] = useState(21);
+  const [otaVersionName, setOtaVersionName] = useState("2.9.6");
   const [otaApkUrl, setOtaApkUrl] = useState("https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk");
-  const [otaNotes, setOtaNotes] = useState("Versão 2.9.5: Liberação de conteúdo adulto (+18) com proteção por senha (PIN padrão 0000) e pastas posicionadas ao final da lista.");
+  const [otaNotes, setOtaNotes] = useState("Versão 2.9.6: Failover automático de DNS em erro 404 e correção definitiva na Lista 2.");
   const [otaSavedSuccess, setOtaSavedSuccess] = useState(false);
   const [publishedOta, setPublishedOta] = useState<{ versionCode: number; versionName: string } | null>(null);
 
@@ -74,51 +75,60 @@ export default function DashboardPage() {
     }
   };
 
-  useEffect(() => {
-    loadData();
-    FirestoreSync.fetchAppUpdate().then((info) => {
-      if (info) {
-        // Se a versão cadastrada for menor que 20, atualiza para 2.9.5 e sincroniza
-        if (info.versionCode < 20) {
-          const autoUpdate = {
-            versionCode: 20,
-            versionName: "2.9.5",
-            apkUrl: info.apkUrl || "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-            releaseNotes: "Versão 2.9.5: Liberação de conteúdo adulto (+18) com proteção por senha (PIN padrão 0000) e pastas posicionadas ao final da lista.",
-            isMandatory: false,
-          };
-          setOtaVersionCode(autoUpdate.versionCode);
-          setOtaVersionName(autoUpdate.versionName);
-          setOtaNotes(autoUpdate.releaseNotes);
-          setPublishedOta({
-            versionCode: autoUpdate.versionCode,
-            versionName: autoUpdate.versionName,
-          });
-          FirestoreSync.syncAppUpdate(autoUpdate);
-        } else {
-          setPublishedOta(info);
-          setOtaVersionCode(info.versionCode);
-          setOtaVersionName(info.versionName);
-          setOtaNotes(info.releaseNotes || "");
+  const loadOtaConfig = (target: "play" | "plus") => {
+    const defaults = target === "plus"
+      ? {
+          versionCode: 30,
+          versionName: "3.0.0",
+          apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
+          releaseNotes: "Versão 3.0.0: Zyveron Plus com ativação via MAC, Futebol ao vivo, YouTube sem anúncios, Zapping e Ajustes.",
         }
-        if (info.apkUrl) setOtaApkUrl(info.apkUrl);
+      : {
+          versionCode: 21,
+          versionName: "2.9.6",
+          apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
+          releaseNotes: "Versão 2.9.6: Failover automático de DNS em erro 404 e correção definitiva na Lista 2.",
+        };
+
+    FirestoreSync.fetchAppUpdate(target).then((info) => {
+      if (info && info.versionCode >= defaults.versionCode) {
+        setPublishedOta(info);
+        setOtaVersionCode(info.versionCode);
+        setOtaVersionName(info.versionName);
+        setOtaNotes(info.releaseNotes || "");
+        setOtaApkUrl(info.apkUrl || defaults.apkUrl);
+      } else {
+        setOtaVersionCode(defaults.versionCode);
+        setOtaVersionName(defaults.versionName);
+        setOtaApkUrl(info?.apkUrl || defaults.apkUrl);
+        setOtaNotes(defaults.releaseNotes);
+        setPublishedOta({ versionCode: defaults.versionCode, versionName: defaults.versionName });
+        FirestoreSync.syncAppUpdate({ ...defaults, isMandatory: false }, target);
       }
     });
+  };
+
+  useEffect(() => {
+    loadData();
+    loadOtaConfig(otaTargetApp);
     const unsubscribe = store.subscribe(() => {
       loadData();
     });
     return () => unsubscribe();
-  }, [user]);
+  }, [user, otaTargetApp]);
 
   const handleSaveOtaUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    await FirestoreSync.syncAppUpdate({
-      versionCode: Number(otaVersionCode),
-      versionName: otaVersionName.trim(),
-      apkUrl: otaApkUrl.trim(),
-      releaseNotes: otaNotes.trim(),
-      isMandatory: false,
-    });
+    await FirestoreSync.syncAppUpdate(
+      {
+        versionCode: Number(otaVersionCode),
+        versionName: otaVersionName.trim(),
+        apkUrl: otaApkUrl.trim(),
+        releaseNotes: otaNotes.trim(),
+        isMandatory: false,
+      },
+      otaTargetApp
+    );
     setPublishedOta({
       versionCode: Number(otaVersionCode),
       versionName: otaVersionName.trim(),
@@ -387,9 +397,33 @@ export default function DashboardPage() {
                     )}
                   </h3>
                   <p className="text-xs text-zinc-300">
-                    Defina a versão oficial mais recente. Quando os clientes clicarem em &quot;Verificar Atualização&quot; no menu Ajustes, este APK será baixado e instalado automaticamente.
+                    Defina a versão oficial mais recente. Quando os clientes clicarem em &quot;Verificar Atualização&quot; no menu Ajustes da TV, o APK selecionado será baixado e instalado automaticamente.
                   </p>
                 </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setOtaTargetApp("play")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    otaTargetApp === "play"
+                      ? "bg-emerald-500 text-zinc-950 shadow"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  Zyveron Play
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOtaTargetApp("plus")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    otaTargetApp === "plus"
+                      ? "bg-sky-500 text-zinc-950 shadow"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  Zyveron Plus
+                </button>
               </div>
             </div>
 

@@ -2,14 +2,16 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/vortex_bg">
+    android:background="#050508">
 
+    <!-- Fundo Preto com Detalhes Roxos e Listras Douradas -->
     <ImageView
         android:id="@+id/homeBackground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.22"
-        android:scaleType="centerCrop" />
+        android:alpha="0.88"
+        android:scaleType="centerCrop"
+        android:src="@drawable/zyveron_plus_bg" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -20,42 +22,104 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:padding="22dp">
 
             <!-- Barra Superior -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="52dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <ImageView
                     android:id="@+id/homeLogo"
-                    android:layout_width="150dp"
-                    android:layout_height="46dp"
-                    android:scaleType="fitStart"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:scaleType="fitCenter"
                     android:src="@drawable/vortex_logo" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Zyveron "
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Plus"
+                            android:textColor="#F5D061"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/homeServerName"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Conectado"
+                        android:textColor="#66DFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
 
                 <Space
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
+                <!-- Menu Contas -->
+                <Button
+                    android:id="@+id/btnAccounts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="8dp"
+                    android:backgroundTint="#1E1833"
+                    android:focusable="true"
+                    android:text="👤 Contas"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <!-- Menu Ajustes / Configurações -->
+                <Button
+                    android:id="@+id/btnSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginEnd="8dp"
+                    android:backgroundTint="#1E1833"
+                    android:focusable="true"
+                    android:text="⚙ Ajustes"
+                    android:textColor="#F5D061"
+                    android:textSize="12sp" />
+
+                <!-- Indicador Real de Conexão -->
                 <LinearLayout
                     android:id="@+id/wifiBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
-                    android:layout_marginEnd="12dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="12dp">
+                    android:paddingHorizontal="10dp">
 
                     <ImageView
                         android:id="@+id/wifiIcon"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:src="@drawable/ic_wifi_signal" />
 
                     <TextView
@@ -64,18 +128,19 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:text="Wi-Fi"
-                        android:textColor="@color/vortex_text"
-                        android:textSize="12sp" />
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <Button
                     android:id="@+id/btnLogout"
                     android:layout_width="wrap_content"
                     android:layout_height="38dp"
-                    android:layout_marginEnd="14dp"
-                    android:backgroundTint="#1E3356"
+                    android:layout_marginEnd="12dp"
+                    android:backgroundTint="#2B1B24"
+                    android:focusable="true"
                     android:text="Sair"
-                    android:textColor="@color/vortex_text"
+                    android:textColor="#FCA5A5"
                     android:textSize="12sp" />
 
                 <TextView
@@ -83,176 +148,276 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="00:00"
-                    android:textColor="@color/vortex_text"
-                    android:textSize="16sp"
+                    android:textColor="#F5D061"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Cards Principais -->
+            <!-- Cards Principais com Imagens Personalizadas -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="118dp"
-                android:layout_marginTop="16dp"
+                android:layout_height="146dp"
+                android:layout_marginTop="14dp"
                 android:orientation="horizontal">
 
-                <LinearLayout
+                <!-- 1. TV AO VIVO -->
+                <FrameLayout
                     android:id="@+id/cardLive"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="10dp"
-                    android:layout_weight="1.5"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1.55"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="3dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_live_tv" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="68dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="TV AO VIVO"
-                        android:textColor="@color/vortex_accent"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingBottom="8dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Canais + Prévia"
-                        android:textColor="@color/vortex_muted"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="TV AO VIVO"
+                            android:textColor="#FFFFFF"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
 
-                <LinearLayout
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ASSISTA SEUS CANAIS EM TEMPO REAL"
+                            android:textColor="#66DFFF"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- 2. FUTEBOL -->
+                <FrameLayout
                     android:id="@+id/cardSports"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="10dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                    android:padding="3dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_sports" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:paddingBottom="10dp"
                         android:text="FUTEBOL"
-                        android:textColor="@color/vortex_text"
-                        android:textSize="16sp"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
-                </LinearLayout>
+                </FrameLayout>
 
-                <LinearLayout
+                <!-- 3. FILMES -->
+                <FrameLayout
                     android:id="@+id/cardMovies"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="10dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                    android:padding="3dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_movies" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:paddingBottom="10dp"
                         android:text="FILMES"
-                        android:textColor="@color/vortex_text"
-                        android:textSize="16sp"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
-                </LinearLayout>
+                </FrameLayout>
 
-                <LinearLayout
+                <!-- 4. SÉRIES -->
+                <FrameLayout
                     android:id="@+id/cardSeries"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="10dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                    android:padding="3dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_series" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:paddingBottom="10dp"
                         android:text="SÉRIES"
-                        android:textColor="@color/vortex_text"
-                        android:textSize="16sp"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
-                </LinearLayout>
+                </FrameLayout>
 
-                <LinearLayout
+                <!-- 5. KIDS -->
+                <FrameLayout
                     android:id="@+id/cardKids"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginEnd="10dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                    android:padding="3dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_kids" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:paddingBottom="10dp"
                         android:text="KIDS"
-                        android:textColor="@color/vortex_accent"
-                        android:textSize="16sp"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
-                </LinearLayout>
+                </FrameLayout>
 
-                <LinearLayout
+                <!-- 6. YOUTUBE -->
+                <FrameLayout
                     android:id="@+id/cardYoutube"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:background="@drawable/card_focus_bg"
                     android:focusable="true"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                    android:padding="3dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="YOUTUBE"
-                        android:textColor="#FF5252"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/card_youtube" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="46dp"
+                        android:layout_gravity="bottom"
+                        android:background="#B0050812" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Sem anúncios"
-                        android:textColor="@color/vortex_muted"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                        android:layout_gravity="bottom"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingBottom="6dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="YouTube"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Sem anúncios"
+                            android:textColor="#F5D061"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+                </FrameLayout>
             </LinearLayout>
 
             <!-- Destaques (4 Filmes + 4 Séries sem adulto) -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:text="Destaques"
-                android:textColor="@color/vortex_text"
-                android:textSize="18sp"
+                android:layout_marginTop="16dp"
+                android:text="Destaques de Hoje"
+                android:textColor="#F5D061"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerHighlights"
                 android:layout_width="match_parent"
-                android:layout_height="190dp"
-                android:layout_marginTop="10dp" />
+                android:layout_height="182dp"
+                android:layout_marginTop="8dp" />
 
             <!-- Próximos Jogos -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="14dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -261,24 +426,26 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Próximos Jogos"
-                    android:textColor="@color/vortex_text"
-                    android:textSize="18sp"
+                    android:textColor="#F5D061"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btnAgenda"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:backgroundTint="@color/vortex_primary"
+                    android:layout_height="36dp"
+                    android:backgroundTint="#D4AF37"
+                    android:focusable="true"
                     android:text="Ver Agenda"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#09090D"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerSports"
                 android:layout_width="match_parent"
-                android:layout_height="120dp"
+                android:layout_height="118dp"
                 android:layout_marginTop="8dp" />
         </LinearLayout>
     </ScrollView>

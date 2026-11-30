@@ -23,6 +23,8 @@ class LiveTvActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLiveTvBinding
     private var previewPlayer: ExoPlayer? = null
     private var selectedChannel: LiveChannel? = null
+    private var currentChannels: List<LiveChannel> = emptyList()
+    private var selectedIndex: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,8 +59,10 @@ class LiveTvActivity : AppCompatActivity() {
     }
 
     private fun showChannels(channels: List<LiveChannel>) {
+        currentChannels = channels
         binding.recyclerChannels.adapter = SimpleRowAdapter(channels.map { it.name }) { idx ->
             val ch = channels[idx]
+            selectedIndex = idx
             if (selectedChannel?.stream_id == ch.stream_id) {
                 openFullscreen()
             } else {
@@ -66,6 +70,7 @@ class LiveTvActivity : AppCompatActivity() {
             }
         }
         if (channels.isNotEmpty() && selectedChannel == null) {
+            selectedIndex = 0
             startPreview(channels.first())
         }
     }
@@ -89,13 +94,21 @@ class LiveTvActivity : AppCompatActivity() {
     private fun openFullscreen() {
         val ch = selectedChannel ?: return
         previewPlayer?.pause()
+        XtreamApi.activeLivePlaylist = currentChannels
+        val idx = currentChannels.indexOfFirst { it.stream_id == ch.stream_id }.let { if (it >= 0) it else selectedIndex }
         val url = XtreamApi.liveStreamUrl(
             SessionStore.serverUrl(this),
             SessionStore.username(this),
             SessionStore.password(this),
             ch.stream_id
         )
-        startActivity(Intent(this, PlayerActivity::class.java).putExtra("url", url).putExtra("title", ch.name))
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra("url", url)
+                .putExtra("title", ch.name)
+                .putExtra("mode", "live")
+                .putExtra("channel_index", idx)
+        )
     }
 
     override fun onStop() {

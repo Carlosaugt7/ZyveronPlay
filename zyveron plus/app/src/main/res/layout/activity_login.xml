@@ -2,14 +2,15 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/vortex_bg">
+    android:background="#050508">
 
     <ImageView
         android:id="@+id/loginBackground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:alpha="0.22"
-        android:scaleType="centerCrop" />
+        android:alpha="0.65"
+        android:scaleType="centerCrop"
+        android:src="@drawable/zyveron_plus_bg" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -27,14 +28,14 @@
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="14dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <ImageView
                     android:id="@+id/loginLogo"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/vortex_logo" />
 
@@ -44,15 +45,15 @@
                     android:layout_marginStart="10dp"
                     android:text="Zyveron "
                     android:textColor="@color/vortex_text"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Plus"
-                    android:textColor="@color/vortex_accent"
-                    android:textSize="22sp"
+                    android:textColor="#F5D061"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -65,13 +66,13 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- Card Principal de Ativação via MAC -->
+            <!-- Card Principal de Ativação exclusiva via MAC e Key -->
             <LinearLayout
                 android:layout_width="540dp"
                 android:layout_height="wrap_content"
                 android:background="@drawable/card_focus_bg"
                 android:orientation="vertical"
-                android:padding="24dp">
+                android:padding="26dp">
 
                 <TextView
                     android:id="@+id/loginCardTitle"
@@ -80,7 +81,7 @@
                     android:gravity="center"
                     android:text="Aparelho Não Vinculado"
                     android:textColor="@color/vortex_text"
-                    android:textSize="18sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -105,7 +106,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1.2"
-                        android:background="#162540"
+                        android:background="#151226"
                         android:orientation="vertical"
                         android:padding="14dp">
 
@@ -113,7 +114,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="ENDEREÇO MAC (VIRTUAL)"
-                            android:textColor="@color/vortex_muted"
+                            android:textColor="#F5D061"
                             android:textSize="10sp"
                             android:textStyle="bold" />
 
@@ -134,7 +135,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:layout_weight="0.9"
-                        android:background="#162540"
+                        android:background="#151226"
                         android:orientation="vertical"
                         android:padding="14dp">
 
@@ -142,7 +143,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="DEVICE KEY (CHAVE)"
-                            android:textColor="@color/vortex_muted"
+                            android:textColor="#F5D061"
                             android:textSize="10sp"
                             android:textStyle="bold" />
 
@@ -179,48 +180,36 @@
                     android:textSize="12sp"
                     android:visibility="gone" />
 
-                <!-- Botões Principais -->
+                <!-- Botões Principais (Exclusivo MAC/Key — sem Login Manual) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="18dp"
                     android:orientation="horizontal">
 
                     <Button
                         android:id="@+id/btnEnter"
                         android:layout_width="0dp"
                         android:layout_height="46dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1.3"
-                        android:backgroundTint="@color/vortex_primary"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1.5"
+                        android:backgroundTint="#D4AF37"
                         android:focusable="true"
                         android:text="Recarregar / Entrar"
-                        android:textColor="#FFFFFF"
-                        android:textSize="12sp"
+                        android:textColor="#09090D"
+                        android:textSize="13sp"
                         android:textStyle="bold" />
-
-                    <Button
-                        android:id="@+id/btnManualLogin"
-                        android:layout_width="0dp"
-                        android:layout_height="46dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:backgroundTint="#1E3356"
-                        android:focusable="true"
-                        android:text="Login Manual"
-                        android:textColor="@color/vortex_text"
-                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btnExit"
                         android:layout_width="0dp"
                         android:layout_height="46dp"
-                        android:layout_weight="0.7"
+                        android:layout_weight="0.8"
                         android:backgroundTint="#2B1B24"
                         android:focusable="true"
                         android:text="Sair"
                         android:textColor="#FCA5A5"
-                        android:textSize="12sp" />
+                        android:textSize="13sp" />
                 </LinearLayout>
 
                 <!-- Aviso Legal para Conformidade com Lojas Oficiais -->
@@ -230,7 +219,7 @@
                     android:layout_marginTop="12dp"
                     android:gravity="center"
                     android:text="O Zyveron Plus é exclusivamente um reprodutor multimídia e não fornece conteúdos pré-carregados. O usuário é responsável por suas próprias listas de reprodução legais."
-                    android:textColor="#7D91B0"
+                    android:textColor="#94A3B8"
                     android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>

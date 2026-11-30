@@ -153,10 +153,14 @@ export const FirestoreSync = {
     }
   },
 
-  // --- ATUALIZAÇÕES DO APLICATIVO (OTA) ---
-  async syncAppUpdate(info: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean }) {
+  // --- ATUALIZAÇÕES DO APLICATIVO (OTA - ZYVERON PLAY & ZYVERON PLUS) ---
+  async syncAppUpdate(
+    info: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean },
+    appTarget: "play" | "plus" = "play"
+  ) {
     try {
-      const ref = doc(firestore, "system_config", "app_update");
+      const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
+      const ref = doc(firestore, "system_config", docId);
       await setDoc(ref, {
         versionCode: Number(info.versionCode),
         versionName: info.versionName,
@@ -165,15 +169,18 @@ export const FirestoreSync = {
         isMandatory: info.isMandatory || false,
         updatedAt: new Date().toISOString()
       }, { merge: true });
-      console.log(`[Firestore] Configuração de atualização OTA salva: v${info.versionName} (${info.versionCode})`);
+      console.log(`[Firestore] Configuração de atualização OTA (${appTarget}) salva: v${info.versionName} (${info.versionCode})`);
     } catch (e) {
       console.error("[Firestore] Erro ao sincronizar app_update:", e);
     }
   },
 
-  async fetchAppUpdate(): Promise<{ versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null> {
+  async fetchAppUpdate(
+    appTarget: "play" | "plus" = "play"
+  ): Promise<{ versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null> {
     try {
-      const ref = doc(firestore, "system_config", "app_update");
+      const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
+      const ref = doc(firestore, "system_config", docId);
       const snap = await getDoc(ref);
       if (snap.exists()) {
         return snap.data() as any;

@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -16,7 +15,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.vortexmax.app.R
-import com.vortexmax.app.data.DeviceIdentityHelper
 import com.vortexmax.app.data.FirebaseDeviceService
 import com.vortexmax.app.data.PanelApi
 import com.vortexmax.app.data.PlusAuthState
@@ -44,8 +42,7 @@ class HomeActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         val cfg = SessionStore.cachedConfig
-        if (cfg.logo.isNotBlank()) Glide.with(this).load(cfg.logo).placeholder(R.drawable.vortex_logo).into(binding.homeLogo)
-        if (cfg.background.isNotBlank()) Glide.with(this).load(cfg.background).into(binding.homeBackground)
+        binding.homeServerName.text = "Servidor: ${SessionStore.serverName(this)}"
         binding.cardLive.visibility = if (cfg.live_enabled == "0") View.GONE else View.VISIBLE
 
         binding.cardLive.setOnClickListener { startActivity(Intent(this, LiveTvActivity::class.java)) }
@@ -62,8 +59,15 @@ class HomeActivity : AppCompatActivity() {
         }
         binding.cardYoutube.setOnClickListener { startActivity(Intent(this, YouTubeActivity::class.java)) }
 
+        binding.btnAccounts.setOnClickListener { startActivity(Intent(this, AccountsActivity::class.java)) }
+        binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         binding.btnLogout.setOnClickListener {
-            showExitOrAccountDialog()
+            AlertDialog.Builder(this)
+                .setTitle("Sair do Aplicativo")
+                .setMessage("Deseja realmente sair do Zyveron Plus?")
+                .setPositiveButton("Sim, Sair") { _, _ -> finishAffinity() }
+                .setNegativeButton("Cancelar", null)
+                .show()
         }
 
         binding.recyclerHighlights.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -88,6 +92,7 @@ class HomeActivity : AppCompatActivity() {
                     }
                     is PlusAuthState.Active -> {
                         XtreamApi.activeFallbackDns = state.fallbackDns
+                        binding.homeServerName.text = "Servidor: ${state.serverName}"
                         if (state.serverDns != lastLoadedDns || state.username != lastLoadedUser) {
                             lastLoadedDns = state.serverDns
                             lastLoadedUser = state.username
@@ -99,45 +104,6 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    private fun showExitOrAccountDialog() {
-        val state = FirebaseDeviceService.authState.value as? PlusAuthState.Active
-        val mac = DeviceIdentityHelper.getVirtualMac(this)
-        val key = DeviceIdentityHelper.getDeviceKey(this)
-        val serverName = state?.serverName ?: SessionStore.serverName(this)
-
-        val options = mutableListOf("Sair do Aplicativo")
-        val playlists = state?.playlists ?: emptyList()
-        if (playlists.size > 1) {
-            val nextIdx = if ((state?.activePlaylistIndex ?: 0) == 0) 1 else 0
-            options.add("Alternar para Lista ${nextIdx + 1} (${playlists[nextIdx].serverName})")
-        }
-        options.add("Ver MAC / Chave ($mac)")
-
-        AlertDialog.Builder(this)
-            .setTitle("Zyveron Plus • $serverName")
-            .setItems(options.toTypedArray()) { _, which ->
-                val choice = options[which]
-                when {
-                    choice.startsWith("Sair") -> finishAffinity()
-                    choice.startsWith("Alternar") -> {
-                        val nextIdx = if ((state?.activePlaylistIndex ?: 0) == 0) 1 else 0
-                        XtreamApi.clearCache()
-                        FirebaseDeviceService.switchPlaylist(this, nextIdx)
-                        Toast.makeText(this, "Alternando para Lista ${nextIdx + 1}...", Toast.LENGTH_SHORT).show()
-                    }
-                    choice.startsWith("Ver MAC") -> {
-                        AlertDialog.Builder(this)
-                            .setTitle("Identidade do Dispositivo")
-                            .setMessage("MAC: $mac\nDevice Key: $key\nServidor Ativo: $serverName")
-                            .setPositiveButton("OK", null)
-                            .show()
-                    }
-                }
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
     }
 
     private fun startClockAndWifiLoop() {
@@ -181,16 +147,14 @@ class HomeActivity : AppCompatActivity() {
                     startActivity(Intent(this@HomeActivity, SeriesDetailActivity::class.java).putExtra("series_id", item.id).putExtra("title", item.title))
                 } else {
                     val url = XtreamApi.vodStreamUrl(server, user, pass, item.id, item.ext)
-                    startActivity(Intent(this@HomeActivity, PlayerActivity::class.java).putExtra("url", url).putExtra("title", item.title))
+                    startActivity(Intent(this@HomeActivity, PlayerActivity::class.java).putExtra("url", url).putExtra("title", item.title).putExtra("mode", "vod"))
                 }
             }
         }
 
         lifecycleScope.launch {
             val cfg = SessionStore.cachedConfig
-            val today = PanelApi.fetchSports(cfg.sports_api_url)
-            val tomorrow = PanelApi.fetchSports(cfg.sports_tomorrow_api_url)
-            val all = (today + tomorrow).take(12)
+            val all = PanelApi.fetchSports(cfg.sports_api_url).take(12)
             binding.recyclerSports.adapter = SportAdapter(all)
         }
     }

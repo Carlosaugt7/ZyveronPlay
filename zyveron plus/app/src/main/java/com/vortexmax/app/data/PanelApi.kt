@@ -6,6 +6,9 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -143,22 +146,134 @@ object PanelApi {
         }
     }
 
-    suspend fun fetchSports(url: String): List<SportMatch> = withContext(Dispatchers.IO) {
-        if (url.isBlank()) return@withContext emptyList()
-        runCatching {
-            val req = Request.Builder().url(url).build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty().trim()
-                if (body.isEmpty()) return@runCatching emptyList()
-                val type = object : TypeToken<List<SportMatch>>() {}.type
-                if (body.startsWith("[")) {
-                    gson.fromJson<List<SportMatch>>(body, type) ?: emptyList()
-                } else {
-                    val obj = JsonParser.parseString(body).asJsonObject
-                    val arr = obj.getAsJsonArray("jogos") ?: obj.getAsJsonArray("data") ?: obj.getAsJsonArray("matches")
-                    if (arr != null) gson.fromJson<List<SportMatch>>(arr, type) else emptyList()
+    suspend fun fetchSports(url: String = ""): List<SportMatch> = withContext(Dispatchers.IO) {
+        if (url.isNotBlank()) {
+            val custom = runCatching {
+                val req = Request.Builder().url(url).build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty().trim()
+                    if (body.isEmpty() || !resp.isSuccessful) return@runCatching emptyList()
+                    val type = object : TypeToken<List<SportMatch>>() {}.type
+                    if (body.startsWith("[")) {
+                        gson.fromJson<List<SportMatch>>(body, type) ?: emptyList()
+                    } else {
+                        val obj = JsonParser.parseString(body).asJsonObject
+                        val arr = obj.getAsJsonArray("jogos") ?: obj.getAsJsonArray("data") ?: obj.getAsJsonArray("matches")
+                        if (arr != null) gson.fromJson<List<SportMatch>>(arr, type) else emptyList()
+                    }
                 }
+            }.getOrDefault(emptyList())
+            if (custom.isNotEmpty()) return@withContext custom
+        }
+
+        fetchEspnSports()
+    }
+
+    private suspend fun fetchEspnSports(): List<SportMatch> = coroutineScope {
+        val leagues = listOf(
+            "bra.1" to "Brasileirão Série A",
+            "conmebol.libertadores" to "Copa Libertadores",
+            "uefa.champions" to "Champions League",
+            "eng.1" to "Premier League",
+            "esp.1" to "La Liga",
+            "ita.1" to "Campeonato Italiano",
+            "mex.1" to "Campeonato Mexicano"
+        )
+
+        val cal = java.util.Calendar.getInstance()
+        val fmtParam = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+        val todayStr = fmtParam.format(cal.time)
+        cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        val tomorrowStr = fmtParam.format(cal.time)
+        val datesRange = "$todayStr-$tomorrowStr"
+
+        val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val isoSecFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val localDayFmt = java.text.SimpleDateFormat("dd/MM", java.util.Locale("pt", "BR"))
+        val localTimeFmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR"))
+        val todayLabel = localDayFmt.format(java.util.Date())
+        val tomorrowDate = java.util.Date(System.currentTimeMillis() + 86400_000L)
+        val tomorrowLabel = localDayFmt.format(tomorrowDate)
+
+        val deferreds = leagues.map { (slug, fallbackLeague) ->
+            async {
+                runCatching {
+                    val espnUrl = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$datesRange"
+                    val req = Request.Builder().url(espnUrl).build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching emptyList<SportMatch>()
+                        val body = resp.body?.string().orEmpty()
+                        if (body.isBlank()) return@runCatching emptyList<SportMatch>()
+                        val root = JsonParser.parseString(body).asJsonObject
+                        val leagueName = root.getAsJsonArray("leagues")
+                            ?.firstOrNull()?.asJsonObject?.get("name")?.asString ?: fallbackLeague
+                        val events = root.getAsJsonArray("events") ?: return@runCatching emptyList<SportMatch>()
+
+                        events.mapNotNull { evEl ->
+                            val ev = evEl.asJsonObject
+                            val comp = ev.getAsJsonArray("competitions")?.firstOrNull()?.asJsonObject ?: return@mapNotNull null
+                            val competitors = comp.getAsJsonArray("competitors") ?: return@mapNotNull null
+                            if (competitors.size() < 2) return@mapNotNull null
+
+                            val homeObj = competitors.firstOrNull { it.asJsonObject.get("homeAway")?.asString == "home" }?.asJsonObject
+                                ?: competitors[0].asJsonObject
+                            val awayObj = competitors.firstOrNull { it.asJsonObject.get("homeAway")?.asString == "away" }?.asJsonObject
+                                ?: competitors[1].asJsonObject
+
+                            val homeTeam = homeObj.getAsJsonObject("team")
+                            val awayTeam = awayObj.getAsJsonObject("team")
+                            val homeName = homeTeam?.get("shortDisplayName")?.asString ?: homeTeam?.get("displayName")?.asString ?: "Casa"
+                            val awayName = awayTeam?.get("shortDisplayName")?.asString ?: awayTeam?.get("displayName")?.asString ?: "Fora"
+                            val homeLogo = homeTeam?.get("logo")?.asString ?: ""
+                            val awayLogo = awayTeam?.get("logo")?.asString ?: ""
+
+                            val state = comp.getAsJsonObject("status")?.getAsJsonObject("type")?.get("state")?.asString ?: "pre"
+                            val rawDate = ev.get("date")?.asString ?: ""
+                            val parsedDate = runCatching { isoFmt.parse(rawDate) }.getOrNull()
+                                ?: runCatching { isoSecFmt.parse(rawDate) }.getOrNull()
+
+                            val timeLabel = when (state) {
+                                "in" -> {
+                                    val hs = homeObj.get("score")?.asString ?: "0"
+                                    val aws = awayObj.get("score")?.asString ?: "0"
+                                    "AO VIVO • $hs x $aws"
+                                }
+                                "post" -> {
+                                    val hs = homeObj.get("score")?.asString ?: "0"
+                                    val aws = awayObj.get("score")?.asString ?: "0"
+                                    "Encerrado • $hs x $aws"
+                                }
+                                else -> {
+                                    if (parsedDate != null) {
+                                        val dStr = localDayFmt.format(parsedDate)
+                                        val hStr = localTimeFmt.format(parsedDate)
+                                        when (dStr) {
+                                            todayLabel -> "Hoje • $hStr"
+                                            tomorrowLabel -> "Amanhã • $hStr"
+                                            else -> "$dStr • $hStr"
+                                        }
+                                    } else "Em breve"
+                                }
+                            }
+
+                            SportMatch(
+                                campeonato = leagueName,
+                                time_casa = homeName,
+                                time_fora = awayName,
+                                escudo_casa = homeLogo,
+                                escudo_fora = awayLogo,
+                                horario = timeLabel
+                            )
+                        }
+                    }
+                }.getOrDefault(emptyList())
             }
-        }.getOrDefault(emptyList())
+        }
+
+        deferreds.awaitAll().flatten()
     }
 }

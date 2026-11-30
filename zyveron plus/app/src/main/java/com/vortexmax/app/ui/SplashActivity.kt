@@ -49,18 +49,7 @@ class SplashActivity : AppCompatActivity() {
                 binding.splashSubtitle.text = "Conectado: ${authState.serverName}"
                 nextTarget = HomeActivity::class.java
             } else {
-                // Verifica se existe login manual salvo anteriormente caso MAC não esteja no Firestore
-                val savedServer = SessionStore.serverUrl(this@SplashActivity)
-                val savedUser = SessionStore.username(this@SplashActivity)
-                val savedPass = SessionStore.password(this@SplashActivity)
-                if (authState is PlusAuthState.Unregistered &&
-                    savedServer.isNotBlank() && savedUser.isNotBlank() && savedPass.isNotBlank()
-                ) {
-                    val auth = XtreamApi.authenticate(savedServer, savedUser, savedPass)
-                    nextTarget = if (auth.isSuccess) HomeActivity::class.java else LoginActivity::class.java
-                } else {
-                    nextTarget = LoginActivity::class.java
-                }
+                nextTarget = LoginActivity::class.java
             }
 
             // Opcional: busca feed de esportes se configurado no painel antigo sem bloquear abertura

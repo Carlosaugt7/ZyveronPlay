@@ -1,6 +1,7 @@
 package com.vortexmax.app.ui
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -17,14 +18,16 @@ class SportsActivity : AppCompatActivity() {
         binding = ActivityListBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.listHeader.text = "Agenda de Jogos"
+        binding.listHeader.text = "Agenda de Jogos (Hoje e Amanhã)"
         binding.recyclerList.layoutManager = GridLayoutManager(this, 3)
 
         val cfg = SessionStore.cachedConfig
         lifecycleScope.launch {
-            val today = PanelApi.fetchSports(cfg.sports_api_url)
-            val tomorrow = PanelApi.fetchSports(cfg.sports_tomorrow_api_url)
-            binding.recyclerList.adapter = HomeActivity.SportAdapter(today + tomorrow)
+            val matches = PanelApi.fetchSports(cfg.sports_api_url)
+            if (matches.isEmpty()) {
+                Toast.makeText(this@SportsActivity, "Nenhum jogo encontrado no momento.", Toast.LENGTH_SHORT).show()
+            }
+            binding.recyclerList.adapter = HomeActivity.SportAdapter(matches)
         }
     }
 }
