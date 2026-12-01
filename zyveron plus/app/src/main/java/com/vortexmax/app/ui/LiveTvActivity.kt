@@ -1,12 +1,14 @@
 package com.vortexmax.app.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -35,7 +37,9 @@ class LiveTvActivity : AppCompatActivity() {
     private var categoryChannels: List<LiveChannel> = emptyList()
     private var currentChannels: List<LiveChannel> = emptyList()
     private var selectedCategoryId: String = ""
+    private var selectedCategoryPos: Int = 0
     private var selectedIndex: Int = 0
+    private var initialFocusRequested = false
 
     companion object {
         const val CAT_FAVORITES = "__FAV__"
@@ -45,6 +49,9 @@ class LiveTvActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityLiveTvBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        applyResponsiveLayout()
+        setupActionButtons()
 
         binding.recyclerCategories.layoutManager = LinearLayoutManager(this)
         binding.recyclerChannels.layoutManager = LinearLayoutManager(this)
@@ -63,17 +70,7 @@ class LiveTvActivity : AppCompatActivity() {
 
         binding.btnLiveFavorite.setOnClickListener {
             val ch = selectedChannel ?: return@setOnClickListener
-            val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_LIVE, ch.stream_id)
-            updateFavButton(ch)
-            renderCategoryList()
-            if (selectedCategoryId == CAT_FAVORITES) {
-                selectCategory(CAT_FAVORITES)
-            }
-            Toast.makeText(
-                this,
-                if (nowFav) "⭐ ${ch.name} adicionado aos Favoritos!" else "${ch.name} removido dos Favoritos.",
-                Toast.LENGTH_SHORT
-            ).show()
+            toggleFavoriteChannel(ch)
         }
 
         setupSearch()
@@ -116,6 +113,67 @@ class LiveTvActivity : AppCompatActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveLayout()
+    }
+
+    private fun applyResponsiveLayout() {
+        val wDp = resources.configuration.screenWidthDp
+        val isNarrow = wDp < 650
+        val d = resources.displayMetrics.density
+        if (isNarrow) {
+            binding.liveColumnsContainer.orientation = LinearLayout.VERTICAL
+            binding.liveCatColumn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (115 * d).toInt()
+            ).apply { bottomMargin = (6 * d).toInt() }
+            binding.liveChanColumn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ).apply { bottomMargin = (6 * d).toInt() }
+            binding.livePreviewColumn.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (190 * d).toInt()
+            )
+        } else {
+            binding.liveColumnsContainer.orientation = LinearLayout.HORIZONTAL
+            binding.liveCatColumn.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            ).apply { marginEnd = (10 * d).toInt() }
+            binding.liveChanColumn.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.2f
+            ).apply { marginEnd = (10 * d).toInt() }
+            binding.livePreviewColumn.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.45f
+            )
+        }
+    }
+
+    private fun setupActionButtons() {
+        TvUiHelpers.applyActionButtonFocus(binding.btnLiveSearch, "#0284C7", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnLiveClearSearch, "#1E293B", "#EF4444", "#94A3B8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnLiveBack, "#1E293B", "#0EA5E9", "#64748B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnLiveHome, "#0369A1", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnLiveFavorite, "#1E293B", "#D97706", "#F59E0B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnFullscreen, "#0284C7", "#22C55E", "#38BDF8")
+    }
+
+    private fun toggleFavoriteChannel(ch: LiveChannel) {
+        val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_LIVE, ch.stream_id)
+        if (selectedChannel?.stream_id == ch.stream_id) {
+            updateFavButton(ch)
+        }
+        renderCategoryList()
+        if (selectedCategoryId == CAT_FAVORITES) {
+            selectCategory(CAT_FAVORITES)
+        } else {
+            showChannels(currentChannels, autoPreview = false)
+        }
+        Toast.makeText(
+            this,
+            if (nowFav) "⭐ ${ch.name} adicionado aos Favoritos!" else "${ch.name} removido dos Favoritos.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun setupSearch() {
         binding.btnLiveSearch.setOnClickListener { applyChannelSearch() }
         binding.btnLiveClearSearch.setOnClickListener {
@@ -149,8 +207,21 @@ class LiveTvActivity : AppCompatActivity() {
             entries.add(c.category_id to "${c.category_name} ($count)")
         }
 
-        binding.recyclerCategories.adapter = SimpleRowAdapter(entries.map { it.second }) { idx ->
-            selectCategory(entries[idx].first)
+        val catAdapter = SimpleRowAdapter(
+            items = entries.map { it.second },
+            selectedIndex = selectedCategoryPos.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
+            onClick = { idx ->
+                selectedCategoryPos = idx
+                selectCategory(entries[idx].first)
+            }
+        )
+        binding.recyclerCategories.adapter = catAdapter
+
+        if (!initialFocusRequested && entries.isNotEmpty()) {
+            initialFocusRequested = true
+            binding.recyclerCategories.post {
+                binding.recyclerCategories.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            }
         }
     }
 
@@ -180,19 +251,30 @@ class LiveTvActivity : AppCompatActivity() {
         showChannels(list)
     }
 
-    private fun showChannels(channels: List<LiveChannel>) {
+    private fun showChannels(channels: List<LiveChannel>, autoPreview: Boolean = true) {
         currentChannels = channels
         binding.liveChannelsHeader.text = "Canais (${channels.size})"
-        binding.recyclerChannels.adapter = SimpleRowAdapter(channels.map { it.name }) { idx ->
-            val ch = channels[idx]
-            selectedIndex = idx
-            if (selectedChannel?.stream_id == ch.stream_id) {
-                openFullscreen()
-            } else {
-                startPreview(ch)
-            }
+        val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_LIVE)
+        val labels = channels.map { ch ->
+            if (favIds.contains(ch.stream_id)) "★ ${ch.name}" else ch.name
         }
-        if (channels.isNotEmpty() && selectedChannel == null) {
+        binding.recyclerChannels.adapter = SimpleRowAdapter(
+            items = labels,
+            selectedIndex = channels.indexOfFirst { it.stream_id == selectedChannel?.stream_id },
+            onClick = { idx ->
+                val ch = channels[idx]
+                selectedIndex = idx
+                if (selectedChannel?.stream_id == ch.stream_id) {
+                    openFullscreen()
+                } else {
+                    startPreview(ch)
+                }
+            },
+            onLongPress = { idx ->
+                channels.getOrNull(idx)?.let { toggleFavoriteChannel(it) }
+            }
+        )
+        if (autoPreview && channels.isNotEmpty() && selectedChannel == null) {
             selectedIndex = 0
             startPreview(channels.first())
         }
@@ -260,6 +342,8 @@ class LiveTvActivity : AppCompatActivity() {
 
     class SimpleRowAdapter(
         private val items: List<String>,
+        private var selectedIndex: Int = -1,
+        private val onLongPress: ((Int) -> Unit)? = null,
         private val onClick: (Int) -> Unit
     ) : RecyclerView.Adapter<SimpleRowAdapter.VH>() {
         class VH(val tv: TextView) : RecyclerView.ViewHolder(tv)
@@ -268,7 +352,19 @@ class LiveTvActivity : AppCompatActivity() {
         override fun getItemCount() = items.size
         override fun onBindViewHolder(h: VH, pos: Int) {
             h.tv.text = items[pos]
-            h.tv.setOnClickListener { onClick(pos) }
+            h.tv.isSelected = pos == selectedIndex
+            h.tv.setOnClickListener {
+                val old = selectedIndex
+                selectedIndex = h.bindingAdapterPosition
+                if (old >= 0) notifyItemChanged(old)
+                if (selectedIndex >= 0) notifyItemChanged(selectedIndex)
+                onClick(pos)
+            }
+            if (onLongPress != null) {
+                TvUiHelpers.attachLongPressOk(h.tv) {
+                    onLongPress.invoke(pos)
+                }
+            }
         }
     }
 }

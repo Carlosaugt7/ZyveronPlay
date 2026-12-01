@@ -231,6 +231,17 @@ object PanelApi {
                             val parsedDate = runCatching { isoFmt.parse(rawDate) }.getOrNull()
                                 ?: runCatching { isoSecFmt.parse(rawDate) }.getOrNull()
 
+                            val broadcastNames = mutableListOf<String>()
+                            comp.getAsJsonArray("broadcasts")?.forEach { bEl ->
+                                val bObj = bEl.asJsonObject
+                                bObj.getAsJsonArray("names")?.forEach { nEl ->
+                                    nEl?.asString?.trim()?.takeIf { it.isNotBlank() }?.let { broadcastNames.add(it) }
+                                }
+                                bObj.getAsJsonObject("media")?.get("shortName")?.asString?.trim()?.takeIf { it.isNotBlank() }
+                                    ?.let { broadcastNames.add(it) }
+                            }
+                            val channelsText = broadcastNames.distinct().joinToString(", ")
+
                             val isToday = parsedDate != null && localDayFmt.format(parsedDate) == todayLabel
                             val (priority, timeLabel) = when (state) {
                                 "in" -> {
@@ -263,7 +274,8 @@ object PanelApi {
                                 time_fora = awayName,
                                 escudo_casa = homeLogo,
                                 escudo_fora = awayLogo,
-                                horario = timeLabel
+                                horario = timeLabel,
+                                canais = channelsText.ifBlank { null }
                             )
                         }
                     }

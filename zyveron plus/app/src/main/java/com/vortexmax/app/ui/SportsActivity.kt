@@ -1,5 +1,7 @@
 package com.vortexmax.app.ui
 
+import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -7,11 +9,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import com.vortexmax.app.data.PanelApi
 import com.vortexmax.app.data.SessionStore
+import com.vortexmax.app.data.SportMatch
+import com.vortexmax.app.data.XtreamApi
 import com.vortexmax.app.databinding.ActivityListBinding
 import kotlinx.coroutines.launch
 
 class SportsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityListBinding
+    private lateinit var gridLayoutManager: GridLayoutManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,12 +25,17 @@ class SportsActivity : AppCompatActivity() {
 
         val todayOnly = intent.getBooleanExtra("today_only", false)
         binding.listHeader.text = if (todayOnly) "Jogos de Hoje (Ao Vivo e Programação)" else "Agenda de Jogos (Hoje e Amanhã)"
+        TvUiHelpers.applyActionButtonFocus(binding.btnListBack, "#1E293B", "#0EA5E9", "#475569")
+        TvUiHelpers.applyActionButtonFocus(binding.btnListHome, "#0284C7", "#0EA5E9", "#38BDF8")
+
         binding.btnListBack.setOnClickListener { finish() }
         binding.btnListHome.setOnClickListener {
-            startActivity(android.content.Intent(this, HomeActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()
         }
-        binding.recyclerList.layoutManager = GridLayoutManager(this, 3)
+
+        gridLayoutManager = GridLayoutManager(this, calcSpanCount())
+        binding.recyclerList.layoutManager = gridLayoutManager
 
         val cfg = SessionStore.cachedConfig
         lifecycleScope.launch {
@@ -41,7 +51,61 @@ class SportsActivity : AppCompatActivity() {
             if (matches.isEmpty()) {
                 Toast.makeText(this@SportsActivity, "Nenhum jogo encontrado no momento.", Toast.LENGTH_SHORT).show()
             }
-            binding.recyclerList.adapter = HomeActivity.SportAdapter(matches)
+            binding.recyclerList.adapter = HomeActivity.SportAdapter(matches) { match ->
+                openMatchBroadcast(match)
+            }
+            binding.recyclerList.post {
+                binding.recyclerList.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::gridLayoutManager.isInitialized) {
+            gridLayoutManager.spanCount = calcSpanCount()
+        }
+    }
+
+    private fun calcSpanCount(): Int {
+        val sw = resources.configuration.screenWidthDp
+        return when {
+            sw < 520 -> 1
+            sw < 840 -> 2
+            else -> 3
+        }
+    }
+
+    private fun openMatchBroadcast(match: SportMatch) {
+        val server = SessionStore.serverUrl(this)
+        val user = SessionStore.username(this)
+        val pass = SessionStore.password(this)
+        val home = match.time_casa ?: match.casa ?: match.home ?: ""
+        val away = match.time_fora ?: match.fora ?: match.away ?: ""
+        Toast.makeText(this, "📺 Buscando canal para $home x $away...", Toast.LENGTH_SHORT).show()
+
+        lifecycleScope.launch {
+            if (XtreamApi.liveChannels.isEmpty()) {
+                XtreamApi.loadLive(server, user, pass)
+            }
+            val channels = XtreamApi.findLiveChannelsForMatch(match)
+            if (channels.isNotEmpty()) {
+                val chosen = channels.first()
+                XtreamApi.activeLivePlaylist = channels
+                XtreamApi.activeLiveMode = "sports"
+                Toast.makeText(this@SportsActivity, "▶ Abrindo ${chosen.name}", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(this@SportsActivity, PlayerActivity::class.java)
+                        .putExtra("mode", "live")
+                        .putExtra("stream_id", chosen.stream_id)
+                        .putExtra("url", XtreamApi.liveStreamUrl(server, user, pass, chosen.stream_id))
+                        .putExtra("title", chosen.name)
+                        .putExtra("cover", chosen.stream_icon)
+                )
+            } else {
+                Toast.makeText(this@SportsActivity, "Nenhum canal exato encontrado; abrindo canais de Esportes...", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this@SportsActivity, LiveTvActivity::class.java).putExtra("filter", "sports"))
+            }
         }
     }
 }

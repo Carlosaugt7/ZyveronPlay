@@ -2,6 +2,7 @@ package com.vortexmax.app.ui
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
@@ -13,7 +14,9 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -21,6 +24,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.vortexmax.app.R
+import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.FirebaseDeviceService
 import com.vortexmax.app.data.PanelApi
 import com.vortexmax.app.data.PlusAuthState
@@ -40,6 +44,7 @@ import java.util.Locale
 
 class HomeActivity : AppCompatActivity() {
     private lateinit var binding: ActivityHomeBinding
+    private var currentFeaturedMatch: SportMatch? = null
 
     data class Highlight(val title: String, val poster: String, val isSeries: Boolean, val id: Int, val ext: String)
 
@@ -62,11 +67,53 @@ class HomeActivity : AppCompatActivity() {
         setupHeaderButtons()
         setupNavCarousel()
         setupBottomSection()
+        applyResponsiveHomeLayout()
 
         startClockAndWifiLoop()
         loadWeather()
         observeFirebaseSession()
         loadHighlightsAndSports()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveHomeLayout()
+    }
+
+    private fun applyResponsiveHomeLayout() {
+        val sw = resources.configuration.screenWidthDp
+        val d = resources.displayMetrics.density
+        val compact = sw < 650
+
+        binding.bannerContainer.layoutParams = (binding.bannerContainer.layoutParams as LinearLayout.LayoutParams).apply {
+            height = ((if (compact) 115 else 152) * d).toInt()
+        }
+        binding.homeBottomColumns.orientation = if (compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+
+        binding.homeHighlightsCol.layoutParams = LinearLayout.LayoutParams(
+            if (compact) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (compact) 0f else 1.22f
+        ).apply {
+            marginEnd = if (compact) 0 else (14 * d).toInt()
+        }
+
+        binding.homeAgendaCol.layoutParams = LinearLayout.LayoutParams(
+            if (compact) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (compact) 0f else 1f
+        ).apply {
+            topMargin = if (compact) (14 * d).toInt() else 0
+        }
+    }
+
+    private fun attachFocusScale(vararg views: View) {
+        for (view in views) {
+            view.setOnFocusChangeListener { v, hasFocus ->
+                val s = if (hasFocus) 1.06f else 1.0f
+                v.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            }
+        }
     }
 
     private fun applyRoundedClipping(view: View, radiusDp: Float) {
@@ -112,6 +159,14 @@ class HomeActivity : AppCompatActivity() {
                 .setNegativeButton("Cancelar", null)
                 .show()
         }
+        attachFocusScale(
+            binding.wifiBadge,
+            binding.btnRefreshHome,
+            binding.weatherBadge,
+            binding.btnSettings,
+            binding.btnAccounts,
+            binding.btnLogout
+        )
     }
 
     private fun setupNavCarousel() {
@@ -167,6 +222,56 @@ class HomeActivity : AppCompatActivity() {
         }
         binding.btnTodayGames.setOnClickListener {
             startActivity(Intent(this, LiveTvActivity::class.java).putExtra("filter", "today_games"))
+        }
+        binding.featuredMatchCard.setOnClickListener {
+            openFeaturedMatchStream()
+        }
+        TvUiHelpers.applyActionButtonFocus(binding.btnAgenda, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 8f)
+        TvUiHelpers.applyActionButtonFocus(binding.btnTodayGames, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 10f)
+        attachFocusScale(
+            binding.btnNavLeft,
+            binding.btnNavRight,
+            binding.btnSeeMoreHighlights,
+            binding.btnSeeAllAgenda,
+            binding.featuredMatchCard
+        )
+    }
+
+    private fun openFeaturedMatchStream() {
+        val match = currentFeaturedMatch
+        if (match == null) {
+            startActivity(Intent(this, SportsActivity::class.java))
+            return
+        }
+        val homeName = match.time_casa ?: match.casa ?: match.home ?: ""
+        val awayName = match.time_fora ?: match.fora ?: match.away ?: ""
+        Toast.makeText(this, "📺 Buscando transmissão: $homeName x $awayName...", Toast.LENGTH_SHORT).show()
+
+        val server = SessionStore.serverUrl(this)
+        val user = SessionStore.username(this)
+        val pass = SessionStore.password(this)
+        lifecycleScope.launch {
+            if (XtreamApi.liveChannels.isEmpty()) {
+                XtreamApi.loadLive(server, user, pass)
+            }
+            val channels = XtreamApi.findLiveChannelsForMatch(match)
+            if (channels.isNotEmpty()) {
+                val chosen = channels.first()
+                XtreamApi.activeLivePlaylist = channels
+                XtreamApi.activeLiveMode = "sports"
+                Toast.makeText(this@HomeActivity, "▶ Abrindo ${chosen.name}", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(this@HomeActivity, PlayerActivity::class.java)
+                        .putExtra("mode", "live")
+                        .putExtra("stream_id", chosen.stream_id)
+                        .putExtra("url", XtreamApi.liveStreamUrl(server, user, pass, chosen.stream_id))
+                        .putExtra("title", chosen.name)
+                        .putExtra("cover", chosen.stream_icon)
+                )
+            } else {
+                Toast.makeText(this@HomeActivity, "Abrindo Agenda completa de jogos...", Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this@HomeActivity, SportsActivity::class.java))
+            }
         }
     }
 
@@ -260,7 +365,18 @@ class HomeActivity : AppCompatActivity() {
                 .map { Highlight(it.name, it.cover, true, it.series_id, "mp4") }
 
             val highlights = (movies.take(2) + series.take(2) + movies.drop(2) + series.drop(2)).take(6)
-            binding.recyclerHighlights.adapter = HighlightAdapter(highlights) { item ->
+            binding.recyclerHighlights.adapter = HighlightAdapter(
+                items = highlights,
+                onLongPress = { item ->
+                    val type = if (item.isSeries) FavoritesManager.TYPE_SERIES else FavoritesManager.TYPE_VOD
+                    val nowFav = FavoritesManager.toggle(this@HomeActivity, type, item.id)
+                    Toast.makeText(
+                        this@HomeActivity,
+                        if (nowFav) "⭐ ${item.title} adicionado aos Favoritos!" else "${item.title} removido dos Favoritos.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            ) { item ->
                 if (item.isSeries) {
                     startActivity(
                         Intent(this@HomeActivity, SeriesDetailActivity::class.java)
@@ -299,12 +415,14 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun bindFeaturedMatch(match: SportMatch?, pos: Int, total: Int) {
+        currentFeaturedMatch = match
         if (match == null) {
             binding.featuredLeague.text = "⚽ Agenda de Jogos"
             binding.featuredTeamHome.text = "Confira a"
             binding.featuredTeamAway.text = "Programação"
             binding.featuredScore.text = "VS"
             binding.featuredStatusBadge.text = "AGENDA"
+            binding.featuredChannelHint.visibility = View.GONE
             return
         }
 
@@ -322,12 +440,24 @@ class HomeActivity : AppCompatActivity() {
         Glide.with(this).load(match.escudo_fora ?: match.logo_fora ?: match.away_logo).into(binding.featuredLogoAway)
 
         val parts = horario.split("•").map { it.trim() }
-        if ((horario.contains("AO VIVO", ignoreCase = true) || horario.contains("Encerrado", ignoreCase = true)) && parts.size >= 2) {
+        val isLiveNow = horario.contains("AO VIVO", ignoreCase = true)
+        if ((isLiveNow || horario.contains("Encerrado", ignoreCase = true)) && parts.size >= 2) {
             binding.featuredScore.text = parts[1].replace("x", "-")
-            binding.featuredStatusBadge.text = if (horario.contains("AO VIVO", ignoreCase = true)) "((•)) AO VIVO" else "ENCERRADO"
+            binding.featuredStatusBadge.text = if (isLiveNow) "((•)) AO VIVO" else "ENCERRADO"
         } else {
             binding.featuredScore.text = "VS"
             binding.featuredStatusBadge.text = horario.uppercase()
+        }
+
+        val broadcast = match.canais?.takeIf { it.isNotBlank() } ?: match.channel?.takeIf { it.isNotBlank() }
+        if (!broadcast.isNullOrBlank()) {
+            binding.featuredChannelHint.text = "📺 $broadcast • OK p/ assistir"
+            binding.featuredChannelHint.visibility = View.VISIBLE
+        } else if (isLiveNow) {
+            binding.featuredChannelHint.text = "📺 OK para abrir transmissão"
+            binding.featuredChannelHint.visibility = View.VISIBLE
+        } else {
+            binding.featuredChannelHint.visibility = View.GONE
         }
     }
 
@@ -382,6 +512,7 @@ class HomeActivity : AppCompatActivity() {
 
     class HighlightAdapter(
         private val items: List<Highlight>,
+        private val onLongPress: ((Highlight) -> Unit)? = null,
         private val onClick: (Highlight) -> Unit
     ) : RecyclerView.Adapter<HighlightAdapter.VH>() {
         class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -405,11 +536,21 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
             Glide.with(h.img).load(it.poster).placeholder(R.drawable.vortex_logo).into(h.img)
+            h.itemView.setOnFocusChangeListener { v, hasFocus ->
+                val s = if (hasFocus) 1.05f else 1.0f
+                v.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            }
             h.itemView.setOnClickListener { _ -> onClick(it) }
+            if (onLongPress != null) {
+                TvUiHelpers.attachLongPressOk(h.itemView) { onLongPress.invoke(it) }
+            }
         }
     }
 
-    class SportAdapter(private val items: List<SportMatch>) : RecyclerView.Adapter<SportAdapter.VH>() {
+    class SportAdapter(
+        private val items: List<SportMatch>,
+        private val onClick: ((SportMatch) -> Unit)? = null
+    ) : RecyclerView.Adapter<SportAdapter.VH>() {
         class VH(v: View) : RecyclerView.ViewHolder(v) {
             val league: TextView = v.findViewById(R.id.sportLeague)
             val vs: TextView = v.findViewById(R.id.sportVs)
@@ -425,13 +566,20 @@ class HomeActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(h: VH, pos: Int) {
             val m = items[pos]
-            h.league.text = m.campeonato ?: m.league ?: m.competicao ?: "Futebol"
+            val leagueLabel = m.campeonato ?: m.league ?: m.competicao ?: "Futebol"
+            val chHint = m.canais?.takeIf { it.isNotBlank() } ?: m.channel?.takeIf { it.isNotBlank() }
+            h.league.text = if (!chHint.isNullOrBlank()) "$leagueLabel • 📺 $chHint" else leagueLabel
             val homeName = m.time_casa ?: m.casa ?: m.home ?: "Casa"
             val awayName = m.time_fora ?: m.fora ?: m.away ?: "Fora"
             h.vs.text = "$homeName x $awayName"
             h.time.text = m.horario ?: m.hora ?: m.time ?: ""
             Glide.with(h.home).load(m.escudo_casa ?: m.logo_casa ?: m.home_logo).into(h.home)
             Glide.with(h.away).load(m.escudo_fora ?: m.logo_fora ?: m.away_logo).into(h.away)
+            h.itemView.setOnFocusChangeListener { v, hasFocus ->
+                val s = if (hasFocus) 1.05f else 1.0f
+                v.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            }
+            h.itemView.setOnClickListener { onClick?.invoke(m) }
         }
     }
 }

@@ -22,6 +22,9 @@ class AccountsActivity : AppCompatActivity() {
         binding = ActivityAccountsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        TvUiHelpers.applyActionButtonFocus(binding.btnSyncAccounts, "#0284C7", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnBackAccounts, "#1E293B", "#0EA5E9", "#475569")
+
         binding.btnBackAccounts.setOnClickListener {
             startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             finish()

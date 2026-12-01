@@ -1,6 +1,7 @@
 package com.vortexmax.app.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Outline
 import android.os.Bundle
 import android.view.KeyEvent
@@ -33,6 +34,12 @@ import java.net.URLEncoder
 
 class YouTubeActivity : AppCompatActivity() {
     private lateinit var binding: ActivityYoutubeBinding
+    private var initialFocusApplied = false
+
+    companion object {
+        private const val VR_USER_AGENT =
+            "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    }
 
     data class YtVideoCard(
         val videoId: String,
@@ -43,12 +50,22 @@ class YouTubeActivity : AppCompatActivity() {
         val watchUrl: String
     )
 
+    data class YtResolvedStream(
+        val videoUrl: String,
+        val audioUrl: String,
+        val userAgent: String,
+        val fallbackVideoUrl: String = "",
+        val fallbackAudioUrl: String = "",
+        val fallbackUserAgent: String = ""
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityYoutubeBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.recyclerYt.layoutManager = GridLayoutManager(this, 4)
+        applyResponsiveGrid()
+        setupButtons()
 
         binding.btnYtBack.setOnClickListener { finish() }
         binding.btnYtHome.setOnClickListener {
@@ -76,11 +93,31 @@ class YouTubeActivity : AppCompatActivity() {
         search("músicas brasileiras ao vivo")
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveGrid()
+    }
+
+    private fun applyResponsiveGrid() {
+        val wDp = resources.configuration.screenWidthDp
+        val span = when {
+            wDp >= 850 -> 4
+            wDp >= 600 -> 3
+            else -> 2
+        }
+        binding.recyclerYt.layoutManager = GridLayoutManager(this, span)
+    }
+
+    private fun setupButtons() {
+        TvUiHelpers.applyActionButtonFocus(binding.btnYtSearch, "#DC2626", "#EF4444", "#FCA5A5")
+        TvUiHelpers.applyActionButtonFocus(binding.btnYtBack, "#1E293B", "#0EA5E9", "#64748B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnYtHome, "#0369A1", "#0EA5E9", "#38BDF8")
+    }
+
     private fun search(query: String) {
         binding.ytStatusText.text = "Buscando \"$query\"..."
         lifecycleScope.launch {
             val cards = withContext(Dispatchers.IO) {
-                // 1. Tenta via NewPipeExtractor
                 val npCards = runCatching {
                     val extractor = ServiceList.YouTube.getSearchExtractor(query)
                     extractor.fetchPage()
@@ -111,6 +148,12 @@ class YouTubeActivity : AppCompatActivity() {
 
             binding.recyclerYt.adapter = YtCardAdapter(cards) { card ->
                 playVideo(card)
+            }
+            if (!initialFocusApplied && cards.isNotEmpty()) {
+                initialFocusApplied = true
+                binding.recyclerYt.post {
+                    binding.recyclerYt.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                }
             }
         }
     }
@@ -181,52 +224,52 @@ class YouTubeActivity : AppCompatActivity() {
     private fun playVideo(card: YtVideoCard) {
         Toast.makeText(this, "Abrindo \"${card.title}\"...", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
-            val extracted = withContext(Dispatchers.IO) {
-                // 1. NewPipeExtractor
-                val npPair = runCatching {
-                    val info = StreamInfo.getInfo(ServiceList.YouTube, card.watchUrl)
-                    val muxed = info.videoStreams
-                        .filter { !it.isVideoOnly && it.content.isNotBlank() }
-                        .maxByOrNull { it.height }?.content
-                    if (!muxed.isNullOrBlank()) return@runCatching muxed to ""
-
-                    val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
-                    if (hls != null) return@runCatching hls to ""
-
-                    val videoOnly = info.videoOnlyStreams
-                        .filter { it.content.isNotBlank() && it.height <= 1080 }
-                        .maxByOrNull { it.height }?.content
-                    val bestAudio = info.audioStreams
-                        .filter { it.content.isNotBlank() }
-                        .maxByOrNull { it.averageBitrate }?.content
-                    if (!videoOnly.isNullOrBlank() && !bestAudio.isNullOrBlank()) {
-                        return@runCatching videoOnly to bestAudio
-                    }
-
-                    val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }.orEmpty()
-                    dash to ""
-                }.getOrNull()
-
-                if (npPair != null && npPair.first.isNotBlank()) {
-                    return@withContext Result.success(npPair)
-                }
-
-                // 2. Fallback Innertube Android VR / TV Embedded
+            val resolved = withContext(Dispatchers.IO) {
                 val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
-                if (vid.isNotBlank()) {
-                    val fallbackPair = extractViaInnertube(vid) ?: extractViaPiped(vid)
-                    if (fallbackPair != null && fallbackPair.first.isNotBlank()) {
-                        return@withContext Result.success(fallbackPair)
-                    }
+
+                // 1. Prioriza Innertube ANDROID_VR (MP4 muxed direto com User-Agent VR compatível com Mi Stick/TV)
+                val vrStream = if (vid.isNotBlank()) extractViaAndroidVr(vid) else null
+
+                // 2. Secundário: NewPipeExtractor (HLS / muxed / avc1+audio)
+                val npStream = extractViaNewPipe(card.watchUrl)
+
+                // 3. Terciário: Piped
+                val pipedStream = if (vrStream == null && npStream == null && vid.isNotBlank()) {
+                    extractViaPiped(vid)
+                } else null
+
+                val primary = vrStream ?: npStream ?: pipedStream
+                val secondary = when {
+                    primary === vrStream -> npStream ?: pipedStream
+                    primary === npStream -> pipedStream
+                    else -> null
                 }
-                Result.failure(IllegalStateException("Não foi possível extrair o fluxo de vídeo neste momento."))
+
+                if (primary != null && primary.first.isNotBlank()) {
+                    Result.success(
+                        YtResolvedStream(
+                            videoUrl = primary.first,
+                            audioUrl = primary.second,
+                            userAgent = primary.third,
+                            fallbackVideoUrl = secondary?.first.orEmpty(),
+                            fallbackAudioUrl = secondary?.second.orEmpty(),
+                            fallbackUserAgent = secondary?.third.orEmpty()
+                        )
+                    )
+                } else {
+                    Result.failure(IllegalStateException("Não foi possível extrair o fluxo de vídeo neste momento."))
+                }
             }
 
-            extracted.onSuccess { (videoUrl, audioUrl) ->
+            resolved.onSuccess { res ->
                 startActivity(
                     Intent(this@YouTubeActivity, PlayerActivity::class.java)
-                        .putExtra("url", videoUrl)
-                        .putExtra("audio_url", audioUrl)
+                        .putExtra("url", res.videoUrl)
+                        .putExtra("audio_url", res.audioUrl)
+                        .putExtra("custom_ua", res.userAgent)
+                        .putExtra("fallback_url", res.fallbackVideoUrl)
+                        .putExtra("fallback_audio_url", res.fallbackAudioUrl)
+                        .putExtra("fallback_ua", res.fallbackUserAgent)
                         .putExtra("title", card.title)
                         .putExtra("mode", "vod")
                 )
@@ -240,52 +283,80 @@ class YouTubeActivity : AppCompatActivity() {
         }
     }
 
-    private fun extractViaInnertube(videoId: String): Pair<String, String>? {
-        val clients = listOf(
-            """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"1.60.19","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}""",
-            """{"context":{"client":{"clientName":"IOS","clientVersion":"19.45.4","deviceModel":"iPhone16,2","hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
-        )
-        for (payload in clients) {
-            val res = runCatching {
-                val req = Request.Builder()
-                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
-                    .header("User-Agent", "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
-                    .header("Content-Type", "application/json")
-                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
+    private fun extractViaAndroidVr(videoId: String): Triple<String, String, String>? {
+        val payload =
+            """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"1.60.19","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
+        return runCatching {
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", VR_USER_AGENT)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
 
-                PanelApi.client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
-                    val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
-                    val hls = sd.get("hlsManifestUrl")?.asString
-                    if (!hls.isNullOrBlank()) return@runCatching hls to ""
+            PanelApi.client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
 
-                    val formats = sd.getAsJsonArray("formats")
-                    val muxed = formats?.mapNotNull { it.asJsonObject.get("url")?.asString }?.lastOrNull()
-                    if (!muxed.isNullOrBlank()) return@runCatching muxed to ""
+                val hls = sd.get("hlsManifestUrl")?.asString
+                if (!hls.isNullOrBlank()) return@runCatching Triple(hls, "", VR_USER_AGENT)
 
-                    val adaptive = sd.getAsJsonArray("adaptiveFormats")
-                    var bestVid = ""
-                    var bestAud = ""
-                    adaptive?.forEach { el ->
-                        val f = el.asJsonObject
-                        val mime = f.get("mimeType")?.asString.orEmpty()
-                        val u = f.get("url")?.asString.orEmpty()
-                        if (u.isNotBlank()) {
-                            if (mime.startsWith("video/mp4") && bestVid.isBlank()) bestVid = u
-                            if (mime.startsWith("audio/mp4") && bestAud.isBlank()) bestAud = u
+                val formats = sd.getAsJsonArray("formats")
+                val muxed = formats?.mapNotNull { it.asJsonObject.get("url")?.asString }?.lastOrNull()
+                if (!muxed.isNullOrBlank()) return@runCatching Triple(muxed, "", VR_USER_AGENT)
+
+                // Se vier apenas adaptive, prioriza codec H.264 (avc1) <= 1080p compatível com hardware TV Box
+                val adaptive = sd.getAsJsonArray("adaptiveFormats")
+                var bestVid = ""
+                var bestVidHeight = 0
+                var bestAud = ""
+                adaptive?.forEach { el ->
+                    val f = el.asJsonObject
+                    val mime = f.get("mimeType")?.asString.orEmpty()
+                    val u = f.get("url")?.asString.orEmpty()
+                    val h = f.get("height")?.asInt ?: 0
+                    if (u.isNotBlank()) {
+                        if (mime.contains("video/mp4") && mime.contains("avc1") && h in 360..1080 && h >= bestVidHeight) {
+                            bestVid = u
+                            bestVidHeight = h
+                        } else if (mime.contains("audio/mp4") && bestAud.isBlank()) {
+                            bestAud = u
                         }
                     }
-                    if (bestVid.isNotBlank() && bestAud.isNotBlank()) bestVid to bestAud else null
                 }
-            }.getOrNull()
-            if (res != null) return res
-        }
-        return null
+                if (bestVid.isNotBlank() && bestAud.isNotBlank()) Triple(bestVid, bestAud, VR_USER_AGENT) else null
+            }
+        }.getOrNull()
     }
 
-    private fun extractViaPiped(videoId: String): Pair<String, String>? {
+    private fun extractViaNewPipe(watchUrl: String): Triple<String, String, String>? {
+        return runCatching {
+            val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
+            val muxed = info.videoStreams
+                .filter { !it.isVideoOnly && it.content.isNotBlank() }
+                .maxByOrNull { it.height }?.content
+            if (!muxed.isNullOrBlank()) return@runCatching Triple(muxed, "", "")
+
+            val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
+            if (hls != null) return@runCatching Triple(hls, "", "")
+
+            val videoOnly = info.videoOnlyStreams
+                .filter { it.content.isNotBlank() && it.height <= 1080 && (it.codec?.contains("avc", true) != false) }
+                .maxByOrNull { it.height }?.content
+            val bestAudio = info.audioStreams
+                .filter { it.content.isNotBlank() }
+                .maxByOrNull { it.averageBitrate }?.content
+            if (!videoOnly.isNullOrBlank() && !bestAudio.isNullOrBlank()) {
+                return@runCatching Triple(videoOnly, bestAudio, "")
+            }
+
+            val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }.orEmpty()
+            if (dash.isNotBlank()) Triple(dash, "", "") else null
+        }.getOrNull()
+    }
+
+    private fun extractViaPiped(videoId: String): Triple<String, String, String>? {
         val instances = listOf("https://pipedapi.kavin.rocks", "https://pipedapi.adminforge.de")
         for (base in instances) {
             val res = runCatching {
@@ -294,11 +365,11 @@ class YouTubeActivity : AppCompatActivity() {
                     if (!resp.isSuccessful) return@runCatching null
                     val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
                     val hls = root.get("hls")?.takeIf { !it.isJsonNull }?.asString
-                    if (!hls.isNullOrBlank()) return@runCatching hls to ""
+                    if (!hls.isNullOrBlank()) return@runCatching Triple(hls, "", "")
                     val vUrl = root.getAsJsonArray("videoStreams")
                         ?.firstOrNull { it.asJsonObject.get("videoOnly")?.asBoolean == false }
                         ?.asJsonObject?.get("url")?.asString
-                    if (!vUrl.isNullOrBlank()) vUrl to "" else null
+                    if (!vUrl.isNullOrBlank()) Triple(vUrl, "", "") else null
                 }
             }.getOrNull()
             if (res != null) return res

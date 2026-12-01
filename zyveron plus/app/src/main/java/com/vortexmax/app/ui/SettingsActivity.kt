@@ -24,6 +24,11 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.setVersionTitle.text = "Zyveron Plus v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
 
+        TvUiHelpers.applyActionButtonFocus(binding.btnBackSettings, "#1E293B", "#0EA5E9", "#475569")
+        TvUiHelpers.applyActionButtonFocus(binding.btnCheckOta, "#D4AF37", "#FBBF24", "#FDE68A")
+        TvUiHelpers.applyActionButtonFocus(binding.btnClearCache, "#1E293B", "#0EA5E9", "#475569")
+        TvUiHelpers.applyActionButtonFocus(binding.btnTermsInfo, "#1E293B", "#0EA5E9", "#475569")
+
         binding.btnBackSettings.setOnClickListener { finish() }
 
         binding.btnCheckOta.setOnClickListener { checkForUpdates() }

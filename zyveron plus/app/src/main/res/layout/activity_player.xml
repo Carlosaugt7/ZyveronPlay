@@ -58,7 +58,7 @@
         android:layout_width="560dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="#F0060E1E"
+        android:background="#F2060E1E"
         android:orientation="vertical"
         android:padding="16dp"
         android:visibility="gone">
@@ -78,26 +78,32 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnPlayerFavChannel"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginEnd="6dp"
-                android:backgroundTint="#1E293B"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="☆ Favoritar"
+                android:textAllCaps="false"
                 android:textColor="#F5D061"
-                android:textSize="11.5sp" />
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnQuickPanelClose"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:backgroundTint="#1E293B"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="✕ Fechar"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="11.5sp" />
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <LinearLayout
@@ -121,15 +127,15 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Barra Inferior de Controles para Filmes e Séries (-10s, Play/Pause, +10s, Ep. Anterior, Próximo Ep.) -->
+    <!-- Barra Inferior Interativa para Filmes, Séries e YouTube -->
     <LinearLayout
         android:id="@+id/vodControlBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#E6060E1E"
+        android:background="#EB060E1E"
         android:orientation="vertical"
-        android:paddingHorizontal="24dp"
+        android:paddingHorizontal="20dp"
         android:paddingVertical="14dp"
         android:visibility="gone">
 
@@ -145,18 +151,19 @@
                 android:layout_height="wrap_content"
                 android:text="00:00"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="12.5sp"
                 android:textStyle="bold" />
 
-            <ProgressBar
-                android:id="@+id/vodTimeProgress"
-                style="?android:attr/progressBarStyleHorizontal"
+            <SeekBar
+                android:id="@+id/vodSeekBar"
                 android:layout_width="0dp"
-                android:layout_height="6dp"
-                android:layout_marginHorizontal="12dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="10dp"
                 android:layout_weight="1"
+                android:focusable="true"
                 android:max="1000"
-                android:progressTint="#38BDF8" />
+                android:progressTint="#38BDF8"
+                android:thumbTint="#FFFFFF" />
 
             <TextView
                 android:id="@+id/vodTimeDuration"
@@ -164,7 +171,7 @@
                 android:layout_height="wrap_content"
                 android:text="00:00"
                 android:textColor="#9CB0CC"
-                android:textSize="12sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -174,77 +181,90 @@
             android:gravity="center"
             android:orientation="horizontal">
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnPrevEpisode"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
                 android:layout_marginEnd="8dp"
-                android:backgroundTint="#1E293B"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="⏮ Ep. Anterior"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/btnRewind10"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="8dp"
-                android:backgroundTint="#1E293B"
-                android:focusable="true"
-                android:text="⏪ -10s"
-                android:textColor="#38BDF8"
-                android:textSize="12.5sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnPlayPause"
-                android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:layout_marginEnd="8dp"
-                android:backgroundTint="#0284C7"
-                android:focusable="true"
-                android:paddingHorizontal="20dp"
-                android:text="⏸ Pausar"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnForward10"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="8dp"
-                android:backgroundTint="#1E293B"
-                android:focusable="true"
-                android:text="+10s ⏩"
-                android:textColor="#38BDF8"
-                android:textSize="12.5sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnNextEpisode"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="8dp"
-                android:backgroundTint="#22C55E"
-                android:focusable="true"
-                android:text="Próximo Ep. ⏭"
-                android:textColor="#050508"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnRewind10"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="14dp"
+                android:text="⏪ -10s"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnPlayPause"
+                android:layout_width="wrap_content"
+                android:layout_height="42dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="18dp"
+                android:text="⏸ Pausar"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnForward10"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="14dp"
+                android:text="+10s ⏩"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/btnNextEpisode"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="12dp"
+                android:text="Próximo Ep. ⏭"
+                android:textAllCaps="false"
+                android:textColor="#4ADE80"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnVodPlayerBack"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
-                android:backgroundTint="#331B24"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="← Voltar"
+                android:textAllCaps="false"
                 android:textColor="#FCA5A5"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

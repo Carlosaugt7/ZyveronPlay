@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "3.0.2",
+  "versionCode": 33,
+  "versionName": "3.0.3",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.2: Correção definitiva do consumo de gravações no Firebase, checagem OTA dupla e todas melhorias da Home/Player.",
+  "releaseNotes": "Versão 3.0.3: YouTube 100% funcional, barra de tempo interativa, Continuar Assistindo + Lançamentos, segurar OK 2s para Favoritos, Agenda ao vivo, foco nítido e modo smartphone responsivo.",
   "isMandatory": false
 }

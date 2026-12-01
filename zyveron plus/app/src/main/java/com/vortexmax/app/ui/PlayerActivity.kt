@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +17,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -23,6 +25,7 @@ import com.vortexmax.app.data.EpisodeItem
 import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.LiveChannel
 import com.vortexmax.app.data.SessionStore
+import com.vortexmax.app.data.WatchProgressManager
 import com.vortexmax.app.data.XtreamApi
 import com.vortexmax.app.data.XtreamCategory
 import com.vortexmax.app.databinding.ActivityPlayerBinding
@@ -38,6 +41,20 @@ class PlayerActivity : AppCompatActivity() {
     private var episodes: List<EpisodeItem> = emptyList()
     private var episodeIndex: Int = 0
     private var seriesTitle: String = ""
+    private var seriesId: Int = 0
+    private var vodId: Int = 0
+    private var itemTitle: String = ""
+    private var itemCover: String = ""
+    private var itemExt: String = "mp4"
+    private var pendingSeekMs: Long = 0L
+
+    private var customUserAgent: String = ""
+    private var fallbackVideoUrl: String = ""
+    private var fallbackAudioUrl: String = ""
+    private var fallbackUserAgent: String = ""
+    private var usedFallback: Boolean = false
+    private var isSeekingByUser: Boolean = false
+    private var lastProgressSaveAt: Long = 0L
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable {
@@ -49,6 +66,7 @@ class PlayerActivity : AppCompatActivity() {
     private val progressTicker = object : Runnable {
         override fun run() {
             updateVodProgressUi()
+            saveCurrentWatchProgress(force = false)
             uiHandler.postDelayed(this, 1000)
         }
     }
@@ -63,26 +81,50 @@ class PlayerActivity : AppCompatActivity() {
         mode = intent.getStringExtra("mode") ?: "vod"
         channelIndex = intent.getIntExtra("channel_index", -1)
         episodeIndex = intent.getIntExtra("episode_index", 0)
+        vodId = intent.getIntExtra("vod_id", 0)
+        seriesId = intent.getIntExtra("series_id", 0)
+        itemTitle = intent.getStringExtra("title").orEmpty()
+        itemCover = intent.getStringExtra("cover").orEmpty()
+        itemExt = intent.getStringExtra("ext") ?: "mp4"
+        pendingSeekMs = intent.getLongExtra("start_position_ms", 0L)
+
         val url = intent.getStringExtra("url").orEmpty()
         val audioUrl = intent.getStringExtra("audio_url").orEmpty()
-        val title = intent.getStringExtra("title").orEmpty()
+        customUserAgent = intent.getStringExtra("custom_ua").orEmpty()
+        fallbackVideoUrl = intent.getStringExtra("fallback_url").orEmpty()
+        fallbackAudioUrl = intent.getStringExtra("fallback_audio_url").orEmpty()
+        fallbackUserAgent = intent.getStringExtra("fallback_ua").orEmpty()
 
         val exo = ExoPlayer.Builder(this).build()
         player = exo
         binding.playerView.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                Toast.makeText(
-                    this@PlayerActivity,
-                    "Erro na reprodução: ${error.errorCodeName}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (!usedFallback && fallbackVideoUrl.isNotBlank()) {
+                    usedFallback = true
+                    Toast.makeText(this@PlayerActivity, "Alternando rota de vídeo...", Toast.LENGTH_SHORT).show()
+                    playMediaUrl(itemTitle, fallbackVideoUrl, fallbackAudioUrl, fallbackUserAgent)
+                } else {
+                    Toast.makeText(
+                        this@PlayerActivity,
+                        "Erro na reprodução: ${error.errorCodeName}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && mode == "series" && episodeIndex + 1 < episodes.size) {
-                    Toast.makeText(this@PlayerActivity, "Iniciando próximo episódio...", Toast.LENGTH_SHORT).show()
-                    playEpisodeAt(episodeIndex + 1)
+                if (playbackState == Player.STATE_READY && pendingSeekMs > 0L) {
+                    val seekTarget = pendingSeekMs
+                    pendingSeekMs = 0L
+                    exo.seekTo(seekTarget)
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    saveCurrentWatchProgress(force = true, completed = true)
+                    if (mode == "series" && episodeIndex + 1 < episodes.size) {
+                        Toast.makeText(this@PlayerActivity, "Iniciando próximo episódio...", Toast.LENGTH_SHORT).show()
+                        playEpisodeAt(episodeIndex + 1, 0L)
+                    }
                 }
             }
 
@@ -105,18 +147,21 @@ class PlayerActivity : AppCompatActivity() {
                 seriesTitle = XtreamApi.activeSeriesTitle
                 if (episodeIndex !in episodes.indices) episodeIndex = 0
                 setupVodControls()
-                playEpisodeAt(episodeIndex)
+                playEpisodeAt(episodeIndex, pendingSeekMs)
                 uiHandler.post(progressTicker)
             }
             else -> {
                 setupVodControls()
-                playMediaUrl(title, url, audioUrl)
+                playMediaUrl(itemTitle, url, audioUrl, customUserAgent)
                 uiHandler.post(progressTicker)
             }
         }
     }
 
     private fun setupLiveDrawer() {
+        TvUiHelpers.applyActionButtonFocus(binding.btnPlayerFavChannel, "#1E293B", "#D97706", "#F59E0B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnQuickPanelClose, "#1E293B", "#EF4444", "#94A3B8")
+
         binding.recyclerQuickCategories.layoutManager = LinearLayoutManager(this)
         binding.recyclerQuickChannels.layoutManager = LinearLayoutManager(this)
 
@@ -174,7 +219,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun bindQuickChannelList(list: List<LiveChannel>) {
         binding.recyclerQuickChannels.adapter = LiveTvActivity.SimpleRowAdapter(
-            list.mapIndexed { idx, ch -> "${idx + 1}. ${ch.name}" }
+            items = list.mapIndexed { idx, ch -> "${idx + 1}. ${ch.name}" },
+            selectedIndex = channelIndex
         ) { idx ->
             toggleQuickDrawer(false)
             playLiveChannelAt(idx)
@@ -198,7 +244,7 @@ class PlayerActivity : AppCompatActivity() {
             SessionStore.password(this),
             ch.stream_id
         )
-        playMediaUrl("${safeIdx + 1} • ${ch.name}", url, "")
+        playMediaUrl("${safeIdx + 1} • ${ch.name}", url, "", "")
     }
 
     private fun updatePlayerFavButton(ch: LiveChannel) {
@@ -207,8 +253,40 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupVodControls() {
+        TvUiHelpers.applyActionButtonFocus(binding.btnPrevEpisode, "#1E293B", "#0EA5E9", "#64748B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnRewind10, "#1E293B", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnPlayPause, "#0284C7", "#0EA5E9", "#7DD3FC")
+        TvUiHelpers.applyActionButtonFocus(binding.btnForward10, "#1E293B", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnNextEpisode, "#15803D", "#22C55E", "#4ADE80")
+        TvUiHelpers.applyActionButtonFocus(binding.btnVodPlayerBack, "#331B24", "#EF4444", "#FCA5A5")
+
         binding.playerHint.visibility = View.VISIBLE
-        binding.playerHint.text = "◀ -10s  •  ▶ +10s  •  OK Controles  •  Voltar Sair"
+        binding.playerHint.text = "◀ -10s  •  ▶ +10s  •  OK Controles/Barra de Tempo  •  Voltar Sair"
+
+        binding.vodSeekBar.keyProgressIncrement = 15
+        binding.vodSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val exo = player ?: return
+                val dur = exo.duration.coerceAtLeast(0L)
+                if (dur > 0L) {
+                    val target = (dur * progress) / 1000L
+                    exo.seekTo(target)
+                    binding.vodTimePosition.text = formatTime(target)
+                }
+                showOsdBriefly()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isSeekingByUser = true
+                showOsdBriefly()
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isSeekingByUser = false
+                saveCurrentWatchProgress(force = true)
+            }
+        })
 
         binding.btnRewind10.setOnClickListener { seekRelative(-10_000L) }
         binding.btnForward10.setOnClickListener { seekRelative(10_000L) }
@@ -222,20 +300,21 @@ class PlayerActivity : AppCompatActivity() {
             binding.btnPrevEpisode.visibility = View.VISIBLE
             binding.btnNextEpisode.visibility = View.VISIBLE
             binding.btnPrevEpisode.setOnClickListener {
-                if (episodeIndex > 0) playEpisodeAt(episodeIndex - 1)
+                if (episodeIndex > 0) playEpisodeAt(episodeIndex - 1, 0L)
                 else Toast.makeText(this, "Já está no primeiro episódio.", Toast.LENGTH_SHORT).show()
             }
             binding.btnNextEpisode.setOnClickListener {
-                if (episodeIndex + 1 < episodes.size) playEpisodeAt(episodeIndex + 1)
+                if (episodeIndex + 1 < episodes.size) playEpisodeAt(episodeIndex + 1, 0L)
                 else Toast.makeText(this, "Já está no último episódio.", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun playEpisodeAt(index: Int) {
+    private fun playEpisodeAt(index: Int, startMs: Long) {
         if (episodes.isEmpty()) return
         val safeIdx = index.coerceIn(0, episodes.lastIndex)
         episodeIndex = safeIdx
+        pendingSeekMs = startMs
         val ep = episodes[safeIdx]
         val url = XtreamApi.seriesStreamUrl(
             SessionStore.serverUrl(this),
@@ -246,7 +325,8 @@ class PlayerActivity : AppCompatActivity() {
         )
         binding.btnPrevEpisode.isEnabled = safeIdx > 0
         binding.btnNextEpisode.isEnabled = safeIdx + 1 < episodes.size
-        playMediaUrl("$seriesTitle · T${ep.season} Ep ${ep.episode_num} — ${ep.title}", url, "")
+        itemTitle = "$seriesTitle · T${ep.season} Ep ${ep.episode_num} — ${ep.title}"
+        playMediaUrl(itemTitle, url, "", "")
     }
 
     private fun seekRelative(deltaMs: Long) {
@@ -255,17 +335,49 @@ class PlayerActivity : AppCompatActivity() {
         val target = (exo.currentPosition + deltaMs).coerceIn(0L, if (dur > 0) dur else Long.MAX_VALUE)
         exo.seekTo(target)
         updateVodProgressUi()
+        saveCurrentWatchProgress(force = true)
         showOsdBriefly()
     }
 
     private fun updateVodProgressUi() {
         val exo = player ?: return
-        if (mode == "live") return
+        if (mode == "live" || isSeekingByUser) return
         val pos = exo.currentPosition.coerceAtLeast(0L)
         val dur = exo.duration.coerceAtLeast(0L)
         binding.vodTimePosition.text = formatTime(pos)
         binding.vodTimeDuration.text = formatTime(dur)
-        binding.vodTimeProgress.progress = if (dur > 0) ((pos * 1000L) / dur).toInt() else 0
+        binding.vodSeekBar.progress = if (dur > 0) ((pos * 1000L) / dur).toInt() else 0
+    }
+
+    private fun saveCurrentWatchProgress(force: Boolean, completed: Boolean = false) {
+        if (mode == "live") return
+        val exo = player ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastProgressSaveAt < 5000L) return
+        lastProgressSaveAt = now
+
+        val pos = if (completed && exo.duration > 0) exo.duration else exo.currentPosition.coerceAtLeast(0L)
+        val dur = exo.duration.coerceAtLeast(0L)
+
+        if (mode == "vod" && vodId > 0) {
+            WatchProgressManager.saveMovieProgress(this, vodId, itemTitle, itemCover, itemExt, pos, dur)
+        } else if (mode == "series" && seriesId > 0 && episodeIndex in episodes.indices) {
+            val ep = episodes[episodeIndex]
+            WatchProgressManager.saveSeriesEpisodeProgress(
+                context = this,
+                seriesId = seriesId,
+                seriesTitle = seriesTitle,
+                cover = itemCover,
+                episodeId = ep.id,
+                episodeIndex = episodeIndex,
+                season = ep.season,
+                episodeNum = ep.episode_num,
+                episodeTitle = ep.title,
+                positionMs = pos,
+                durationMs = dur,
+                isLastEpisode = (episodeIndex == episodes.lastIndex)
+            )
+        }
     }
 
     private fun formatTime(ms: Long): String {
@@ -277,17 +389,25 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun playMediaUrl(title: String, videoUrl: String, audioUrl: String) {
+    private fun playMediaUrl(title: String, videoUrl: String, audioUrl: String, ua: String) {
         val exo = player ?: return
         binding.playerTitle.text = title
         showOsdBriefly()
 
+        val effectiveUa = ua.ifBlank {
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+        }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(effectiveUa)
+            .setAllowCrossProtocolRedirects(true)
+
         if (audioUrl.isNotBlank()) {
-            val factory = DefaultHttpDataSource.Factory()
-                .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-            val videoSrc = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
-            val audioSrc = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
+            val videoSrc = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
+            val audioSrc = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
             exo.setMediaSource(MergingMediaSource(videoSrc, audioSrc))
+        } else if (ua.isNotBlank()) {
+            val mediaSrc = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
+            exo.setMediaSource(mediaSrc)
         } else {
             exo.setMediaItem(MediaItem.fromUri(videoUrl))
         }
@@ -301,7 +421,7 @@ class PlayerActivity : AppCompatActivity() {
         if (mode != "live") {
             binding.vodControlBar.visibility = View.VISIBLE
         }
-        uiHandler.postDelayed(hideOsdRunnable, 5000)
+        uiHandler.postDelayed(hideOsdRunnable, 6000)
     }
 
     private fun toggleQuickDrawer(show: Boolean) {
@@ -350,7 +470,6 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         } else {
-            // Filmes e Séries: se barra oculta, Esquerda/Direita buscam +-10s direto; OK/Cima/Baixo abrem barra
             if (binding.vodControlBar.visibility != View.VISIBLE) {
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
@@ -397,7 +516,13 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        saveCurrentWatchProgress(force = true)
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        saveCurrentWatchProgress(force = true)
         uiHandler.removeCallbacks(hideOsdRunnable)
         uiHandler.removeCallbacks(progressTicker)
         player?.release()

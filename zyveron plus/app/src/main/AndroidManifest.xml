@@ -35,8 +35,9 @@
 
         <activity
             android:name=".ui.SplashActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
-            android:screenOrientation="sensorLandscape">
+            android:screenOrientation="unspecified">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -44,17 +45,17 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.LoginActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.HomeActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.AccountsActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.SettingsActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.LiveTvActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.VodActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.MovieDetailActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.SeriesDetailActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.SportsActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.YouTubeActivity" android:screenOrientation="sensorLandscape" />
-        <activity android:name=".ui.PlayerActivity" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".ui.LoginActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.HomeActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.AccountsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.SettingsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.LiveTvActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.VodActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.MovieDetailActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.SeriesDetailActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.SportsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.YouTubeActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.PlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="sensorLandscape" />
     </application>
 
 </manifest>

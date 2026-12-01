@@ -25,11 +25,17 @@
             android:paddingVertical="12dp">
 
             <!-- HEADER SUPERIOR: Logo | Wi-Fi % | Clima | Relógio/Data | Config | Conta | Sair -->
-            <LinearLayout
+            <HorizontalScrollView
                 android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="wrap_content"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                 <ImageView
                     android:id="@+id/homeLogo"
@@ -287,7 +293,8 @@
                         android:textColor="#FCA5A5"
                         android:textSize="9sp" />
                 </LinearLayout>
-            </LinearLayout>
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <!-- BANNER BOAS VINDAS -->
             <FrameLayout
@@ -349,6 +356,7 @@
 
             <!-- SEÇÃO INFERIOR: EM ALTA (ESQ) + AGENDA E RESULTADOS & VER JOGOS DE HOJE (DIR) -->
             <LinearLayout
+                android:id="@+id/homeBottomColumns"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
@@ -356,6 +364,7 @@
 
                 <!-- ESQUERDA: Em Alta -->
                 <LinearLayout
+                    android:id="@+id/homeHighlightsCol"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="14dp"
@@ -400,6 +409,7 @@
 
                 <!-- DIREITA: Agenda e Resultados + Ver Jogos de Hoje -->
                 <LinearLayout
+                    android:id="@+id/homeAgendaCol"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -435,6 +445,7 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/homeMatchRow"
                         android:layout_width="match_parent"
                         android:layout_height="158dp"
                         android:layout_marginTop="6dp"
@@ -448,6 +459,7 @@
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:background="@drawable/card_focus_bg"
+                            android:focusable="true"
                             android:gravity="center_horizontal"
                             android:orientation="vertical"
                             android:padding="10dp">
@@ -526,6 +538,19 @@
                                         android:textColor="#FFFFFF"
                                         android:textSize="9sp"
                                         android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/featuredChannelHint"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginTop="2dp"
+                                        android:ellipsize="end"
+                                        android:maxLines="1"
+                                        android:text=""
+                                        android:textColor="#38BDF8"
+                                        android:textSize="8sp"
+                                        android:textStyle="bold"
+                                        android:visibility="gone" />
                                 </LinearLayout>
 
                                 <LinearLayout

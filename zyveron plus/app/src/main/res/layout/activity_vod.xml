@@ -15,12 +15,12 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="12dp">
 
         <!-- Barra Superior: Título + Pesquisa + Voltar + Home -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -28,10 +28,10 @@
                 android:id="@+id/vodHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:text="Filmes"
                 android:textColor="#38BDF8"
-                android:textSize="19sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <EditText
@@ -40,7 +40,8 @@
                 android:layout_height="38dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="#CC0D1B35"
+                android:background="@drawable/search_input_focus_bg"
+                android:focusable="true"
                 android:hint="Pesquisar título..."
                 android:imeOptions="actionSearch"
                 android:inputType="text"
@@ -50,49 +51,57 @@
                 android:textColorHint="#9CB0CC"
                 android:textSize="13sp" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnVodSearch"
-                android:layout_width="wrap_content"
+                android:layout_width="46dp"
                 android:layout_height="38dp"
                 android:layout_marginEnd="6dp"
-                android:backgroundTint="#0284C7"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:padding="0dp"
                 android:text="🔍"
                 android:textColor="#FFFFFF"
-                android:textSize="13sp" />
+                android:textSize="14sp" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnVodClearSearch"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="38dp"
-                android:layout_marginEnd="8dp"
-                android:backgroundTint="#1E293B"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:padding="0dp"
                 android:text="✕"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="13sp"
                 android:visibility="gone" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnVodBack"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginEnd="6dp"
-                android:backgroundTint="#1E293B"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="← Voltar"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnVodHome"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
-                android:backgroundTint="#0284C7"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="12dp"
                 android:text="🏠 Home"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
         <!-- Abas exclusivas de Kids / Novelas -->
@@ -104,49 +113,68 @@
             android:orientation="horizontal"
             android:visibility="gone">
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/tabKidsLive"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
-                android:backgroundTint="#0284C7"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="14dp"
                 android:text="TV"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/tabKidsMovies"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginEnd="8dp"
-                android:backgroundTint="#1E3356"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="14dp"
                 android:text="Filmes"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/tabKidsSeries"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
-                android:backgroundTint="#1E3356"
+                android:background="@drawable/btn_tv_action_bg"
                 android:focusable="true"
+                android:paddingHorizontal="14dp"
                 android:text="Séries"
+                android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/vodHintBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Dica: segure o botão OK por 2 segundos no item para Favoritar ⭐"
+            android:textColor="#93C5FD"
+            android:textSize="11sp" />
+
         <LinearLayout
+            android:id="@+id/vodBodyContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="6dp"
             android:layout_weight="1"
             android:orientation="horizontal">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerVodCategories"
-                android:layout_width="250dp"
+                android:layout_width="255dp"
                 android:layout_height="match_parent"
                 android:layout_marginEnd="12dp" />
 

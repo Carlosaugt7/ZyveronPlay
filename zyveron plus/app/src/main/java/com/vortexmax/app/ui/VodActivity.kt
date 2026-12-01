@@ -1,10 +1,13 @@
 package com.vortexmax.app.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
@@ -13,6 +16,7 @@ import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.LiveChannel
 import com.vortexmax.app.data.SessionStore
 import com.vortexmax.app.data.SeriesItem
+import com.vortexmax.app.data.WatchProgressManager
 import com.vortexmax.app.data.VodItem
 import com.vortexmax.app.data.XtreamApi
 import com.vortexmax.app.data.XtreamCategory
@@ -23,13 +27,15 @@ class VodActivity : AppCompatActivity() {
     private lateinit var binding: ActivityVodBinding
 
     private var currentMode: String = "movies"
-    private var currentSubTab: String = "movies" // "movies", "series", "live"
+    private var currentSubTab: String = "movies"
     private var currentFilterMode: String = "all"
 
     private var catMovies: List<VodItem> = emptyList()
     private var catSeries: List<SeriesItem> = emptyList()
     private var catLive: List<LiveChannel> = emptyList()
     private var selectedCatId: String = ""
+    private var selectedCatPos: Int = 0
+    private var initialFocusApplied = false
 
     private var allNonAdultMovies: List<VodItem> = emptyList()
     private var allNonAdultSeries: List<SeriesItem> = emptyList()
@@ -37,6 +43,8 @@ class VodActivity : AppCompatActivity() {
 
     companion object {
         const val CAT_FAVORITES = "__FAV__"
+        const val CAT_CONTINUE = "__CONTINUE__"
+        const val CAT_RELEASES = "__RELEASES__"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,7 +53,8 @@ class VodActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         binding.recyclerVodCategories.layoutManager = LinearLayoutManager(this)
-        binding.recyclerVodGrid.layoutManager = GridLayoutManager(this, 5)
+        applyResponsiveLayout()
+        setupActionButtons()
 
         binding.btnVodBack.setOnClickListener { finish() }
         binding.btnVodHome.setOnClickListener {
@@ -71,9 +80,19 @@ class VodActivity : AppCompatActivity() {
                 binding.tabKidsLive.text = "TV Infantil"
                 binding.tabKidsMovies.text = "Filmes Infantil"
                 binding.tabKidsSeries.text = "Séries Infantil"
-                binding.tabKidsLive.setOnClickListener { loadFilteredLive("kids") }
-                binding.tabKidsMovies.setOnClickListener { loadMovies(filterMode = "kids") }
-                binding.tabKidsSeries.setOnClickListener { loadSeries(filterMode = "kids") }
+                binding.tabKidsLive.setOnClickListener {
+                    highlightSubTab("live")
+                    loadFilteredLive("kids")
+                }
+                binding.tabKidsMovies.setOnClickListener {
+                    highlightSubTab("movies")
+                    loadMovies(filterMode = "kids")
+                }
+                binding.tabKidsSeries.setOnClickListener {
+                    highlightSubTab("series")
+                    loadSeries(filterMode = "kids")
+                }
+                highlightSubTab("live")
                 loadFilteredLive("kids")
             }
             "novelas" -> {
@@ -82,10 +101,80 @@ class VodActivity : AppCompatActivity() {
                 binding.tabKidsSeries.text = "Novelas (Séries)"
                 binding.tabKidsMovies.text = "Novelas (VOD)"
                 binding.tabKidsLive.text = "Canais de Novela"
-                binding.tabKidsSeries.setOnClickListener { loadSeries(filterMode = "novelas") }
-                binding.tabKidsMovies.setOnClickListener { loadMovies(filterMode = "novelas") }
-                binding.tabKidsLive.setOnClickListener { loadFilteredLive("novelas") }
+                binding.tabKidsSeries.setOnClickListener {
+                    highlightSubTab("series")
+                    loadSeries(filterMode = "novelas")
+                }
+                binding.tabKidsMovies.setOnClickListener {
+                    highlightSubTab("movies")
+                    loadMovies(filterMode = "novelas")
+                }
+                binding.tabKidsLive.setOnClickListener {
+                    highlightSubTab("live")
+                    loadFilteredLive("novelas")
+                }
+                highlightSubTab("series")
                 loadSeries(filterMode = "novelas")
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveLayout()
+    }
+
+    private fun applyResponsiveLayout() {
+        val wDp = resources.configuration.screenWidthDp
+        val d = resources.displayMetrics.density
+        val span = when {
+            wDp >= 900 -> 5
+            wDp >= 650 -> 4
+            wDp >= 480 -> 3
+            else -> 2
+        }
+        binding.recyclerVodGrid.layoutManager = GridLayoutManager(this, span)
+
+        if (wDp < 620) {
+            binding.vodBodyContainer.orientation = LinearLayout.VERTICAL
+            binding.recyclerVodCategories.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (125 * d).toInt()
+            ).apply { bottomMargin = (8 * d).toInt() }
+            binding.recyclerVodGrid.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        } else {
+            binding.vodBodyContainer.orientation = LinearLayout.HORIZONTAL
+            binding.recyclerVodCategories.layoutParams = LinearLayout.LayoutParams(
+                (255 * d).toInt(), LinearLayout.LayoutParams.MATCH_PARENT
+            ).apply { marginEnd = (12 * d).toInt() }
+            binding.recyclerVodGrid.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f
+            )
+        }
+    }
+
+    private fun setupActionButtons() {
+        TvUiHelpers.applyActionButtonFocus(binding.btnVodSearch, "#0284C7", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnVodClearSearch, "#1E293B", "#EF4444", "#94A3B8")
+        TvUiHelpers.applyActionButtonFocus(binding.btnVodBack, "#1E293B", "#0EA5E9", "#64748B")
+        TvUiHelpers.applyActionButtonFocus(binding.btnVodHome, "#0369A1", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.tabKidsLive, "#16294B", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.tabKidsMovies, "#16294B", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.tabKidsSeries, "#16294B", "#0EA5E9", "#38BDF8")
+    }
+
+    private fun highlightSubTab(tab: String) {
+        binding.tabKidsLive.isSelected = tab == "live"
+        binding.tabKidsMovies.isSelected = tab == "movies"
+        binding.tabKidsSeries.isSelected = tab == "series"
+    }
+
+    private fun focusCategoryZeroIfNeeded() {
+        if (!initialFocusApplied) {
+            initialFocusApplied = true
+            binding.recyclerVodCategories.post {
+                binding.recyclerVodCategories.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
             }
         }
     }
@@ -161,7 +250,11 @@ class VodActivity : AppCompatActivity() {
                 entries.add(c.category_id to "${c.category_name} ($cnt)")
             }
 
-            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(entries.map { it.second }) { idx ->
+            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(
+                items = entries.map { it.second },
+                selectedIndex = selectedCatPos.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+            ) { idx ->
+                selectedCatPos = idx
                 val cid = entries[idx].first
                 selectedCatId = cid
                 val fIds = FavoritesManager.getIds(this@VodActivity, FavoritesManager.TYPE_LIVE)
@@ -172,9 +265,11 @@ class VodActivity : AppCompatActivity() {
                 }
                 applySearch()
             }
+            selectedCatPos = 0
             selectedCatId = ""
             catLive = allLiveBase
             applySearch()
+            focusCategoryZeroIfNeeded()
         }
     }
 
@@ -182,22 +277,37 @@ class VodActivity : AppCompatActivity() {
         val server = SessionStore.serverUrl(this)
         val user = SessionStore.username(this)
         val pass = SessionStore.password(this)
-        val items = channels.map { HomeActivity.Highlight(it.name, it.stream_icon, false, it.stream_id, "m3u8") }
-        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(items) { item ->
+        val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_LIVE)
+        val items = channels.map {
+            val prefix = if (favIds.contains(it.stream_id)) "★ " else ""
+            HomeActivity.Highlight("$prefix${it.name}", it.stream_icon, false, it.stream_id, "m3u8")
+        }
+        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(
+            items = items,
+            onLongPress = { item ->
+                val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_LIVE, item.id)
+                Toast.makeText(
+                    this,
+                    if (nowFav) "⭐ Adicionado aos Favoritos!" else "Removido dos Favoritos.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadFilteredLive(currentFilterMode)
+            }
+        ) { item ->
             XtreamApi.activeLivePlaylist = channels
             val idx = channels.indexOfFirst { it.stream_id == item.id }.let { if (it >= 0) it else 0 }
             val url = XtreamApi.liveStreamUrl(server, user, pass, item.id)
             startActivity(
                 Intent(this, PlayerActivity::class.java)
                     .putExtra("url", url)
-                    .putExtra("title", item.title)
+                    .putExtra("title", item.title.removePrefix("★ "))
                     .putExtra("mode", "live")
                     .putExtra("channel_index", idx)
             )
         }
     }
 
-    private fun loadMovies(filterMode: String) {
+    private fun loadMovies(filterMode: String, keepSelection: Boolean = false) {
         currentSubTab = "movies"
         currentFilterMode = filterMode
         val server = SessionStore.serverUrl(this)
@@ -226,6 +336,14 @@ class VodActivity : AppCompatActivity() {
             val favPool = if (filterMode == "all") XtreamApi.vodItems else allNonAdultMovies
             val favCount = favPool.count { favIds.contains(it.stream_id) }
 
+            val continueItems = WatchProgressManager.getContinueWatching(this@VodActivity, isSeries = false)
+            val continueMap = allNonAdultMovies.associateBy { it.stream_id }
+            val continueMovies = continueItems.mapNotNull { prog ->
+                continueMap[prog.contentId] ?: VodItem(prog.contentId, prog.title, prog.cover, "", "", prog.ext)
+            }
+
+            val releaseMovies = if (filterMode == "all") XtreamApi.filterReleaseMovies(allNonAdultMovies, catMap) else emptyList()
+
             val allTitle = when (filterMode) {
                 "kids" -> "Todos Filmes Kids"
                 "novelas" -> "Todas Novelas VOD"
@@ -235,42 +353,84 @@ class VodActivity : AppCompatActivity() {
             val entries = mutableListOf<Pair<String, String>>()
             entries.add("" to "$allTitle (${allNonAdultMovies.size})")
             entries.add(CAT_FAVORITES to "⭐ Favoritos ($favCount)")
+            entries.add(CAT_CONTINUE to "⏱ Continuar Assistindo (${continueMovies.size})")
+            if (filterMode == "all") {
+                entries.add(CAT_RELEASES to "🆕 Lançamentos (${releaseMovies.size})")
+            }
             for (c in rawCats) {
                 val cnt = XtreamApi.vodItems.count { it.category_id == c.category_id }
                 entries.add(c.category_id to "${c.category_name} ($cnt)")
             }
 
-            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(entries.map { it.second }) { idx ->
+            if (!keepSelection) {
+                selectedCatPos = 0
+                selectedCatId = ""
+            } else {
+                selectedCatPos = selectedCatPos.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+            }
+
+            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(
+                items = entries.map { it.second },
+                selectedIndex = selectedCatPos
+            ) { idx ->
+                selectedCatPos = idx
                 val cid = entries[idx].first
                 selectedCatId = cid
                 val fIds = FavoritesManager.getIds(this@VodActivity, FavoritesManager.TYPE_VOD)
                 catMovies = when (cid) {
                     CAT_FAVORITES -> favPool.filter { fIds.contains(it.stream_id) }
+                    CAT_CONTINUE -> {
+                        val latest = WatchProgressManager.getContinueWatching(this@VodActivity, isSeries = false)
+                        latest.mapNotNull { p -> continueMap[p.contentId] ?: VodItem(p.contentId, p.title, p.cover, "", "", p.ext) }
+                    }
+                    CAT_RELEASES -> releaseMovies
                     "" -> allNonAdultMovies
                     else -> XtreamApi.vodItems.filter { it.category_id == cid }
                 }
                 applySearch()
             }
-            selectedCatId = ""
-            catMovies = allNonAdultMovies
+
+            catMovies = when (selectedCatId) {
+                CAT_FAVORITES -> favPool.filter { favIds.contains(it.stream_id) }
+                CAT_CONTINUE -> continueMovies
+                CAT_RELEASES -> releaseMovies
+                "" -> allNonAdultMovies
+                else -> XtreamApi.vodItems.filter { it.category_id == selectedCatId }
+            }
             applySearch()
+            focusCategoryZeroIfNeeded()
         }
     }
 
     private fun showMovieGrid(movies: List<VodItem>) {
-        val items = movies.map { HomeActivity.Highlight(it.name, it.stream_icon, false, it.stream_id, it.container_extension) }
-        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(items) { item ->
+        val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_VOD)
+        val items = movies.map {
+            val prefix = if (favIds.contains(it.stream_id)) "★ " else ""
+            HomeActivity.Highlight("$prefix${it.name}", it.stream_icon, false, it.stream_id, it.container_extension)
+        }
+        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(
+            items = items,
+            onLongPress = { item ->
+                val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_VOD, item.id)
+                Toast.makeText(
+                    this,
+                    if (nowFav) "⭐ Adicionado aos Favoritos!" else "Removido dos Favoritos.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadMovies(currentFilterMode, keepSelection = true)
+            }
+        ) { item ->
             startActivity(
                 Intent(this, MovieDetailActivity::class.java)
                     .putExtra("vod_id", item.id)
-                    .putExtra("title", item.title)
+                    .putExtra("title", item.title.removePrefix("★ "))
                     .putExtra("cover", item.poster)
                     .putExtra("ext", item.ext)
             )
         }
     }
 
-    private fun loadSeries(filterMode: String) {
+    private fun loadSeries(filterMode: String, keepSelection: Boolean = false) {
         currentSubTab = "series"
         currentFilterMode = filterMode
         val server = SessionStore.serverUrl(this)
@@ -299,6 +459,14 @@ class VodActivity : AppCompatActivity() {
             val favPool = if (filterMode == "all") XtreamApi.seriesItems else allNonAdultSeries
             val favCount = favPool.count { favIds.contains(it.series_id) }
 
+            val continueItems = WatchProgressManager.getContinueWatching(this@VodActivity, isSeries = true)
+            val continueMap = allNonAdultSeries.associateBy { it.series_id }
+            val continueSeries = continueItems.mapNotNull { prog ->
+                continueMap[prog.contentId] ?: SeriesItem(prog.contentId, prog.title, prog.cover)
+            }
+
+            val releaseSeries = if (filterMode == "all") XtreamApi.filterReleaseSeries(allNonAdultSeries, catMap) else emptyList()
+
             val allTitle = when (filterMode) {
                 "kids" -> "Todas Séries Kids"
                 "novelas" -> "Todas as Novelas"
@@ -308,36 +476,78 @@ class VodActivity : AppCompatActivity() {
             val entries = mutableListOf<Pair<String, String>>()
             entries.add("" to "$allTitle (${allNonAdultSeries.size})")
             entries.add(CAT_FAVORITES to "⭐ Favoritos ($favCount)")
+            entries.add(CAT_CONTINUE to "⏱ Continuar Assistindo (${continueSeries.size})")
+            if (filterMode == "all") {
+                entries.add(CAT_RELEASES to "🆕 Lançamentos (${releaseSeries.size})")
+            }
             for (c in rawCats) {
                 val cnt = XtreamApi.seriesItems.count { it.category_id == c.category_id }
                 entries.add(c.category_id to "${c.category_name} ($cnt)")
             }
 
-            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(entries.map { it.second }) { idx ->
+            if (!keepSelection) {
+                selectedCatPos = 0
+                selectedCatId = ""
+            } else {
+                selectedCatPos = selectedCatPos.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+            }
+
+            binding.recyclerVodCategories.adapter = LiveTvActivity.SimpleRowAdapter(
+                items = entries.map { it.second },
+                selectedIndex = selectedCatPos
+            ) { idx ->
+                selectedCatPos = idx
                 val cid = entries[idx].first
                 selectedCatId = cid
                 val fIds = FavoritesManager.getIds(this@VodActivity, FavoritesManager.TYPE_SERIES)
                 catSeries = when (cid) {
                     CAT_FAVORITES -> favPool.filter { fIds.contains(it.series_id) }
+                    CAT_CONTINUE -> {
+                        val latest = WatchProgressManager.getContinueWatching(this@VodActivity, isSeries = true)
+                        latest.mapNotNull { p -> continueMap[p.contentId] ?: SeriesItem(p.contentId, p.title, p.cover) }
+                    }
+                    CAT_RELEASES -> releaseSeries
                     "" -> allNonAdultSeries
                     else -> XtreamApi.seriesItems.filter { it.category_id == cid }
                 }
                 applySearch()
             }
-            selectedCatId = ""
-            catSeries = allNonAdultSeries
+
+            catSeries = when (selectedCatId) {
+                CAT_FAVORITES -> favPool.filter { favIds.contains(it.series_id) }
+                CAT_CONTINUE -> continueSeries
+                CAT_RELEASES -> releaseSeries
+                "" -> allNonAdultSeries
+                else -> XtreamApi.seriesItems.filter { it.category_id == selectedCatId }
+            }
             applySearch()
+            focusCategoryZeroIfNeeded()
         }
     }
 
     private fun showSeriesGrid(series: List<SeriesItem>) {
-        val items = series.map { HomeActivity.Highlight(it.name, it.cover, true, it.series_id, "mp4") }
+        val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_SERIES)
+        val items = series.map {
+            val prefix = if (favIds.contains(it.series_id)) "★ " else ""
+            HomeActivity.Highlight("$prefix${it.name}", it.cover, true, it.series_id, "mp4")
+        }
         val plotById = series.associate { it.series_id to it.plot }
-        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(items) { item ->
+        binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(
+            items = items,
+            onLongPress = { item ->
+                val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_SERIES, item.id)
+                Toast.makeText(
+                    this,
+                    if (nowFav) "⭐ Série adicionada aos Favoritos!" else "Série removida dos Favoritos.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                loadSeries(currentFilterMode, keepSelection = true)
+            }
+        ) { item ->
             startActivity(
                 Intent(this, SeriesDetailActivity::class.java)
                     .putExtra("series_id", item.id)
-                    .putExtra("title", item.title)
+                    .putExtra("title", item.title.removePrefix("★ "))
                     .putExtra("cover", item.poster)
                     .putExtra("plot", plotById[item.id].orEmpty())
             )
@@ -346,11 +556,12 @@ class VodActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Atualiza contadores de Favoritos ao retornar da tela de Detalhes
         if (currentSubTab == "movies" && XtreamApi.vodItems.isNotEmpty()) {
-            loadMovies(currentFilterMode)
+            loadMovies(currentFilterMode, keepSelection = true)
         } else if (currentSubTab == "series" && XtreamApi.seriesItems.isNotEmpty()) {
-            loadSeries(currentFilterMode)
+            loadSeries(currentFilterMode, keepSelection = true)
+        } else if (currentSubTab == "live" && XtreamApi.liveChannels.isNotEmpty()) {
+            loadFilteredLive(currentFilterMode)
         }
     }
 }

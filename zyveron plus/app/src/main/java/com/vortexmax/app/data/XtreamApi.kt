@@ -134,6 +134,75 @@ object XtreamApi {
         return nonAdult + adult
     }
 
+    private val releaseKeywords = listOf("lançament", "lancament", "novidade", "estreia", "estréia", "recente", "2025", "2026")
+
+    fun isReleaseMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        return releaseKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun filterReleaseMovies(safeMovies: List<VodItem>, catMap: Map<String, XtreamCategory>): List<VodItem> {
+        val matched = safeMovies.filter {
+            isReleaseMatch(catMap[it.category_id]?.category_name.orEmpty(), it.name)
+        }
+        return if (matched.isNotEmpty()) matched.sortedByDescending { it.stream_id }
+        else safeMovies.sortedByDescending { it.stream_id }.take(120)
+    }
+
+    fun filterReleaseSeries(safeSeries: List<SeriesItem>, catMap: Map<String, XtreamCategory>): List<SeriesItem> {
+        val matched = safeSeries.filter {
+            isReleaseMatch(catMap[it.category_id]?.category_name.orEmpty(), it.name)
+        }
+        return if (matched.isNotEmpty()) matched.sortedByDescending { it.series_id }
+        else safeSeries.sortedByDescending { it.series_id }.take(120)
+    }
+
+    /**
+     * Tenta localizar na lista IPTV ao vivo o canal que está transmitindo o jogo selecionado.
+     */
+    fun findLiveChannelsForMatch(match: SportMatch): List<LiveChannel> {
+        val blockedCatIds = liveCategories.filter { isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
+        val safeChannels = liveChannels.filter { !blockedCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
+        if (safeChannels.isEmpty()) return emptyList()
+
+        val catMap = liveCategories.associateBy { it.category_id }
+        val sportsChannels = safeChannels.filter { ch ->
+            isSportsMatch(catMap[ch.category_id]?.category_name.orEmpty(), ch.name)
+        }
+
+        val hintText = listOfNotNull(match.canais, match.channel, match.campeonato, match.time_casa, match.time_fora)
+            .joinToString(" ")
+            .lowercase()
+
+        val broadcastTokens = listOf(
+            "premiere", "sportv", "espn", "globo", "cazé", "caze", "band", "sbt", "record",
+            "tnt", "space", "max", "paramount", "prime", "dazn", "fox", "nosso futebol", "goat"
+        ).filter { hintText.contains(it) }
+
+        if (broadcastTokens.isNotEmpty()) {
+            val matchedByChannel = safeChannels.filter { ch ->
+                val low = ch.name.lowercase()
+                broadcastTokens.any { low.contains(it) }
+            }
+            if (matchedByChannel.isNotEmpty()) return matchedByChannel
+        }
+
+        val teamTokens = listOfNotNull(match.time_casa, match.time_fora, match.casa, match.fora, match.home, match.away)
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 4 }
+        if (teamTokens.isNotEmpty()) {
+            val matchedByTeam = safeChannels.filter { ch ->
+                val low = ch.name.lowercase()
+                teamTokens.any { low.contains(it) }
+            }
+            if (matchedByTeam.isNotEmpty()) return matchedByTeam
+        }
+
+        return sportsChannels
+    }
+
     fun isSportsMatch(catName: String, itemName: String = ""): Boolean {
         if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
         val c = catName.lowercase()

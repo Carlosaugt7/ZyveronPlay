@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/seasonChipTitle"
+    android:layout_width="wrap_content"
+    android:layout_height="38dp"
+    android:layout_marginEnd="8dp"
+    android:background="@drawable/btn_tv_action_bg"
+    android:focusable="true"
+    android:gravity="center"
+    android:minWidth="124dp"
+    android:paddingHorizontal="16dp"
+    android:singleLine="true"
+    android:text="Temporada 1"
+    android:textColor="#FFFFFF"
+    android:textSize="12.5sp"
+    android:textStyle="bold" />
