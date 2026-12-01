@@ -19,12 +19,36 @@ import {
 
 const writeErrorListeners = new Set<(errMsg: string) => void>();
 
+const OTA_WRITE_TIMEOUT_MS = 6500;
+const OTA_READ_TIMEOUT_MS = 4500;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isQuotaError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  const low = raw.toLowerCase();
+  return low.includes("resource-exhausted") || low.includes("quota") || low.includes("backoff");
+}
+
 function notifyWriteError(contextLabel: string, err: unknown) {
   const raw = err instanceof Error ? err.message : String(err);
-  const friendly =
-    raw.toLowerCase().includes("resource-exhausted") || raw.toLowerCase().includes("quota")
-      ? `Cota diária do Firebase atingida ao salvar ${contextLabel} (RESOURCE_EXHAUSTED). A TV só receberá após o reset diário ou ativação do plano Blaze.`
-      : `Falha ao salvar ${contextLabel} no Firebase: ${raw}`;
+  const friendly = isQuotaError(err)
+    ? `Cota diária do Firebase atingida ao salvar ${contextLabel} (RESOURCE_EXHAUSTED). A TV só receberá pelo Firebase após o reset diário (~04h BRT / 03h Manaus) ou ativação do plano Blaze.`
+    : `Falha ao salvar ${contextLabel} no Firebase: ${raw}`;
   writeErrorListeners.forEach((cb) => {
     try {
       cb(friendly);
@@ -48,7 +72,7 @@ export const FirestoreSync = {
   async syncServerToFirestore(server: ServerDocument) {
     try {
       const ref = doc(firestore, "servers", server.id);
-      await setDoc(ref, {
+      await withTimeout(setDoc(ref, {
         id: server.id,
         name: server.name,
         panelGroupId: server.panelGroupId || server.id,
@@ -64,7 +88,7 @@ export const FirestoreSync = {
         ownerName: server.ownerName || "",
         ownerRole: server.ownerRole || "superadmin",
         updatedAt: new Date().toISOString()
-      }, { merge: true });
+      }, { merge: true }), OTA_WRITE_TIMEOUT_MS, "resource-exhausted: Cota diária do Firebase esgotada (backoff ativo).");
       console.log(`[Firestore] Servidor sincronizado: ${server.id}`);
     } catch (e) {
       console.error("[Firestore] Erro ao sincronizar servidor:", e);
@@ -87,7 +111,7 @@ export const FirestoreSync = {
     try {
       const cleanMac = device.mac.trim().toUpperCase();
       const ref = doc(firestore, "devices", cleanMac);
-      await setDoc(ref, {
+      await withTimeout(setDoc(ref, {
         id: cleanMac,
         mac: cleanMac,
         deviceKey: device.deviceKey,
@@ -113,7 +137,7 @@ export const FirestoreSync = {
         password2: device.password2 || "",
         expirationDate2: device.expirationDate2 || "",
         updatedAt: new Date().toISOString()
-      }, { merge: true });
+      }, { merge: true }), OTA_WRITE_TIMEOUT_MS, "resource-exhausted: Cota diária do Firebase esgotada (backoff ativo).");
       console.log(`[Firestore] Aparelho ativado/atualizado com sucesso: ${cleanMac}`);
     } catch (e) {
       console.error("[Firestore] Erro ao sincronizar aparelho:", e);
@@ -125,10 +149,10 @@ export const FirestoreSync = {
     try {
       const cleanMac = mac.trim().toUpperCase();
       const ref = doc(firestore, "devices", cleanMac);
-      await updateDoc(ref, {
+      await withTimeout(updateDoc(ref, {
         status: newStatus,
         updatedAt: new Date().toISOString()
-      });
+      }), OTA_WRITE_TIMEOUT_MS, "resource-exhausted: Cota diária do Firebase esgotada (backoff ativo).");
       console.log(`[Firestore] Status do aparelho atualizado para ${newStatus}: ${cleanMac}`);
     } catch (e) {
       console.error("[Firestore] Erro ao atualizar status:", e);
@@ -185,14 +209,18 @@ export const FirestoreSync = {
     try {
       const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
       const ref = doc(firestore, "system_config", docId);
-      await setDoc(ref, {
-        versionCode: Number(info.versionCode),
-        versionName: info.versionName,
-        apkUrl: info.apkUrl,
-        releaseNotes: info.releaseNotes,
-        isMandatory: info.isMandatory || false,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      await withTimeout(
+        setDoc(ref, {
+          versionCode: Number(info.versionCode),
+          versionName: info.versionName,
+          apkUrl: info.apkUrl,
+          releaseNotes: info.releaseNotes,
+          isMandatory: info.isMandatory || false,
+          updatedAt: new Date().toISOString()
+        }, { merge: true }),
+        OTA_WRITE_TIMEOUT_MS,
+        "resource-exhausted: Cota diária do Firestore excedida (backoff ativo)."
+      );
       console.log(`[Firestore] Configuração de atualização OTA (${appTarget}) salva: v${info.versionName} (${info.versionCode})`);
       return { ok: true };
     } catch (e: unknown) {
@@ -208,15 +236,24 @@ export const FirestoreSync = {
     try {
       const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
       const ref = doc(firestore, "system_config", docId);
-      const snap = await getDoc(ref);
+      const snap = await withTimeout(getDoc(ref), OTA_READ_TIMEOUT_MS, "timeout");
       if (snap.exists()) {
         return snap.data() as any;
       }
-      return null;
     } catch (e) {
-      console.error("[Firestore] Erro ao buscar app_update:", e);
-      return null;
+      console.warn("[Firestore] Falha/cota ao buscar app_update, tentando manifesto público GitHub:", e);
     }
+
+    try {
+      const ghFile = appTarget === "plus" ? "zyveron-plus-update.json" : "app-update.json";
+      const resp = await fetch(`https://raw.githubusercontent.com/Carlosaugt7/ZyveronPlay/main/${ghFile}?t=${Date.now()}`, {
+        cache: "no-store"
+      });
+      if (resp.ok) {
+        return (await resp.json()) as any;
+      }
+    } catch (_) {}
+    return null;
   },
 
   subscribeToAppUpdate(callback: (info: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null) => void): () => void {

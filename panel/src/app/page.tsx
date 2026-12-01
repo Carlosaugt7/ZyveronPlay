@@ -127,33 +127,41 @@ export default function DashboardPage() {
     setOtaSavedSuccess(false);
     setOtaError(null);
 
-    const res = await FirestoreSync.syncAppUpdate(
-      {
+    try {
+      const res = await FirestoreSync.syncAppUpdate(
+        {
+          versionCode: Number(otaVersionCode),
+          versionName: otaVersionName.trim(),
+          apkUrl: otaApkUrl.trim(),
+          releaseNotes: otaNotes.trim(),
+          isMandatory: false,
+        },
+        otaTargetApp
+      );
+
+      if (!res.ok) {
+        const raw = res.error || "Erro desconhecido";
+        const low = raw.toLowerCase();
+        const friendly =
+          low.includes("resource-exhausted") || low.includes("quota") || low.includes("backoff")
+            ? "Cota diária gratuita do Firebase atingida hoje (RESOURCE_EXHAUSTED). A cota reseta à 00h PST (~04h Brasília / 03h Manaus), ou você pode ativar o plano Blaze no Firebase Console. Nota: TVs com versão 2.9.6+ (Play) e 3.0.2+ (Plus) já recebem atualizações pelo manifesto público do GitHub mesmo sem cota no Firestore."
+            : `Falha ao publicar no Firebase: ${raw}`;
+        setOtaError(friendly);
+        return;
+      }
+
+      setPublishedOta({
         versionCode: Number(otaVersionCode),
         versionName: otaVersionName.trim(),
-        apkUrl: otaApkUrl.trim(),
-        releaseNotes: otaNotes.trim(),
-        isMandatory: false,
-      },
-      otaTargetApp
-    );
-
-    setOtaSaving(false);
-    if (!res.ok) {
-      const raw = res.error || "Erro desconhecido";
-      const friendly = raw.toLowerCase().includes("resource-exhausted") || raw.toLowerCase().includes("quota")
-        ? "Cota diária de gravações do Firebase atingida (RESOURCE_EXHAUSTED). Aguarde o reset diário do plano gratuito, migre para o plano Blaze ou edite direto no Firebase Console → system_config."
-        : `Falha ao publicar no Firebase: ${raw}`;
-      setOtaError(friendly);
-      return;
+      });
+      setOtaSavedSuccess(true);
+      setTimeout(() => setOtaSavedSuccess(false), 5000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setOtaError(`Erro inesperado ao publicar OTA: ${msg}`);
+    } finally {
+      setOtaSaving(false);
     }
-
-    setPublishedOta({
-      versionCode: Number(otaVersionCode),
-      versionName: otaVersionName.trim(),
-    });
-    setOtaSavedSuccess(true);
-    setTimeout(() => setOtaSavedSuccess(false), 5000);
   };
 
   const activeDevices = devices.filter((d) => d.status === "active").length;

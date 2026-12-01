@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import { UserDocument, UserRole } from "@/types";
 import { store } from "@/lib/store";
 import { FirestoreSync } from "@/lib/firestoreSync";
@@ -40,6 +40,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isSimulating, setIsSimulating] = useState(false);
   const [loading, setLoading] = useState(true);
   const [allUsers, setAllUsers] = useState<UserDocument[]>([]);
+  const userRef = useRef<UserDocument | null>(null);
+  userRef.current = user;
 
   const isMasterAccount = (u: UserDocument | null): boolean => {
     if (!u) return false;
@@ -80,13 +82,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshUser();
     });
     return () => unsubscribe();
-  }, [user?.uid]);
+  }, []);
 
   const refreshUser = () => {
-    if (!user) return;
+    const activeUser = userRef.current;
+    if (!activeUser) return;
     const users = store.getUsers("superadmin", "usr-admin-master");
     setAllUsers(users);
-    const updated = users.find(u => u.uid === user.uid);
+    const updated = users.find(u => u.uid === activeUser.uid);
     if (updated) {
       if (isMasterAccount(updated)) {
         updated.role = "superadmin";
