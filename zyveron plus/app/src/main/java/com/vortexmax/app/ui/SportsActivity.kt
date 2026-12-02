@@ -77,12 +77,26 @@ class SportsActivity : AppCompatActivity() {
     }
 
     private fun openMatchBroadcast(match: SportMatch) {
+        val home = match.time_casa ?: match.casa ?: match.home ?: ""
+        val away = match.time_fora ?: match.fora ?: match.away ?: ""
+        val horario = (match.horario ?: match.hora ?: match.time ?: "").trim()
+        val low = horario.lowercase()
+        val isLiveNow = low.contains("ao vivo") && !low.contains("encerrado")
+
+        if (!isLiveNow) {
+            val msg = if (low.contains("encerrado")) {
+                "🏁 Jogo encerrado: $home x $away ($horario)"
+            } else {
+                "📅 Jogo programado: $home x $away • $horario"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val server = SessionStore.serverUrl(this)
         val user = SessionStore.username(this)
         val pass = SessionStore.password(this)
-        val home = match.time_casa ?: match.casa ?: match.home ?: ""
-        val away = match.time_fora ?: match.fora ?: match.away ?: ""
-        Toast.makeText(this, "📺 Buscando canal para $home x $away...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "📺 Buscando transmissão ao vivo de $home x $away...", Toast.LENGTH_SHORT).show()
 
         lifecycleScope.launch {
             if (XtreamApi.liveChannels.isEmpty()) {
@@ -103,8 +117,13 @@ class SportsActivity : AppCompatActivity() {
                         .putExtra("cover", chosen.stream_icon)
                 )
             } else {
-                Toast.makeText(this@SportsActivity, "Nenhum canal exato encontrado; abrindo canais de Esportes...", Toast.LENGTH_SHORT).show()
-                startActivity(Intent(this@SportsActivity, LiveTvActivity::class.java).putExtra("filter", "sports"))
+                val broadcast = match.canais?.takeIf { it.isNotBlank() } ?: match.channel?.takeIf { it.isNotBlank() }
+                val info = if (!broadcast.isNullOrBlank()) " ($broadcast)" else ""
+                Toast.makeText(
+                    this@SportsActivity,
+                    "Transmissão ao vivo$info não encontrada na lista IPTV.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

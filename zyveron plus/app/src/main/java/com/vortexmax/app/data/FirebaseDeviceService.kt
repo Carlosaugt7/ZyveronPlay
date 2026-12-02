@@ -424,7 +424,7 @@ object FirebaseDeviceService {
                     "isOnline" to true,
                     "lastSeen" to nowMs,
                     "lastSeenIso" to nowIso,
-                    "appVersion" to "Plus 3.0.3"
+                    "appVersion" to "Plus 3.0.4"
                 ),
                 SetOptions.merge()
             )

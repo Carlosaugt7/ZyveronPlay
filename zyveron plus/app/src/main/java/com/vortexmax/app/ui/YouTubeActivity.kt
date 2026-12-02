@@ -270,15 +270,25 @@ class YouTubeActivity : AppCompatActivity() {
                         .putExtra("fallback_url", res.fallbackVideoUrl)
                         .putExtra("fallback_audio_url", res.fallbackAudioUrl)
                         .putExtra("fallback_ua", res.fallbackUserAgent)
+                        .putExtra("youtube_video_id", card.videoId.ifBlank { extractVideoId(card.watchUrl) })
                         .putExtra("title", card.title)
                         .putExtra("mode", "vod")
                 )
             }.onFailure { err ->
-                Toast.makeText(
-                    this@YouTubeActivity,
-                    "Erro YouTube: ${err.message ?: "tente outro vídeo"}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
+                if (vid.isNotBlank()) {
+                    startActivity(
+                        Intent(this@YouTubeActivity, YouTubeWebPlayerActivity::class.java)
+                            .putExtra("video_id", vid)
+                            .putExtra("title", card.title)
+                    )
+                } else {
+                    Toast.makeText(
+                        this@YouTubeActivity,
+                        "Erro YouTube: ${err.message ?: "tente outro vídeo"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -297,6 +307,8 @@ class YouTubeActivity : AppCompatActivity() {
             PanelApi.client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                val status = root.getAsJsonObject("playabilityStatus")?.get("status")?.asString.orEmpty()
+                if (status.isNotBlank() && status != "OK") return@runCatching null
                 val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
 
                 val hls = sd.get("hlsManifestUrl")?.asString

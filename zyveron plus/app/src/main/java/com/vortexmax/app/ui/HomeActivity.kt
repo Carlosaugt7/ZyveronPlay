@@ -224,7 +224,7 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, LiveTvActivity::class.java).putExtra("filter", "today_games"))
         }
         binding.featuredMatchCard.setOnClickListener {
-            openFeaturedMatchStream()
+            startActivity(Intent(this, SportsActivity::class.java))
         }
         TvUiHelpers.applyActionButtonFocus(binding.btnAgenda, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 8f)
         TvUiHelpers.applyActionButtonFocus(binding.btnTodayGames, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 10f)
@@ -235,44 +235,6 @@ class HomeActivity : AppCompatActivity() {
             binding.btnSeeAllAgenda,
             binding.featuredMatchCard
         )
-    }
-
-    private fun openFeaturedMatchStream() {
-        val match = currentFeaturedMatch
-        if (match == null) {
-            startActivity(Intent(this, SportsActivity::class.java))
-            return
-        }
-        val homeName = match.time_casa ?: match.casa ?: match.home ?: ""
-        val awayName = match.time_fora ?: match.fora ?: match.away ?: ""
-        Toast.makeText(this, "📺 Buscando transmissão: $homeName x $awayName...", Toast.LENGTH_SHORT).show()
-
-        val server = SessionStore.serverUrl(this)
-        val user = SessionStore.username(this)
-        val pass = SessionStore.password(this)
-        lifecycleScope.launch {
-            if (XtreamApi.liveChannels.isEmpty()) {
-                XtreamApi.loadLive(server, user, pass)
-            }
-            val channels = XtreamApi.findLiveChannelsForMatch(match)
-            if (channels.isNotEmpty()) {
-                val chosen = channels.first()
-                XtreamApi.activeLivePlaylist = channels
-                XtreamApi.activeLiveMode = "sports"
-                Toast.makeText(this@HomeActivity, "▶ Abrindo ${chosen.name}", Toast.LENGTH_SHORT).show()
-                startActivity(
-                    Intent(this@HomeActivity, PlayerActivity::class.java)
-                        .putExtra("mode", "live")
-                        .putExtra("stream_id", chosen.stream_id)
-                        .putExtra("url", XtreamApi.liveStreamUrl(server, user, pass, chosen.stream_id))
-                        .putExtra("title", chosen.name)
-                        .putExtra("cover", chosen.stream_icon)
-                )
-            } else {
-                Toast.makeText(this@HomeActivity, "Abrindo Agenda completa de jogos...", Toast.LENGTH_SHORT).show()
-                startActivity(Intent(this@HomeActivity, SportsActivity::class.java))
-            }
-        }
     }
 
     private fun observeFirebaseSession() {
@@ -451,10 +413,10 @@ class HomeActivity : AppCompatActivity() {
 
         val broadcast = match.canais?.takeIf { it.isNotBlank() } ?: match.channel?.takeIf { it.isNotBlank() }
         if (!broadcast.isNullOrBlank()) {
-            binding.featuredChannelHint.text = "📺 $broadcast • OK p/ assistir"
+            binding.featuredChannelHint.text = "📺 $broadcast • Ver Agenda ›"
             binding.featuredChannelHint.visibility = View.VISIBLE
         } else if (isLiveNow) {
-            binding.featuredChannelHint.text = "📺 OK para abrir transmissão"
+            binding.featuredChannelHint.text = "((•)) Ao Vivo • Ver na Agenda ›"
             binding.featuredChannelHint.visibility = View.VISIBLE
         } else {
             binding.featuredChannelHint.visibility = View.GONE

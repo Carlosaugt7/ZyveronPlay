@@ -1,7 +1,7 @@
 {
-  "versionCode": 33,
-  "versionName": "3.0.3",
+  "versionCode": 34,
+  "versionName": "3.0.4",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.3: YouTube 100% funcional, barra de tempo interativa, Continuar Assistindo + Lançamentos, segurar OK 2s para Favoritos, Agenda ao vivo, foco nítido e modo smartphone responsivo.",
+  "releaseNotes": "Versão 3.0.4: Player YouTube embutido sem anúncios (anti-bloqueio) e Agenda de Jogos abrindo a página completa com transmissão ao vivo nos jogos em andamento.",
   "isMandatory": false
 }

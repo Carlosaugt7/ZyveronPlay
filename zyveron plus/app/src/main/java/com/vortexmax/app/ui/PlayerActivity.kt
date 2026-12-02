@@ -1,5 +1,6 @@
 package com.vortexmax.app.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -52,6 +53,7 @@ class PlayerActivity : AppCompatActivity() {
     private var fallbackVideoUrl: String = ""
     private var fallbackAudioUrl: String = ""
     private var fallbackUserAgent: String = ""
+    private var youtubeVideoId: String = ""
     private var usedFallback: Boolean = false
     private var isSeekingByUser: Boolean = false
     private var lastProgressSaveAt: Long = 0L
@@ -94,6 +96,7 @@ class PlayerActivity : AppCompatActivity() {
         fallbackVideoUrl = intent.getStringExtra("fallback_url").orEmpty()
         fallbackAudioUrl = intent.getStringExtra("fallback_audio_url").orEmpty()
         fallbackUserAgent = intent.getStringExtra("fallback_ua").orEmpty()
+        youtubeVideoId = intent.getStringExtra("youtube_video_id").orEmpty()
 
         val exo = ExoPlayer.Builder(this).build()
         player = exo
@@ -104,6 +107,13 @@ class PlayerActivity : AppCompatActivity() {
                     usedFallback = true
                     Toast.makeText(this@PlayerActivity, "Alternando rota de vídeo...", Toast.LENGTH_SHORT).show()
                     playMediaUrl(itemTitle, fallbackVideoUrl, fallbackAudioUrl, fallbackUserAgent)
+                } else if (youtubeVideoId.isNotBlank()) {
+                    startActivity(
+                        Intent(this@PlayerActivity, YouTubeWebPlayerActivity::class.java)
+                            .putExtra("video_id", youtubeVideoId)
+                            .putExtra("title", itemTitle)
+                    )
+                    finish()
                 } else {
                     Toast.makeText(
                         this@PlayerActivity,

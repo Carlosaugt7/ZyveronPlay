@@ -167,21 +167,28 @@ object XtreamApi {
         val safeChannels = liveChannels.filter { !blockedCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
         if (safeChannels.isEmpty()) return emptyList()
 
-        val catMap = liveCategories.associateBy { it.category_id }
-        val sportsChannels = safeChannels.filter { ch ->
-            isSportsMatch(catMap[ch.category_id]?.category_name.orEmpty(), ch.name)
-        }
-
         val hintText = listOfNotNull(match.canais, match.channel, match.campeonato, match.time_casa, match.time_fora)
             .joinToString(" ")
             .lowercase()
 
         val broadcastTokens = listOf(
             "premiere", "sportv", "espn", "globo", "cazé", "caze", "band", "sbt", "record",
-            "tnt", "space", "max", "paramount", "prime", "dazn", "fox", "nosso futebol", "goat"
+            "tnt", "space", "max", "paramount", "prime", "dazn", "fox", "nosso futebol", "goat",
+            "combate", "ufc", "disney", "nbc"
         ).filter { hintText.contains(it) }
 
         if (broadcastTokens.isNotEmpty()) {
+            val numberedMatches = broadcastTokens.flatMap { token ->
+                val numMatch = Regex("$token\\s*(\\d)").find(hintText)?.groupValues?.getOrNull(1)
+                if (numMatch != null) {
+                    safeChannels.filter { ch ->
+                        val low = ch.name.lowercase()
+                        low.contains(token) && low.contains(numMatch)
+                    }
+                } else emptyList()
+            }.distinctBy { it.stream_id }
+            if (numberedMatches.isNotEmpty()) return numberedMatches
+
             val matchedByChannel = safeChannels.filter { ch ->
                 val low = ch.name.lowercase()
                 broadcastTokens.any { low.contains(it) }
@@ -200,7 +207,7 @@ object XtreamApi {
             if (matchedByTeam.isNotEmpty()) return matchedByTeam
         }
 
-        return sportsChannels
+        return emptyList()
     }
 
     fun isSportsMatch(catName: String, itemName: String = ""): Boolean {
