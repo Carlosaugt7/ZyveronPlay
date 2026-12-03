@@ -2,10 +2,11 @@ import { AdultContentHelper } from './adultContent';
 import { isInternationalCategory } from './categorySorter';
 import { SportMatchItem, WeatherInfo, XtreamCategory, XtreamStream } from '../types';
 
-// Restrito estritamente a Novelas e Doramas (sem puxar filmes/séries brasileiros genéricos)
-const NOVELA_STRICT_KEYWORDS = [
-  'novela', 'novelas', 'dorama', 'doramas', 'k-drama', 'kdrama', 'c-drama', 'cdrama',
-  'globoplay novelas', 'tln', 'novela turca', 'novelas turcas', 'novela mexicana', 'novelas mexicanas'
+// Restrito SOMENTE a Novelas (exclui explicitamente doramas, k-dramas, animes, filmes, etc.)
+const NOVELA_BLOCKED_KEYWORDS = [
+  'dorama', 'doramas', 'k-drama', 'kdrama', 'c-drama', 'cdrama', 'j-drama', 'jdrama',
+  'thai', 'anime', 'desenho', 'infantil', 'kids', 'esport', 'futebol', 'ufc',
+  'músic', 'musica', 'music', 'podcast', 'stand up'
 ];
 
 // Restrito estritamente a canais musicais, shows e lives musicais
@@ -33,7 +34,11 @@ export function isNovelaMatch(catName: string, itemName: string = ''): boolean {
   }
   const c = (catName || '').toLowerCase();
   const n = (itemName || '').toLowerCase();
-  return NOVELA_STRICT_KEYWORDS.some((kw) => c.includes(kw) || n.includes(kw));
+  if (NOVELA_BLOCKED_KEYWORDS.some((kw) => c.includes(kw) || n.includes(kw))) {
+    return false;
+  }
+  // Exige correspondência explícita com novela / telenovela (cobre novelas turcas, mexicanas, brasileiras, 24h, etc.)
+  return c.includes('novela') || n.includes('novela') || /\bcanal viva\b/i.test(n);
 }
 
 export function isMusicMatch(catName: string, itemName: string = ''): boolean {
@@ -72,13 +77,19 @@ const ESPN_LEAGUES_FALLBACK = [
   { slug: 'bra.1', label: 'Brasileirão Série A' },
   { slug: 'bra.2', label: 'Brasileirão Série B' },
   { slug: 'bra.copa_do_brazil', label: 'Copa do Brasil' },
-  { slug: 'conmebol.libertadores', label: 'Libertadores' },
-  { slug: 'conmebol.sudamericana', label: 'Sul-Americana' },
-  { slug: 'uefa.champions', label: 'Champions League' },
-  { slug: 'eng.1', label: 'Premier League' },
-  { slug: 'esp.1', label: 'LaLiga' },
-  { slug: 'ita.1', label: 'Serie A Itália' }
+  { slug: 'conmebol.libertadores', label: 'Copa Libertadores' },
+  { slug: 'conmebol.sudamericana', label: 'Copa Sul-Americana' },
+  { slug: 'uefa.champions', label: 'UEFA Champions League' },
+  { slug: 'eng.1', label: 'English Premier League' },
+  { slug: 'esp.1', label: 'Spanish LALIGA' },
+  { slug: 'ita.1', label: 'Campeonato Italiano' },
+  { slug: 'ger.1', label: 'Bundesliga' },
+  { slug: 'fra.1', label: 'French Ligue 1' }
 ];
+
+const SPORTS_CACHE_KEY = 'zyveron_sports_agenda_v2';
+const SPORTS_CACHE_TTL_MS = 5 * 60 * 1000;
+let memorySportsCache: { ts: number; items: SportMatchItem[] } | null = null;
 
 function brDateKey(dateObj: Date): string {
   try {
@@ -145,11 +156,12 @@ function parseEspnEvents(data: any, fallbackLeague: string): SportMatchItem[] {
 
     let horario = '';
     let dayGroup = 'today';
+    const dayMonth = evDayKey.split('-').reverse().slice(0, 2).join('/');
     if (state === 'in') {
-      horario = `AO VIVO • ${homeScore} x ${awayScore}${detail ? ` (${detail})` : ''}`;
+      horario = `AO VIVO • ${homeScore} x ${awayScore}`;
       dayGroup = 'live';
     } else if (state === 'post') {
-      horario = `Encerrado • ${homeScore} x ${awayScore}`;
+      horario = `ENCERRADO • ${homeScore} x ${awayScore}`;
       dayGroup = evDayKey < todayKey ? 'yesterday' : 'finished';
     } else if (evDayKey === tomorrowKey) {
       horario = `Amanhã • ${evTime}`;
@@ -158,7 +170,7 @@ function parseEspnEvents(data: any, fallbackLeague: string): SportMatchItem[] {
       horario = `Hoje • ${evTime}`;
       dayGroup = 'today';
     } else {
-      horario = `${evDayKey.split('-').reverse().slice(0, 2).join('/')} • ${evTime}`;
+      horario = `${dayMonth} • ${evTime}`;
       dayGroup = 'other';
     }
 
@@ -185,21 +197,21 @@ function parseEspnEvents(data: any, fallbackLeague: string): SportMatchItem[] {
 }
 
 async function fetchDirectEspnFallback(): Promise<SportMatchItem[]> {
-  const datesParam = `${espnDateToken(-1)}-${espnDateToken(2)}`;
+  const datesParam = `${espnDateToken(-1)}-${espnDateToken(3)}`;
   const results = await Promise.allSettled(
     ESPN_LEAGUES_FALLBACK.map(async (lg) => {
       try {
-        const res = await fetch(
-          `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesParam}&lang=pt`
+        // Mesma estratégia direta do APK (scoreboard principal traz a rodada ativa, ex: Champions/Brasileirão/Premier)
+        const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard`);
+        if (res.ok) {
+          const parsed = parseEspnEvents(await res.json(), lg.label);
+          if (parsed.length > 0) return parsed;
+        }
+        const resDates = await fetch(
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesParam}`
         );
-        if (!res.ok) return [];
-        const data = await res.json();
-        const parsed = parseEspnEvents(data, lg.label);
-        if (parsed.length > 0) return parsed;
-        // Fallback sem parâmetro dates caso a rodada esteja espaçada
-        const res2 = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?lang=pt`);
-        if (!res2.ok) return [];
-        return parseEspnEvents(await res2.json(), lg.label);
+        if (!resDates.ok) return [];
+        return parseEspnEvents(await resDates.json(), lg.label);
       } catch {
         return [];
       }
@@ -223,7 +235,34 @@ async function fetchDirectEspnFallback(): Promise<SportMatchItem[]> {
   return Array.from(unique.values()).slice(0, 60);
 }
 
-export async function fetchSportsAgenda(): Promise<SportMatchItem[]> {
+export function getCachedSportsAgenda(): SportMatchItem[] {
+  if (memorySportsCache && memorySportsCache.items.length > 0) {
+    return memorySportsCache.items;
+  }
+  try {
+    const raw = localStorage.getItem(SPORTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+      return parsed.items;
+    }
+  } catch {}
+  return [];
+}
+
+function saveSportsCache(items: SportMatchItem[]): void {
+  if (!items || items.length === 0) return;
+  memorySportsCache = { ts: Date.now(), items };
+  try {
+    localStorage.setItem(SPORTS_CACHE_KEY, JSON.stringify({ ts: Date.now(), items }));
+  } catch {}
+}
+
+export async function fetchSportsAgenda(forceRefresh = false): Promise<SportMatchItem[]> {
+  if (!forceRefresh && memorySportsCache && Date.now() - memorySportsCache.ts < SPORTS_CACHE_TTL_MS && memorySportsCache.items.length > 0) {
+    return memorySportsCache.items;
+  }
+
   try {
     const base = resolveApiBase();
     const res = await fetch(`${base}/api/sports-agenda`);
@@ -231,11 +270,18 @@ export async function fetchSportsAgenda(): Promise<SportMatchItem[]> {
     if (res.ok && ct.includes('application/json')) {
       const data = await res.json();
       if (Array.isArray(data?.items) && data.items.length > 0) {
+        saveSportsCache(data.items);
         return data.items;
       }
     }
   } catch {}
-  return fetchDirectEspnFallback();
+
+  const direct = await fetchDirectEspnFallback();
+  if (direct.length > 0) {
+    saveSportsCache(direct);
+    return direct;
+  }
+  return getCachedSportsAgenda();
 }
 
 export async function fetchWeatherInfo(): Promise<WeatherInfo> {

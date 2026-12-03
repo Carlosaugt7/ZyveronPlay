@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { XtreamClient } from '../lib/xtream';
 import { AdultContentHelper } from '../lib/adultContent';
-import { fetchSportsAgenda, fetchWeatherInfo } from '../lib/smartFilters';
+import { fetchSportsAgenda, fetchWeatherInfo, getCachedSportsAgenda } from '../lib/smartFilters';
 import { XtreamVod, XtreamSeries, DeviceActivation, SportMatchItem, WeatherInfo } from '../types';
 import {
   Tv,
@@ -128,7 +128,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState<string>('');
   const [weather, setWeather] = useState<WeatherInfo>({ tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' });
-  const [sportsMatches, setSportsMatches] = useState<SportMatchItem[]>([]);
+  const [sportsMatches, setSportsMatches] = useState<SportMatchItem[]>(() => getCachedSportsAgenda().slice(0, 15));
   const [sportTickerIdx, setSportTickerIdx] = useState<number>(0);
 
   const network = useNetworkQuality();
@@ -249,36 +249,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         if (isMounted) setIsLoading(false);
 
-        // Atualiza contagens completas em background
-        Promise.allSettled([
-          client.getLiveStreams(),
-          client.getVodStreams(),
-          client.getSeries()
-        ]).then(([liveRes, allVodRes, allSeriesRes]) => {
-          if (!isMounted) return;
-          if (liveRes.status === 'fulfilled' && Array.isArray(liveRes.value) && liveRes.value.length > 0) {
-            setLiveCount(liveRes.value.length);
-            localStorage.setItem('zyveron_live_count', String(liveRes.value.length));
-          }
-          if (allVodRes.status === 'fulfilled' && Array.isArray(allVodRes.value) && allVodRes.value.length > 0) {
-            setVodCount(allVodRes.value.length);
-            localStorage.setItem('zyveron_vod_count', String(allVodRes.value.length));
-            if (featuredVods.length === 0) {
-              const top = deduplicateVods(allVodRes.value, 10);
-              setFeaturedVods(top);
-              try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(top)); } catch {}
+        // Atualiza contagens completas sequencialmente em background (evita saturar conexão/proxy da TV)
+        (async () => {
+          try {
+            const liveRes = await client.getLiveStreams().catch(() => null);
+            if (!isMounted) return;
+            if (Array.isArray(liveRes) && liveRes.length > 0) {
+              setLiveCount(liveRes.length);
+              try { localStorage.setItem('zyveron_live_count', String(liveRes.length)); } catch {}
             }
-          }
-          if (allSeriesRes.status === 'fulfilled' && Array.isArray(allSeriesRes.value) && allSeriesRes.value.length > 0) {
-            setSeriesCount(allSeriesRes.value.length);
-            localStorage.setItem('zyveron_series_count', String(allSeriesRes.value.length));
-            if (featuredSeries.length === 0) {
-              const top = deduplicateSeries(allSeriesRes.value, 10);
-              setFeaturedSeries(top);
-              try { localStorage.setItem('zyveron_featured_series', JSON.stringify(top)); } catch {}
+
+            const allVodRes = await client.getVodStreams().catch(() => null);
+            if (!isMounted) return;
+            if (Array.isArray(allVodRes) && allVodRes.length > 0) {
+              setVodCount(allVodRes.length);
+              try { localStorage.setItem('zyveron_vod_count', String(allVodRes.length)); } catch {}
+              setFeaturedVods((prev) => {
+                if (prev.length > 0) return prev;
+                const top = deduplicateVods(allVodRes, 10);
+                try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(top)); } catch {}
+                return top;
+              });
             }
-          }
-        });
+
+            const allSeriesRes = await client.getSeries().catch(() => null);
+            if (!isMounted) return;
+            if (Array.isArray(allSeriesRes) && allSeriesRes.length > 0) {
+              setSeriesCount(allSeriesRes.length);
+              try { localStorage.setItem('zyveron_series_count', String(allSeriesRes.length)); } catch {}
+              setFeaturedSeries((prev) => {
+                if (prev.length > 0) return prev;
+                const top = deduplicateSeries(allSeriesRes, 10);
+                try { localStorage.setItem('zyveron_featured_series', JSON.stringify(top)); } catch {}
+                return top;
+              });
+            }
+          } catch {}
+        })();
       } catch (err) {
         console.warn('[HomeView] Erro ao processar dados do catálogo:', err);
       } finally {
@@ -293,43 +300,81 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [client, reloadKey]);
 
   const handleSyncCatalog = async () => {
+    if (isSyncing) return;
     setIsSyncing(true);
-    setSyncFeedback(null);
-    onSyncContent();
+    setSyncFeedback('Sincronizando...');
+    // Limpa somente cache da Xtream localmente sem disparar reload duplo nem reconexão Firebase
+    client.clearCache();
 
+    let updatedAny = false;
     try {
-      const [streams, vods, seriesList, agenda] = await Promise.all([
-        client.getLiveStreams().catch(() => null),
-        client.getVodStreams().catch(() => null),
-        client.getSeries().catch(() => null),
-        fetchSportsAgenda().catch(() => [])
+      // 1. Atualiza Clima + Esportes + Destaques rapidamente (~1s)
+      const [weatherRes, agendaRes, vodCats, seriesCats] = await Promise.all([
+        fetchWeatherInfo().catch(() => null),
+        fetchSportsAgenda(true).catch(() => []),
+        client.getVodCategories().catch(() => []),
+        client.getSeriesCategories().catch(() => [])
       ]);
 
-      if (streams) {
-        setLiveCount(streams.length);
-        localStorage.setItem('zyveron_live_count', String(streams.length));
-      }
-      if (vods) {
-        setVodCount(vods.length);
-        localStorage.setItem('zyveron_vod_count', String(vods.length));
-        const topVods = deduplicateVods(vods, 10);
-        setFeaturedVods(topVods);
-        try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(topVods)); } catch {}
-      }
-      if (seriesList) {
-        setSeriesCount(seriesList.length);
-        localStorage.setItem('zyveron_series_count', String(seriesList.length));
-        const topSeries = deduplicateSeries(seriesList, 10);
-        setFeaturedSeries(topSeries);
-        try { localStorage.setItem('zyveron_featured_series', JSON.stringify(topSeries)); } catch {}
-      }
-      if (agenda && agenda.length > 0) {
-        setSportsMatches(agenda.slice(0, 15));
+      if (weatherRes) setWeather(weatherRes);
+      if (Array.isArray(agendaRes) && agendaRes.length > 0) {
+        setSportsMatches(agendaRes.slice(0, 15));
+        updatedAny = true;
       }
 
-      setSyncFeedback('Atualizado!');
+      const safeVodCats = (vodCats || []).filter((c) => !AdultContentHelper.isAdultCategory(c.category_name));
+      const targetVodCat = safeVodCats.find((c) => /lançamento|cinema|novidade|estreia|2026|2025/i.test(c.category_name)) || safeVodCats[0];
+      if (targetVodCat) {
+        const catVods = await client.getVodStreams(targetVodCat.category_id).catch(() => []);
+        if (Array.isArray(catVods) && catVods.length > 0) {
+          const topVods = deduplicateVods(catVods, 10);
+          if (topVods.length > 0) {
+            setFeaturedVods(topVods);
+            try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(topVods)); } catch {}
+            updatedAny = true;
+          }
+        }
+      }
+
+      const safeSeriesCats = (seriesCats || []).filter((c) => !AdultContentHelper.isAdultCategory(c.category_name));
+      const targetSeriesCat = safeSeriesCats.find((c) => /lançamento|novidade|destaque|netflix|globo|hbo/i.test(c.category_name)) || safeSeriesCats[0];
+      if (targetSeriesCat) {
+        const catSeries = await client.getSeries(targetSeriesCat.category_id).catch(() => []);
+        if (Array.isArray(catSeries) && catSeries.length > 0) {
+          const topSeries = deduplicateSeries(catSeries, 10);
+          if (topSeries.length > 0) {
+            setFeaturedSeries(topSeries);
+            try { localStorage.setItem('zyveron_featured_series', JSON.stringify(topSeries)); } catch {}
+            updatedAny = true;
+          }
+        }
+      }
+
+      // 2. Contagens completas sequenciais (só sobrescreve se retornar dados válidos > 0)
+      const streams = await client.getLiveStreams().catch(() => null);
+      if (Array.isArray(streams) && streams.length > 0) {
+        setLiveCount(streams.length);
+        try { localStorage.setItem('zyveron_live_count', String(streams.length)); } catch {}
+        updatedAny = true;
+      }
+
+      const vods = await client.getVodStreams().catch(() => null);
+      if (Array.isArray(vods) && vods.length > 0) {
+        setVodCount(vods.length);
+        try { localStorage.setItem('zyveron_vod_count', String(vods.length)); } catch {}
+        updatedAny = true;
+      }
+
+      const seriesList = await client.getSeries().catch(() => null);
+      if (Array.isArray(seriesList) && seriesList.length > 0) {
+        setSeriesCount(seriesList.length);
+        try { localStorage.setItem('zyveron_series_count', String(seriesList.length)); } catch {}
+        updatedAny = true;
+      }
+
+      setSyncFeedback(updatedAny ? 'Atualizado!' : 'Sem alterações');
     } catch {
-      setSyncFeedback('Sincronizado!');
+      setSyncFeedback(updatedAny ? 'Atualizado!' : 'Tente novamente');
     } finally {
       setIsSyncing(false);
       setTimeout(() => setSyncFeedback(null), 3500);
@@ -532,24 +577,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onMouseEnter={() => setFocusedId(0)}
             className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 0
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-gradient-to-b from-[#173068] to-[#0d193d] shadow-2xl shadow-sky-500/40'
-                : 'border border-sky-400/50 bg-gradient-to-b from-[#121e4a]/90 to-[#0b1332]/95 hover:border-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.18)]'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-[#0d193d] shadow-2xl shadow-sky-500/40'
+                : 'border border-sky-400/50 bg-[#0b1332] hover:border-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.18)]'
             }`}
           >
-            <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent opacity-90" />
-            <div className="mb-2 text-sky-300">
-              <svg viewBox="0 0 48 48" className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 drop-shadow-[0_0_12px_rgba(56,189,248,0.65)]">
-                <path d="M12 16C12 24 19 31 27 31" stroke="#E2E8F0" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-                <path d="M15 11C12 18 22 28 31 27L15 11Z" fill="#CBD5E1" />
-                <line x1="21" y1="20" x2="31" y2="10" stroke="#38BDF8" strokeWidth="2.5" strokeLinecap="round" />
-                <circle cx="32" cy="9" r="2.5" fill="#38BDF8" />
-                <path d="M16 39H28L23 31H21L16 39Z" fill="#94A3B8" />
-              </svg>
+            <img
+              src="./cards/bg-live.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 transition-opacity pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#060d24]/95 via-[#091433]/70 to-[#0a183b]/45 pointer-events-none" />
+            <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent opacity-90 z-10" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="mb-2 text-sky-300">
+                <svg viewBox="0 0 48 48" className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+                  <path d="M12 16C12 24 19 31 27 31" stroke="#E2E8F0" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+                  <path d="M15 11C12 18 22 28 31 27L15 11Z" fill="#CBD5E1" />
+                  <line x1="21" y1="20" x2="31" y2="10" stroke="#38BDF8" strokeWidth="2.5" strokeLinecap="round" />
+                  <circle cx="32" cy="9" r="2.5" fill="#38BDF8" />
+                  <path d="M16 39H28L23 31H21L16 39Z" fill="#94A3B8" />
+                </svg>
+              </div>
+              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                TV ao Vivo
+              </h3>
+              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                {liveCount > 0 ? `${liveCount} canais` : isLoading ? 'Carregando...' : 'Grade completa'}
+              </p>
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">TV ao Vivo</h3>
-            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
-              {liveCount > 0 ? `${liveCount} canais` : isLoading ? 'Carregando...' : 'Grade completa'}
-            </p>
           </button>
 
           {/* 1. FILMES */}
@@ -559,18 +615,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onMouseEnter={() => setFocusedId(1)}
             className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 1
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-violet-400/60 bg-gradient-to-b from-[#2b1f63] to-[#11153a] shadow-2xl shadow-violet-500/40'
-                : 'border border-violet-400/50 bg-gradient-to-b from-[#171b48]/90 to-[#0e1233]/95 hover:border-violet-300 shadow-[0_0_20px_rgba(167,139,250,0.18)]'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-violet-400/60 bg-[#11153a] shadow-2xl shadow-violet-500/40'
+                : 'border border-violet-400/50 bg-[#0e1233] hover:border-violet-300 shadow-[0_0_20px_rgba(167,139,250,0.18)]'
             }`}
           >
-            <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-violet-300 to-transparent opacity-90" />
-            <div className="mb-2">
-              <Film className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-slate-200 drop-shadow-[0_0_12px_rgba(167,139,250,0.65)]" />
+            <img
+              src="./cards/bg-movies.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 transition-opacity pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#080a22]/95 via-[#0e1133]/70 to-[#141740]/45 pointer-events-none" />
+            <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-violet-300 to-transparent opacity-90 z-10" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="mb-2">
+                <Film className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]" />
+              </div>
+              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                Filmes
+              </h3>
+              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                {vodCount > 0 ? `${vodCount} filmes` : 'Catálogo VOD'}
+              </p>
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Filmes</h3>
-            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
-              {vodCount > 0 ? `${vodCount} filmes` : 'Catálogo VOD'}
-            </p>
           </button>
 
           {/* 2. SÉRIES */}
@@ -580,56 +647,127 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onMouseEnter={() => setFocusedId(2)}
             className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 2
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-gradient-to-b from-[#17305c] to-[#0d1736] shadow-2xl shadow-sky-500/35'
-                : 'border border-sky-400/40 bg-gradient-to-b from-[#121c44]/90 to-[#0b1230]/95 hover:border-sky-300'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-[#0d1736] shadow-2xl shadow-sky-500/35'
+                : 'border border-sky-400/40 bg-[#0b1230] hover:border-sky-300'
             }`}
           >
-            <div className="mb-2">
-              <Tv className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-sky-300 drop-shadow-[0_0_12px_rgba(56,189,248,0.55)]" />
+            <img
+              src="./cards/bg-series.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 transition-opacity pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#070d24]/95 via-[#0a1333]/70 to-[#0e1a40]/45 pointer-events-none" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="mb-2">
+                <Tv className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-sky-300 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]" />
+              </div>
+              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                Séries
+              </h3>
+              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                {seriesCount > 0 ? `${seriesCount} séries` : 'Temporadas'}
+              </p>
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Séries</h3>
-            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
-              {seriesCount > 0 ? `${seriesCount} séries` : 'Temporadas'}
-            </p>
           </button>
 
-          {/* 3. ESPORTES (Agenda e Resultados rotativa + Ao Vivo) */}
+          {/* 3. ESPORTES — Carrossel Agenda e Resultados igual ao APK (sem background de foto) */}
           <button
             type="button"
             onClick={() => triggerAction(3)}
             onMouseEnter={() => setFocusedId(3)}
-            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 3
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-emerald-400/60 bg-gradient-to-b from-[#10382e] to-[#0b1f24] shadow-2xl shadow-emerald-500/40'
-                : 'border border-emerald-400/50 bg-gradient-to-b from-[#0e2636]/90 to-[#0a1829]/95 hover:border-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.16)]'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/70 bg-gradient-to-b from-[#0c2345] to-[#081329] shadow-2xl shadow-sky-500/40'
+                : 'border border-sky-400/50 bg-gradient-to-b from-[#0b1b36] to-[#071124] hover:border-sky-300 shadow-[0_0_20px_rgba(14,165,233,0.18)]'
             }`}
           >
-            {currentFeaturedMatch?.isLive && (
-              <span className="absolute top-2 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400 text-black text-[10px] sm:text-xs font-black">
-                <Radio className="w-3 h-3 animate-pulse" /> AO VIVO
+            {/* Topo: ⚽ Liga (pos/total) */}
+            <div className="w-full flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-200 truncate px-1">
+              <span className="truncate">
+                ⚽ {currentFeaturedMatch ? `${currentFeaturedMatch.campeonato} (${sportTickerIdx + 1}/${sportsMatches.length})` : 'Agenda e Resultados'}
               </span>
-            )}
-            <div className="mb-1.5">
-              <svg viewBox="0 0 48 48" className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 drop-shadow-[0_0_12px_rgba(52,211,153,0.55)]">
-                <circle cx="24" cy="24" r="16" fill="#F8FAFC" stroke="#334155" strokeWidth="2" />
-                <polygon points="24,15 30,20 28,28 20,28 18,20" fill="#0F172A" />
-                <line x1="24" y1="8" x2="24" y2="15" stroke="#0F172A" strokeWidth="2" />
-                <line x1="39" y1="20" x2="30" y2="20" stroke="#0F172A" strokeWidth="2" />
-                <line x1="9" y1="20" x2="18" y2="20" stroke="#0F172A" strokeWidth="2" />
-                <line x1="33" y1="36" x2="28" y2="28" stroke="#0F172A" strokeWidth="2" />
-                <line x1="15" y1="36" x2="20" y2="28" stroke="#0F172A" strokeWidth="2" />
-              </svg>
+              {currentFeaturedMatch?.isLive && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[9px] font-black shrink-0">
+                  <Radio className="w-2.5 h-2.5 animate-pulse" /> VIVO
+                </span>
+              )}
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Esportes</h3>
+
+            {/* Centro: [Escudo Casa]  VS / Placar + Pill Verde  [Escudo Fora] */}
             {currentFeaturedMatch ? (
-              <p className="text-xs sm:text-sm md:text-base text-emerald-300 font-bold mt-1 truncate max-w-full px-1">
-                {currentFeaturedMatch.isLive || currentFeaturedMatch.isFinished
-                  ? `${currentFeaturedMatch.time_casa} ${currentFeaturedMatch.placar_casa} x ${currentFeaturedMatch.placar_fora} ${currentFeaturedMatch.time_fora}`
-                  : `${currentFeaturedMatch.time_casa} x ${currentFeaturedMatch.time_fora} • ${currentFeaturedMatch.horario}`}
-              </p>
+              <div className="w-full flex items-center justify-between gap-1.5 my-1 px-1">
+                <div className="flex flex-col items-center w-[28%] min-w-0 gap-1">
+                  {currentFeaturedMatch.escudo_casa ? (
+                    <img
+                      src={currentFeaturedMatch.escudo_casa}
+                      alt={currentFeaturedMatch.time_casa}
+                      className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                      {currentFeaturedMatch.time_casa.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <span className="text-[10px] sm:text-[11px] font-black text-white uppercase truncate w-full">
+                    {currentFeaturedMatch.time_casa}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center justify-center flex-1 min-w-0">
+                  <span className="text-lg sm:text-xl font-black text-white leading-none tracking-wide">
+                    {currentFeaturedMatch.isLive || currentFeaturedMatch.isFinished
+                      ? `${currentFeaturedMatch.placar_casa} - ${currentFeaturedMatch.placar_fora}`
+                      : 'VS'}
+                  </span>
+                  <span
+                    className={`mt-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10.5px] font-black whitespace-nowrap ${
+                      currentFeaturedMatch.isLive
+                        ? 'bg-emerald-500 text-black'
+                        : currentFeaturedMatch.isFinished
+                        ? 'bg-slate-600 text-white'
+                        : 'bg-emerald-500 text-white'
+                    }`}
+                  >
+                    {currentFeaturedMatch.isLive
+                      ? 'AO VIVO'
+                      : currentFeaturedMatch.isFinished
+                      ? 'ENCERRADO'
+                      : currentFeaturedMatch.horario}
+                  </span>
+                  <span className="text-[9px] sm:text-[10px] text-sky-300 font-semibold truncate max-w-full mt-0.5">
+                    {currentFeaturedMatch.canais ? `📺 ${currentFeaturedMatch.canais}` : 'Ver Agenda ›'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center w-[28%] min-w-0 gap-1">
+                  {currentFeaturedMatch.escudo_fora ? (
+                    <img
+                      src={currentFeaturedMatch.escudo_fora}
+                      alt={currentFeaturedMatch.time_fora}
+                      className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                      {currentFeaturedMatch.time_fora.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <span className="text-[10px] sm:text-[11px] font-black text-white uppercase truncate w-full">
+                    {currentFeaturedMatch.time_fora}
+                  </span>
+                </div>
+              </div>
             ) : (
-              <p className="text-xs sm:text-sm md:text-base text-emerald-300 font-semibold mt-1">Agenda e Resultados</p>
+              <div className="flex flex-col items-center justify-center py-2">
+                <span className="text-xl sm:text-2xl font-black text-white">Esportes</span>
+                <span className="text-xs text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
+              </div>
             )}
+
+            {/* Rodapé azul estilo botão APK */}
+            <div className="w-full py-1 sm:py-1.5 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-[10.5px] sm:text-xs font-black tracking-wide transition-colors">
+              VER AGENDA COMPLETA ›
+            </div>
           </button>
 
           {/* 4. NOVELAS */}
@@ -639,76 +777,102 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onMouseEnter={() => setFocusedId(4)}
             className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 4
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-fuchsia-400/60 bg-gradient-to-b from-[#3d1757] to-[#1a103b] shadow-2xl shadow-fuchsia-500/40'
-                : 'border border-fuchsia-400/55 bg-gradient-to-b from-[#20144b]/90 to-[#120e33]/95 hover:border-fuchsia-300 shadow-[0_0_20px_rgba(217,70,239,0.2)]'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-fuchsia-400/60 bg-[#1a103b] shadow-2xl shadow-fuchsia-500/40'
+                : 'border border-fuchsia-400/55 bg-[#120e33] hover:border-fuchsia-300 shadow-[0_0_20px_rgba(217,70,239,0.2)]'
             }`}
           >
-            <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent opacity-90" />
-            <div className="mb-2">
-              {/* Ícone Máscaras Teatrais de Novelas */}
-              <svg viewBox="0 0 56 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_0_12px_rgba(232,121,249,0.6)]">
-                <path
-                  d="M8 10C15 7 25 7 31 10V23C31 32 24 38 19.5 39.5C15 38 8 32 8 23V10Z"
-                  fill="#38BDF8"
-                  stroke="#0284C7"
-                  strokeWidth="1.5"
-                />
-                <circle cx="15.5" cy="19" r="2" fill="#0F172A" />
-                <circle cx="23.5" cy="19" r="2" fill="#0F172A" />
-                <path d="M15 27C17 30 22 30 24 27" stroke="#0F172A" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-                <path
-                  d="M25 14C32 11 42 11 48 14V27C48 36 41 42 36.5 43.5C32 42 25 36 25 27V14Z"
-                  fill="#FB7185"
-                  stroke="#E11D48"
-                  strokeWidth="1.5"
-                />
-                <circle cx="32.5" cy="23" r="2" fill="#4C0519" />
-                <circle cx="40.5" cy="23" r="2" fill="#4C0519" />
-                <path d="M32 32C34 29.5 39 29.5 41 32" stroke="#4C0519" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-              </svg>
+            <img
+              src="./cards/bg-novelas.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 transition-opacity pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0e0826]/95 via-[#180f38]/70 to-[#231247]/45 pointer-events-none" />
+            <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent opacity-90 z-10" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="mb-2">
+                {/* Ícone Máscaras Teatrais de Novelas */}
+                <svg viewBox="0 0 56 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+                  <path
+                    d="M8 10C15 7 25 7 31 10V23C31 32 24 38 19.5 39.5C15 38 8 32 8 23V10Z"
+                    fill="#38BDF8"
+                    stroke="#0284C7"
+                    strokeWidth="1.5"
+                  />
+                  <circle cx="15.5" cy="19" r="2" fill="#0F172A" />
+                  <circle cx="23.5" cy="19" r="2" fill="#0F172A" />
+                  <path d="M15 27C17 30 22 30 24 27" stroke="#0F172A" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+                  <path
+                    d="M25 14C32 11 42 11 48 14V27C48 36 41 42 36.5 43.5C32 42 25 36 25 27V14Z"
+                    fill="#FB7185"
+                    stroke="#E11D48"
+                    strokeWidth="1.5"
+                  />
+                  <circle cx="32.5" cy="23" r="2" fill="#4C0519" />
+                  <circle cx="40.5" cy="23" r="2" fill="#4C0519" />
+                  <path d="M32 32C34 29.5 39 29.5 41 32" stroke="#4C0519" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+                </svg>
+              </div>
+              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                Novelas
+              </h3>
+              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                Somente novelas
+              </p>
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Novelas</h3>
-            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">Novelas e Doramas</p>
           </button>
 
-          {/* 5. MÚSICAS (Ícone exclusivo neon substitui o card inferior direito) */}
+          {/* 5. MÚSICAS */}
           <button
             type="button"
             onClick={() => triggerAction(5)}
             onMouseEnter={() => setFocusedId(5)}
             className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 5
-                ? 'scale-[1.03] border-2 border-white ring-4 ring-rose-400/60 bg-gradient-to-b from-[#4a1632] to-[#1a1230] shadow-2xl shadow-rose-500/40'
-                : 'border border-rose-400/55 bg-gradient-to-b from-[#2a1232]/90 to-[#140e29]/95 hover:border-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.18)]'
+                ? 'scale-[1.03] border-2 border-white ring-4 ring-rose-400/60 bg-[#1a1230] shadow-2xl shadow-rose-500/40'
+                : 'border border-rose-400/55 bg-[#140e29] hover:border-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.18)]'
             }`}
           >
-            <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-amber-400 to-transparent opacity-90" />
-            <div className="mb-2">
-              {/* Ícone Exclusivo Músicas (Fone + Nota Musical Neon) */}
-              <svg viewBox="0 0 52 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_0_12px_rgba(251,191,36,0.55)]">
-                <defs>
-                  <linearGradient id="zyvMusicGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#F43F5E" />
-                    <stop offset="50%" stopColor="#F59E0B" />
-                    <stop offset="100%" stopColor="#38BDF8" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M10 27V23C10 14.2 17.2 7 26 7C34.8 7 42 14.2 42 23V27"
-                  fill="none"
-                  stroke="url(#zyvMusicGrad)"
-                  strokeWidth="3.2"
-                  strokeLinecap="round"
-                />
-                <rect x="6" y="24" width="7" height="13" rx="3.5" fill="#38BDF8" />
-                <rect x="39" y="24" width="7" height="13" rx="3.5" fill="#F43F5E" />
-                <path d="M23 32V18L33 15.5V29.5" stroke="#FDE68A" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                <circle cx="20.5" cy="32.5" r="3.2" fill="#F59E0B" />
-                <circle cx="30.5" cy="30" r="3.2" fill="#F59E0B" />
-              </svg>
+            <img
+              src="./cards/bg-music.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-70 transition-opacity pointer-events-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0d081c]/95 via-[#170f2e]/70 to-[#261233]/45 pointer-events-none" />
+            <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-amber-400 to-transparent opacity-90 z-10" />
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="mb-2">
+                {/* Ícone Exclusivo Músicas (Fone + Nota Musical Neon) */}
+                <svg viewBox="0 0 52 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+                  <defs>
+                    <linearGradient id="zyvMusicGrad" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stopColor="#F43F5E" />
+                      <stop offset="50%" stopColor="#F59E0B" />
+                      <stop offset="100%" stopColor="#38BDF8" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M10 27V23C10 14.2 17.2 7 26 7C34.8 7 42 14.2 42 23V27"
+                    fill="none"
+                    stroke="url(#zyvMusicGrad)"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                  />
+                  <rect x="6" y="24" width="7" height="13" rx="3.5" fill="#38BDF8" />
+                  <rect x="39" y="24" width="7" height="13" rx="3.5" fill="#F43F5E" />
+                  <path d="M23 32V18L33 15.5V29.5" stroke="#FDE68A" strokeWidth="2.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <circle cx="20.5" cy="32.5" r="3.2" fill="#F59E0B" />
+                  <circle cx="30.5" cy="30" r="3.2" fill="#F59E0B" />
+                </svg>
+              </div>
+              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+                Músicas
+              </h3>
+              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+                Canais, lives e shows
+              </p>
             </div>
-            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Músicas</h3>
-            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">Canais, lives e shows</p>
           </button>
         </div>
 

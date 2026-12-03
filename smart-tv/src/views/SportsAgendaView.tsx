@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Calendar, Loader2, Radio, RefreshCw, Trophy, Tv } from 'lucide-react';
+import { ArrowLeft, Calendar, Home, Loader2, Radio, RefreshCw, Tv } from 'lucide-react';
 import { XtreamClient } from '../lib/xtream';
-import { fetchSportsAgenda, findLiveChannelsForMatch } from '../lib/smartFilters';
+import { fetchSportsAgenda, findLiveChannelsForMatch, getCachedSportsAgenda } from '../lib/smartFilters';
 import { SportMatchItem, XtreamStream } from '../types';
 import { Player } from '../components/Player';
 import { useSpatialNav } from '../hooks/useSpatialNav';
@@ -19,8 +19,9 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
   onBackToHome,
   onFullScreenChange
 }) => {
-  const [matches, setMatches] = useState<SportMatchItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [matches, setMatches] = useState<SportMatchItem[]>(() => getCachedSportsAgenda());
+  const [loading, setLoading] = useState(() => getCachedSportsAgenda().length === 0);
+  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<AgendaFilter>('all');
   const [focusZone, setFocusZone] = useState<'header' | 'grid'>('grid');
   const [headerIdx, setHeaderIdx] = useState<number>(0); // 0=Voltar, 1=Atualizar, 2..6=Filtros
@@ -37,15 +38,22 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
     setTimeout(() => setStatusToast((prev) => (prev === msg ? null : prev)), 4000);
   };
 
-  const loadAgenda = async () => {
-    setLoading(true);
-    const items = await fetchSportsAgenda();
-    setMatches(items);
-    setLoading(false);
+  const loadAgenda = async (force = false) => {
+    if (matches.length === 0) setLoading(true);
+    setRefreshing(true);
+    try {
+      const items = await fetchSportsAgenda(force);
+      if (items.length > 0) {
+        setMatches(items);
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
-    loadAgenda();
+    loadAgenda(false);
   }, []);
 
   const filteredMatches = useMemo(() => {
@@ -102,7 +110,8 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
 
   const headerButtons: { id: string; label: string; action: () => void }[] = [
     { id: 'back', label: 'Voltar', action: onBackToHome },
-    { id: 'refresh', label: 'Atualizar', action: loadAgenda },
+    { id: 'home', label: 'Home', action: onBackToHome },
+    { id: 'refresh', label: 'Atualizar', action: () => loadAgenda(true) },
     { id: 'f_all', label: `Todos (${matches.length})`, action: () => setFilter('all') },
     { id: 'f_live', label: `Ao Vivo (${matches.filter((m) => m.isLive).length})`, action: () => setFilter('live') },
     { id: 'f_today', label: 'Hoje', action: () => setFilter('today') },
@@ -176,30 +185,23 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
   }
 
   return (
-    <div className="w-full h-full min-h-screen bg-gradient-to-br from-[#070b1a] via-[#0d1633] to-[#081024] text-white flex flex-col p-3 sm:p-5 overflow-hidden select-none">
-      {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
-            <Trophy className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-black tracking-wide">Agenda e Resultados</h1>
-            <p className="text-[11px] sm:text-xs text-slate-300">
-              Clique em um jogo <span className="text-emerald-400 font-bold">AO VIVO</span> para abrir a transmissão; jogos encerrados e de amanhã exibem placar e horário.
-            </p>
-          </div>
-        </div>
+    <div
+      className="w-full h-full min-h-screen text-white flex flex-col p-4 sm:p-6 overflow-hidden select-none"
+      style={{
+        background:
+          'radial-gradient(circle at 20% 10%, rgba(14, 165, 233, 0.14), transparent 45%), radial-gradient(circle at 80% 80%, rgba(56, 189, 248, 0.12), transparent 45%), linear-gradient(160deg, #040914 0%, #071226 55%, #040a18 100%)'
+      }}
+    >
+      {/* Topo igual ao APK: "Agenda de Jogos (Hoje e Amanhã)" + Voltar + Home */}
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-3 shrink-0">
+        <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-sky-400">
+          Agenda de Jogos (Hoje e Amanhã)
+        </h1>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {headerButtons.map((btn, idx) => {
+        <div className="flex items-center gap-2.5">
+          {headerButtons.slice(0, 2).map((btn, idx) => {
             const isFocused = focusZone === 'header' && headerIdx === idx;
-            const isFilterSelected =
-              (btn.id === 'f_all' && filter === 'all') ||
-              (btn.id === 'f_live' && filter === 'live') ||
-              (btn.id === 'f_today' && filter === 'today') ||
-              (btn.id === 'f_tomorrow' && filter === 'tomorrow') ||
-              (btn.id === 'f_finished' && filter === 'finished');
+            const isHome = btn.id === 'home';
             return (
               <button
                 key={btn.id}
@@ -213,22 +215,61 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
                   setFocusZone('header');
                   setHeaderIdx(idx);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition flex items-center gap-1.5 cursor-pointer ${
                   isFocused
                     ? 'bg-emerald-400 text-black ring-2 ring-white scale-105 shadow-lg'
-                    : isFilterSelected
-                    ? 'bg-sky-500/25 text-sky-300 border border-sky-400/60'
-                    : 'bg-slate-800/90 text-slate-200 border border-slate-700 hover:bg-slate-700'
+                    : isHome
+                    ? 'bg-sky-600 hover:bg-sky-500 text-white border border-sky-400'
+                    : 'bg-[#1e293b] hover:bg-slate-700 text-white border border-slate-600/80'
                 }`}
               >
                 {btn.id === 'back' && <ArrowLeft className="w-3.5 h-3.5" />}
-                {btn.id === 'refresh' && <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                {btn.id === 'home' && <Home className="w-3.5 h-3.5" />}
                 <span>{btn.label}</span>
               </button>
             );
           })}
         </div>
       </header>
+
+      {/* Filtros rápidos + Atualizar */}
+      <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-800/80 shrink-0">
+        {headerButtons.slice(2).map((btn, sliceIdx) => {
+          const idx = sliceIdx + 2;
+          const isFocused = focusZone === 'header' && headerIdx === idx;
+          const isFilterSelected =
+            (btn.id === 'f_all' && filter === 'all') ||
+            (btn.id === 'f_live' && filter === 'live') ||
+            (btn.id === 'f_today' && filter === 'today') ||
+            (btn.id === 'f_tomorrow' && filter === 'tomorrow') ||
+            (btn.id === 'f_finished' && filter === 'finished');
+          return (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => {
+                setFocusZone('header');
+                setHeaderIdx(idx);
+                btn.action();
+              }}
+              onMouseEnter={() => {
+                setFocusZone('header');
+                setHeaderIdx(idx);
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                isFocused
+                  ? 'bg-emerald-400 text-black ring-2 ring-white scale-105 shadow-lg'
+                  : isFilterSelected
+                  ? 'bg-sky-500/25 text-sky-300 border border-sky-400/70'
+                  : 'bg-[#0d182e] text-slate-300 border border-slate-700/80 hover:border-sky-400/50 hover:text-white'
+              }`}
+            >
+              {btn.id === 'refresh' && <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />}
+              <span>{btn.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
       {/* Banner de Status/Aviso */}
       {statusToast && (
@@ -238,22 +279,38 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
         </div>
       )}
 
-      {/* Grid de Partidas */}
+      {/* Grid 3 colunas estilo APK Zyveron Plus */}
       <div className="flex-1 overflow-y-auto pt-3 custom-scrollbar">
         {loading ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-300 gap-3">
             <Loader2 className="w-10 h-10 text-emerald-400 animate-spin" />
-            <span className="text-sm font-medium">Carregando jogos ao vivo, encerrados e de amanhã...</span>
+            <span className="text-sm font-medium">Carregando jogos ao vivo, encerrados e próximos confrontos...</span>
           </div>
         ) : filteredMatches.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-2">
+          <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-3">
             <Calendar className="w-10 h-10 text-slate-500" />
             <p className="text-sm font-semibold">Nenhum jogo encontrado para este filtro no momento.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('all');
+                loadAgenda(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+            >
+              Mostrar Todos / Atualizar Agenda
+            </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pb-6">
             {filteredMatches.map((m, idx) => {
               const isFocused = focusZone === 'grid' && selectedMatchIdx === idx;
+              const statusText = m.isLive
+                ? `AO VIVO • ${m.placar_casa} x ${m.placar_fora}`
+                : m.isFinished
+                ? `ENCERRADO • ${m.placar_casa} x ${m.placar_fora}`
+                : m.horario;
+
               return (
                 <button
                   key={m.id}
@@ -267,68 +324,55 @@ export const SportsAgendaView: React.FC<SportsAgendaViewProps> = ({
                     setFocusZone('grid');
                     setSelectedMatchIdx(idx);
                   }}
-                  className={`rounded-2xl p-3.5 text-left transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${
+                  className={`rounded-2xl px-4 py-3.5 transition-all cursor-pointer flex flex-col justify-between gap-2.5 text-center ${
                     isFocused
-                      ? 'bg-gradient-to-br from-[#16294b] to-[#0f1d38] border-2 border-white ring-2 ring-emerald-400 scale-[1.02] shadow-2xl'
+                      ? 'bg-[#122447] border-2 border-white ring-2 ring-sky-400 scale-[1.02] shadow-2xl'
                       : m.isLive
-                      ? 'bg-[#101c34]/95 border border-emerald-500/40 hover:border-emerald-400'
-                      : 'bg-[#11172a]/90 border border-slate-700/70 hover:border-slate-500'
+                      ? 'bg-[#0a162d]/95 border border-emerald-400/55 hover:border-emerald-300 shadow-[0_0_20px_rgba(16,185,129,0.14)]'
+                      : 'bg-[#091224]/95 border border-sky-400/25 hover:border-sky-400/70'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-sky-300 truncate">{m.campeonato}</span>
-                    {m.isLive ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-black text-[10px] font-black shrink-0">
-                        <Radio className="w-3 h-3 animate-pulse" /> AO VIVO
-                      </span>
-                    ) : m.isFinished ? (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-700/80 text-slate-300 text-[10px] font-bold shrink-0">
-                        ENCERRADO
-                      </span>
+                  {/* Linha superior: Campeonato • 📺 Canais */}
+                  <div className="w-full flex items-center justify-center gap-1.5 text-[11px] sm:text-xs text-sky-300/90 font-medium truncate">
+                    <span className="truncate">
+                      {m.campeonato}
+                      {m.canais ? ` • 📺 ${m.canais}` : ''}
+                    </span>
+                  </div>
+
+                  {/* Linha central: [Escudo Casa] Time A x Time B [Escudo Fora] */}
+                  <div className="w-full flex items-center justify-between gap-2 py-0.5">
+                    {m.escudo_casa ? (
+                      <img src={m.escudo_casa} alt={m.time_casa} className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0" />
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold shrink-0">
-                        {m.isTomorrow ? 'AMANHÃ' : 'HOJE'}
-                      </span>
+                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold shrink-0">
+                        {m.time_casa.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+
+                    <span className="text-xs sm:text-sm md:text-base font-black text-white truncate px-1 flex-1 text-center">
+                      {m.time_casa} x {m.time_fora}
+                    </span>
+
+                    {m.escudo_fora ? (
+                      <img src={m.escudo_fora} alt={m.time_fora} className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0" />
+                    ) : (
+                      <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold shrink-0">
+                        {m.time_fora.slice(0, 2).toUpperCase()}
+                      </div>
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 py-1">
-                    <div className="flex flex-col items-center w-2/5 text-center gap-1">
-                      {m.escudo_casa ? (
-                        <img src={m.escudo_casa} alt={m.time_casa} className="w-9 h-9 object-contain" />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
-                          {m.time_casa.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                      <span className="text-xs font-bold text-white truncate w-full">{m.time_casa}</span>
-                    </div>
-
-                    <div className="flex flex-col items-center justify-center">
-                      <span className="text-lg sm:text-xl font-black text-white font-mono">
-                        {m.isLive || m.isFinished ? `${m.placar_casa} - ${m.placar_fora}` : 'VS'}
-                      </span>
-                      <span className="text-[10px] text-slate-300 font-semibold text-center">{m.horario}</span>
-                    </div>
-
-                    <div className="flex flex-col items-center w-2/5 text-center gap-1">
-                      {m.escudo_fora ? (
-                        <img src={m.escudo_fora} alt={m.time_fora} className="w-9 h-9 object-contain" />
-                      ) : (
-                        <div className="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
-                          {m.time_fora.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                      <span className="text-xs font-bold text-white truncate w-full">{m.time_fora}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-800/80 text-[10.5px]">
-                    <span className="text-slate-300 truncate">
-                      {m.canais ? `📺 ${m.canais}` : m.isLive ? '📺 Transmissão ao vivo' : 'Horário de Brasília'}
+                  {/* Linha inferior em verde esmeralda igual ao APK */}
+                  <div className="w-full flex items-center justify-center gap-2 text-xs sm:text-sm font-extrabold">
+                    {m.isLive && <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse shrink-0" />}
+                    <span className={m.isFinished ? 'text-slate-300' : 'text-emerald-400'}>
+                      {statusText}
                     </span>
                     {m.isLive && (
-                      <span className="text-emerald-400 font-bold shrink-0">Assistir [OK] ›</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                        Assistir ›
+                      </span>
                     )}
                   </div>
                 </button>

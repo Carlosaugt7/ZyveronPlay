@@ -73,11 +73,11 @@ async function loadEspnAgendaItems() {
   const requests = ESPN_LEAGUES.map(async (lg) => {
     const fetchEvents = async (withDateRange) => {
       const url = withDateRange
-        ? `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesRange}&lang=pt`
-        : `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?lang=pt`;
+        ? `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesRange}`
+        : `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard`;
       const r = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 ZyveronSmartTV/2.0', 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(7000)
+        signal: AbortSignal.timeout(8000)
       });
       if (!r.ok) return { events: [], data: null };
       const data = await r.json();
@@ -86,9 +86,10 @@ async function loadEspnAgendaItems() {
     };
 
     try {
-      let { events, data } = await fetchEvents(true);
+      // Consulta primeiro o scoreboard principal da rodada (mesmo padrão do APK Zyveron Plus)
+      let { events, data } = await fetchEvents(false);
       if (events.length === 0) {
-        ({ events, data } = await fetchEvents(false));
+        ({ events, data } = await fetchEvents(true));
       }
       const leagueTitle = data?.leagues?.[0]?.shortName || data?.leagues?.[0]?.name || lg.label;
 
@@ -282,13 +283,14 @@ const server = http.createServer(async (req, res) => {
         upstreamHeaders['Range'] = req.headers.range;
       }
 
+      const upstreamTimeoutMs = isMediaTarget ? 25000 : 55000;
       let upstreamRes;
       try {
         upstreamRes = await fetch(target, {
           method: req.method === 'HEAD' ? 'HEAD' : 'GET',
           headers: upstreamHeaders,
           redirect: 'follow',
-          signal: AbortSignal.timeout(25000)
+          signal: AbortSignal.timeout(upstreamTimeoutMs)
         });
       } catch (fetchErr) {
         // Se a chamada falhou com UA padrão, tenta com o alternativo
@@ -299,7 +301,7 @@ const server = http.createServer(async (req, res) => {
           method: req.method === 'HEAD' ? 'HEAD' : 'GET',
           headers: upstreamHeaders,
           redirect: 'follow',
-          signal: AbortSignal.timeout(25000)
+          signal: AbortSignal.timeout(upstreamTimeoutMs)
         });
       }
 

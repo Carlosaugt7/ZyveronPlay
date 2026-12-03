@@ -141,7 +141,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                 title: s.name,
                 poster: s.cover,
                 categoryId: `series:${s.category_id}`,
-                categoryName: cname || 'Novelas e Doramas',
+                categoryName: cname || 'Novelas',
                 ext: 'mp4',
                 rating: s.rating
               });
@@ -198,7 +198,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
     if (isNovelas) {
       return [
         { id: 'all', label: 'Todas' },
-        { id: 'series', label: 'Novelas & Doramas' },
+        { id: 'series', label: 'Novelas (Séries)' },
         { id: 'vod', label: 'Filmes de Novelas' },
         { id: 'live', label: 'Novelas 24h' }
       ];
@@ -556,11 +556,11 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-black tracking-wide">
-              {isNovelas ? 'Novelas & Doramas' : 'Músicas, Lives & Shows'}
+              {isNovelas ? 'Novelas' : 'Músicas, Lives & Shows'}
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-300">
               {isNovelas
-                ? 'Apenas Novelas e Doramas organizados por categoria • Segure OK para favoritar'
+                ? 'Apenas Novelas organizadas por categoria • Segure OK para favoritar'
                 : 'Apenas canais de música, shows e lives sem anúncios • Segure OK para favoritar'}
             </p>
           </div>
@@ -692,7 +692,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
             <div className="h-full flex flex-col items-center justify-center text-slate-300 gap-3">
               <Loader2 className="w-10 h-10 text-sky-400 animate-spin" />
               <span className="text-sm font-semibold">
-                {isNovelas ? 'Organizando Novelas, Doramas e Shorts...' : 'Organizando Canais de Música, Lives e Shows...'}
+                {isNovelas ? 'Organizando Novelas...' : 'Organizando Canais de Música, Lives e Shows...'}
               </span>
             </div>
           ) : displayedItems.length === 0 ? (
@@ -777,7 +777,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
         </section>
       </div>
 
-      {/* Modal de Episódios (para Séries / Doramas dentro de Novelas) */}
+      {/* Modal de Episódios (para Novelas) */}
       {selectedSeries && (
         <div
           className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
@@ -865,7 +865,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       {/* Modal de Pesquisa com teclado virtual para TV */}
       <TvSearchModal
         isOpen={isSearchOpen}
-        title={isNovelas ? 'Pesquisar Novelas, Doramas & Shorts' : 'Pesquisar Músicas, Lives & Shows'}
+        title={isNovelas ? 'Pesquisar Novelas' : 'Pesquisar Músicas, Lives & Shows'}
         initialQuery={searchQuery}
         totalResultsCount={displayedItems.length}
         onSearch={(q) => {

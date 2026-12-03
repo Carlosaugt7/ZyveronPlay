@@ -183,24 +183,11 @@ export default function App() {
     setContentReloadKey((prev) => prev + 1);
   };
 
-  // Sincroniza o catálogo, limpa o cache em memória e revalida os dados no Firestore
+  // Sincroniza o catálogo limpando o cache em memória da Xtream sem desconectar o Firestore nem zerar fallback local
   const handleSyncContent = () => {
-    // 1. Limpa o cache em memória do cliente Xtream
     if (xtreamClient) {
       xtreamClient.clearCache();
     }
-
-    // 2. Limpa dados em cache de contagem no localStorage
-    localStorage.removeItem('zyveron_live_count');
-    localStorage.removeItem('zyveron_vod_count');
-    localStorage.removeItem('zyveron_series_count');
-    localStorage.removeItem('zyveron_featured_vods');
-    localStorage.removeItem('zyveron_featured_series');
-
-    // 3. Força revalidação no Firestore (re-executa listener para buscar 2ª lista ou alterações de DNS/servidor)
-    setAuthReloadKey((prev) => prev + 1);
-
-    // 4. Incrementa contentReloadKey para re-executar as buscas das views
     setContentReloadKey((prev) => prev + 1);
   };
 

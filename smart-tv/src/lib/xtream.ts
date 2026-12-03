@@ -191,7 +191,10 @@ export class XtreamClient {
       const proxyBase = this.getProxyBase();
       const proxyUrl = `${proxyBase}?url=${encodeURIComponent(fallbackTarget)}`;
 
-      const proxyTimeout = createAbortTimeout(25000);
+      const isFullListAction =
+        !extraParams.category_id &&
+        (action === 'get_live_streams' || action === 'get_vod_streams' || action === 'get_series');
+      const proxyTimeout = createAbortTimeout(isFullListAction ? 60000 : 28000);
       try {
         const proxyOpts: RequestInit = {
           method: 'GET',
