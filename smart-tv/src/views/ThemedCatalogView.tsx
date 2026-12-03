@@ -13,7 +13,12 @@ import {
   X
 } from 'lucide-react';
 import { XtreamClient } from '../lib/xtream';
-import { isMusicMatch, isNovelaMatch } from '../lib/smartFilters';
+import {
+  isMusicCategoryMatch,
+  isMusicMatch,
+  isNovelaCategoryMatch,
+  isNovelaMatch
+} from '../lib/smartFilters';
 import { getFavorites, getRecent, addRecent, toggleFavorite } from '../lib/storage';
 import {
   XtreamCategory,
@@ -64,8 +69,16 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
 }) => {
   const isNovelas = mode === 'novelas';
   const [loading, setLoading] = useState(true);
-  const [sourceTab, setSourceTab] = useState<SourceTab>('all');
+  // Espelha exatamente o APK Zyveron Plus:
+  // - Novelas inicia em 'Novelas (Séries)' (VodActivity)
+  // - Músicas inicia direto em Canais Ao Vivo (LiveTvActivity filter="music")
+  const [sourceTab, setSourceTab] = useState<SourceTab>(() => (isNovelas ? 'series' : 'live'));
   const [allItems, setAllItems] = useState<UnifiedItem[]>([]);
+  const [rawCategories, setRawCategories] = useState<{
+    series: XtreamCategory[];
+    vod: XtreamCategory[];
+    live: XtreamCategory[];
+  }>({ series: [], vod: [], live: [] });
   const [selectedCatId, setSelectedCatId] = useState<string>('__all__');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -100,10 +113,19 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
   } | null>(null);
 
   useEffect(() => {
+    setSourceTab(isNovelas ? 'series' : 'live');
+    setSelectedCatId('__all__');
+    setSearchQuery('');
+    setCatFocusIdx(0);
+    setGridFocusIdx(0);
+  }, [isNovelas]);
+
+  useEffect(() => {
     let active = true;
     const loadCatalog = async () => {
       setLoading(true);
       try {
+        // Músicas no APK Zyveron Plus carrega APENAS Live TV (LiveTvActivity filter="music"), evitando categorias de filmes/séries
         const [
           liveCatsRes,
           liveStreamsRes,
@@ -114,8 +136,8 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
         ] = await Promise.all([
           client.getLiveCategories().catch(() => [] as XtreamCategory[]),
           client.getLiveStreams().catch(() => [] as XtreamStream[]),
-          client.getVodCategories().catch(() => [] as XtreamCategory[]),
-          client.getVodStreams().catch(() => [] as XtreamVod[]),
+          isNovelas ? client.getVodCategories().catch(() => [] as XtreamCategory[]) : Promise.resolve([] as XtreamCategory[]),
+          isNovelas ? client.getVodStreams().catch(() => [] as XtreamVod[]) : Promise.resolve([] as XtreamVod[]),
           isNovelas ? client.getSeriesCategories().catch(() => [] as XtreamCategory[]) : Promise.resolve([] as XtreamCategory[]),
           isNovelas ? client.getSeries().catch(() => [] as XtreamSeries[]) : Promise.resolve([] as XtreamSeries[])
         ]);
@@ -127,6 +149,12 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
         const liveCatMap = new Map(liveCatsRes.map((c) => [c.category_id, c.category_name]));
         const vodCatMap = new Map(vodCatsRes.map((c) => [c.category_id, c.category_name]));
         const seriesCatMap = new Map(seriesCatsRes.map((c) => [c.category_id, c.category_name]));
+
+        setRawCategories({
+          series: seriesCatsRes,
+          vod: vodCatsRes,
+          live: liveCatsRes
+        });
 
         const list: UnifiedItem[] = [];
 
@@ -147,24 +175,24 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               });
             }
           });
-        }
 
-        vodStreamsRes.forEach((v) => {
-          const cname = vodCatMap.get(v.category_id) || '';
-          if (matcher(cname, v.name)) {
-            list.push({
-              key: `vod-${v.stream_id}`,
-              kind: 'vod',
-              id: v.stream_id,
-              title: v.name,
-              poster: v.stream_icon,
-              categoryId: `vod:${v.category_id}`,
-              categoryName: cname || (isNovelas ? 'Novelas VOD' : 'Shows & Lives'),
-              ext: v.container_extension || 'mp4',
-              rating: v.rating
-            });
-          }
-        });
+          vodStreamsRes.forEach((v) => {
+            const cname = vodCatMap.get(v.category_id) || '';
+            if (matcher(cname, v.name)) {
+              list.push({
+                key: `vod-${v.stream_id}`,
+                kind: 'vod',
+                id: v.stream_id,
+                title: v.name,
+                poster: v.stream_icon,
+                categoryId: `vod:${v.category_id}`,
+                categoryName: cname || 'Novelas (VOD)',
+                ext: v.container_extension || 'mp4',
+                rating: v.rating
+              });
+            }
+          });
+        }
 
         liveStreamsRes.forEach((l) => {
           const cname = liveCatMap.get(l.category_id) || '';
@@ -176,7 +204,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               title: l.name,
               poster: l.stream_icon,
               categoryId: `live:${l.category_id}`,
-              categoryName: cname || (isNovelas ? 'Novelas 24h' : 'Canais de Música'),
+              categoryName: cname || (isNovelas ? 'Canais de Novela' : 'Músicas e Shows'),
               ext: 'm3u8'
             });
           }
@@ -197,23 +225,19 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
   const tabOptions: { id: SourceTab; label: string }[] = useMemo(() => {
     if (isNovelas) {
       return [
-        { id: 'all', label: 'Todas' },
         { id: 'series', label: 'Novelas (Séries)' },
-        { id: 'vod', label: 'Filmes de Novelas' },
-        { id: 'live', label: 'Novelas 24h' }
+        { id: 'vod', label: 'Novelas (VOD)' },
+        { id: 'live', label: 'Canais de Novela' }
       ];
     }
-    return [
-      { id: 'all', label: 'Todos' },
-      { id: 'live', label: 'Canais de Música' },
-      { id: 'vod', label: 'Shows & Lives VOD' }
-    ];
+    // Em Músicas (igual LiveTvActivity filter="music"), exibe direto os Canais de Música sem abas extras
+    return [];
   }, [isNovelas]);
 
   const tabItems = useMemo(() => {
-    if (sourceTab === 'all') return allItems;
+    if (!isNovelas) return allItems.filter((it) => it.kind === 'live');
     return allItems.filter((it) => it.kind === sourceTab);
-  }, [allItems, sourceTab]);
+  }, [allItems, sourceTab, isNovelas]);
 
   const favSets = useMemo(() => {
     void favTick;
@@ -251,24 +275,64 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
 
   const categories = useMemo<CatEntry[]>(() => {
     const favCount = tabItems.filter((it) => favSets[it.kind].has(it.id)).length;
-    const catCounter = new Map<string, { label: string; count: number }>();
+    const catCountMap = new Map<string, number>();
     tabItems.forEach((it) => {
-      const cur = catCounter.get(it.categoryId);
-      if (cur) cur.count += 1;
-      else catCounter.set(it.categoryId, { label: it.categoryName, count: 1 });
+      catCountMap.set(it.categoryId, (catCountMap.get(it.categoryId) || 0) + 1);
     });
 
-    const dynamicCats: CatEntry[] = Array.from(catCounter.entries())
-      .map(([id, v]) => ({ id, label: v.label, count: v.count }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+    // Mesma lógica do VodActivity / LiveTvActivity no APK Zyveron Plus:
+    // só lista categorias cujo PRÓPRIO nome pertence ao módulo (sem arrastar pastas genéricas de filmes/canais!)
+    let dynamicCats: CatEntry[] = [];
+    if (isNovelas) {
+      const activeKind = sourceTab === 'vod' || sourceTab === 'live' ? sourceTab : 'series';
+      const sourceCats = rawCategories[activeKind];
+      const matchedCats = sourceCats.filter((c) => isNovelaCategoryMatch(c.category_name));
+      dynamicCats = matchedCats
+        .map((c) => {
+          const cid = `${activeKind}:${c.category_id}`;
+          return { id: cid, label: c.category_name, count: catCountMap.get(cid) || 0 };
+        })
+        .filter((c) => c.count > 0);
+    } else {
+      const strictMusicCats = rawCategories.live.filter((c) => isMusicCategoryMatch(c.category_name));
+      if (strictMusicCats.length > 0) {
+        dynamicCats = strictMusicCats
+          .map((c) => {
+            const cid = `live:${c.category_id}`;
+            return { id: cid, label: c.category_name, count: catCountMap.get(cid) || 0 };
+          })
+          .filter((c) => c.count > 0);
+      } else {
+        // Fallback só caso o provedor não possua nenhuma pasta nomeada Música/Shows/Rádio
+        const seen = new Map<string, CatEntry>();
+        tabItems.forEach((it) => {
+          const cur = seen.get(it.categoryId);
+          if (cur) cur.count += 1;
+          else seen.set(it.categoryId, { id: it.categoryId, label: it.categoryName, count: 1 });
+        });
+        dynamicCats = Array.from(seen.values());
+      }
+    }
 
-    return [
-      { id: '__all__', label: isNovelas ? 'Todas as Novelas' : 'Todas as Músicas', count: tabItems.length },
-      { id: '__fav__', label: '⭐ Favoritos', count: favCount },
-      { id: '__continue__', label: '⏱ Continuar Assistindo', count: continueItems.length },
-      ...dynamicCats
+    const allLabel = !isNovelas
+      ? 'Todas as Músicas e Shows'
+      : sourceTab === 'live'
+      ? 'Todos os Canais de Novela'
+      : sourceTab === 'vod'
+      ? 'Todas Novelas (VOD)'
+      : 'Todas as Novelas';
+
+    const baseList: CatEntry[] = [
+      { id: '__all__', label: allLabel, count: tabItems.length },
+      { id: '__fav__', label: '⭐ Favoritos', count: favCount }
     ];
-  }, [tabItems, favSets, continueItems.length, isNovelas]);
+
+    if (isNovelas && sourceTab !== 'live') {
+      baseList.push({ id: '__continue__', label: '⏱ Continuar Assistindo', count: continueItems.length });
+    }
+
+    return [...baseList, ...dynamicCats];
+  }, [tabItems, favSets, continueItems.length, isNovelas, sourceTab, rawCategories]);
 
   const displayedItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -556,12 +620,12 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-black tracking-wide">
-              {isNovelas ? 'Novelas' : 'Músicas, Lives & Shows'}
+              {isNovelas ? 'Novelas' : 'Música, Shows & Lives'}
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-300">
               {isNovelas
                 ? 'Apenas Novelas organizadas por categoria • Segure OK para favoritar'
-                : 'Apenas canais de música, shows e lives sem anúncios • Segure OK para favoritar'}
+                : 'Apenas canais de música, shows e lives • Segure OK para favoritar'}
             </p>
           </div>
         </div>

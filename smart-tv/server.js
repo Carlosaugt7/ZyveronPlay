@@ -169,12 +169,14 @@ async function loadEspnAgendaItems() {
   const settled = await Promise.all(requests);
   const merged = settled.flat();
 
-  // Ordena: Ao Vivo -> Hoje agendado -> Amanhã -> Encerrados recentes
+  // Ordena exatamente como PanelApi.kt do APK Zyveron Plus:
+  // 0=AO VIVO, 1=Hoje pré-jogo, 2=Hoje encerrado, 3=Amanhã/Próximos, 4=Encerrados anteriores
   const rank = (m) => {
     if (m.isLive) return 0;
-    if (!m.isFinished && !m.isTomorrow) return 1;
-    if (m.isTomorrow) return 2;
-    return 3;
+    if (!m.isFinished && m.dayGroup === 'today') return 1;
+    if (m.isFinished && m.dayGroup === 'finished') return 2;
+    if (!m.isFinished) return 3;
+    return 4;
   };
   merged.sort((a, b) => rank(a) - rank(b) || a.epochMs - b.epochMs);
 

@@ -28,6 +28,15 @@ const MUSIC_ITEM_STRONG_KEYWORDS = [
   'live show', 'ao vivo show'
 ];
 
+export function isNovelaCategoryMatch(catName: string): boolean {
+  if (AdultContentHelper.isAdultCategory(catName)) return false;
+  const c = (catName || '').toLowerCase();
+  if (NOVELA_BLOCKED_KEYWORDS.some((kw) => c.includes(kw))) {
+    return false;
+  }
+  return c.includes('novela');
+}
+
 export function isNovelaMatch(catName: string, itemName: string = ''): boolean {
   if (AdultContentHelper.isAdultCategory(catName) || AdultContentHelper.isAdultCategory(itemName)) {
     return false;
@@ -39,6 +48,18 @@ export function isNovelaMatch(catName: string, itemName: string = ''): boolean {
   }
   // Exige correspondência explícita com novela / telenovela (cobre novelas turcas, mexicanas, brasileiras, 24h, etc.)
   return c.includes('novela') || n.includes('novela') || /\bcanal viva\b/i.test(n);
+}
+
+export function isMusicCategoryMatch(catName: string): boolean {
+  if (AdultContentHelper.isAdultCategory(catName) || isInternationalCategory(catName)) {
+    return false;
+  }
+  const c = (catName || '').toLowerCase();
+  if (!c || c === 'live' || c === 'live tv' || c === 'tv ao vivo') return false;
+  if (MUSIC_CAT_BLOCKED.some((kw) => c.includes(kw))) {
+    return false;
+  }
+  return MUSIC_CAT_KEYWORDS.some((kw) => c.includes(kw));
 }
 
 export function isMusicMatch(catName: string, itemName: string = ''): boolean {
@@ -225,7 +246,14 @@ async function fetchDirectEspnFallback(): Promise<SportMatchItem[]> {
     }
   });
 
-  const rank = (m: SportMatchItem) => (m.isLive ? 0 : !m.isFinished && !m.isTomorrow ? 1 : m.isTomorrow ? 2 : 3);
+  // Mesma prioridade do PanelApi.kt do APK Zyveron Plus: 0=AO VIVO, 1=Hoje pré, 2=Hoje encerrado, 3=Próximos, 4=Encerrados anteriores
+  const rank = (m: SportMatchItem) => {
+    if (m.isLive) return 0;
+    if (!m.isFinished && m.dayGroup === 'today') return 1;
+    if (m.isFinished && m.dayGroup === 'finished') return 2;
+    if (!m.isFinished) return 3;
+    return 4;
+  };
   merged.sort((a, b) => rank(a) - rank(b) || a.epochMs - b.epochMs);
 
   const unique = new Map<string, SportMatchItem>();
