@@ -249,43 +249,54 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         if (isMounted) setIsLoading(false);
 
-        // Atualiza contagens completas sequencialmente em background (evita saturar conexão/proxy da TV)
-        (async () => {
-          try {
-            const liveRes = await client.getLiveStreams().catch(() => null);
-            if (!isMounted) return;
-            if (Array.isArray(liveRes) && liveRes.length > 0) {
-              setLiveCount(liveRes.length);
-              try { localStorage.setItem('zyveron_live_count', String(liveRes.length)); } catch {}
-            }
+        // Só baixa as listas completas (30-50 MB) em background se o cache de contagens ainda estiver vazio
+        // ou após reloadKey explícito; evita saturar a conexão IPTV quando o usuário entra direto nos canais
+        const hasCachedCounts =
+          Number(localStorage.getItem('zyveron_live_count') || '0') > 0 &&
+          Number(localStorage.getItem('zyveron_vod_count') || '0') > 0 &&
+          Number(localStorage.getItem('zyveron_series_count') || '0') > 0;
 
-            const allVodRes = await client.getVodStreams().catch(() => null);
-            if (!isMounted) return;
-            if (Array.isArray(allVodRes) && allVodRes.length > 0) {
-              setVodCount(allVodRes.length);
-              try { localStorage.setItem('zyveron_vod_count', String(allVodRes.length)); } catch {}
-              setFeaturedVods((prev) => {
-                if (prev.length > 0) return prev;
-                const top = deduplicateVods(allVodRes, 10);
-                try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(top)); } catch {}
-                return top;
-              });
-            }
+        if (!hasCachedCounts || reloadKey > 0) {
+          (async () => {
+            try {
+              await new Promise((r) => setTimeout(r, 1200));
+              if (!isMounted) return;
 
-            const allSeriesRes = await client.getSeries().catch(() => null);
-            if (!isMounted) return;
-            if (Array.isArray(allSeriesRes) && allSeriesRes.length > 0) {
-              setSeriesCount(allSeriesRes.length);
-              try { localStorage.setItem('zyveron_series_count', String(allSeriesRes.length)); } catch {}
-              setFeaturedSeries((prev) => {
-                if (prev.length > 0) return prev;
-                const top = deduplicateSeries(allSeriesRes, 10);
-                try { localStorage.setItem('zyveron_featured_series', JSON.stringify(top)); } catch {}
-                return top;
-              });
-            }
-          } catch {}
-        })();
+              const liveRes = await client.getLiveStreams().catch(() => null);
+              if (!isMounted) return;
+              if (Array.isArray(liveRes) && liveRes.length > 0) {
+                setLiveCount(liveRes.length);
+                try { localStorage.setItem('zyveron_live_count', String(liveRes.length)); } catch {}
+              }
+
+              const allVodRes = await client.getVodStreams().catch(() => null);
+              if (!isMounted) return;
+              if (Array.isArray(allVodRes) && allVodRes.length > 0) {
+                setVodCount(allVodRes.length);
+                try { localStorage.setItem('zyveron_vod_count', String(allVodRes.length)); } catch {}
+                setFeaturedVods((prev) => {
+                  if (prev.length > 0) return prev;
+                  const top = deduplicateVods(allVodRes, 10);
+                  try { localStorage.setItem('zyveron_featured_vods', JSON.stringify(top)); } catch {}
+                  return top;
+                });
+              }
+
+              const allSeriesRes = await client.getSeries().catch(() => null);
+              if (!isMounted) return;
+              if (Array.isArray(allSeriesRes) && allSeriesRes.length > 0) {
+                setSeriesCount(allSeriesRes.length);
+                try { localStorage.setItem('zyveron_series_count', String(allSeriesRes.length)); } catch {}
+                setFeaturedSeries((prev) => {
+                  if (prev.length > 0) return prev;
+                  const top = deduplicateSeries(allSeriesRes, 10);
+                  try { localStorage.setItem('zyveron_featured_series', JSON.stringify(top)); } catch {}
+                  return top;
+                });
+              }
+            } catch {}
+          })();
+        }
       } catch (err) {
         console.warn('[HomeView] Erro ao processar dados do catálogo:', err);
       } finally {

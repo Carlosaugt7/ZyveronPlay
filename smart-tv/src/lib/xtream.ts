@@ -212,15 +212,20 @@ export class XtreamClient {
 
         const rawText = await proxyResponse.text();
         let data: any;
+        let parsedOk = false;
         try {
           data = JSON.parse(rawText);
+          parsedOk = true;
         } catch (parseErr) {
           console.warn(`[Xtream] Resposta proxy não-JSON para ${action}:`, rawText.slice(0, 120));
-          // Se for lista, retorna array vazio para não quebrar a interface
+          // Retorna array vazio sem salvar no cache para permitir nova tentativa imediata
           data = (action.includes('categories') || action.includes('streams') || action === 'get_series') ? [] : {};
         }
 
-        this.cache.set(cacheKey, { data, timestamp: Date.now() });
+        const isListEndpoint = action.includes('categories') || action.includes('streams') || action === 'get_series';
+        if (parsedOk && (!isListEndpoint || (Array.isArray(data) && data.length > 0))) {
+          this.cache.set(cacheKey, { data, timestamp: Date.now() });
+        }
         return data as T;
       } catch (proxyErr: any) {
         console.error(`[Xtream] Falha total ao consultar ${action}:`, proxyErr?.message || proxyErr);

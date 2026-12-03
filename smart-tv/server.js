@@ -285,52 +285,86 @@ const server = http.createServer(async (req, res) => {
         upstreamHeaders['Range'] = req.headers.range;
       }
 
-      const upstreamTimeoutMs = isMediaTarget ? 25000 : 55000;
+      // Controle de cancelamento quando o cliente fechar a aba, trocar de canal ou cancelar requisição
+      let clientClosed = false;
+      const upstreamAbort = new AbortController();
+      let activeReader = null;
+      const cleanupOnClose = () => {
+        if (clientClosed) return;
+        clientClosed = true;
+        try { upstreamAbort.abort(); } catch {}
+        if (activeReader) {
+          try { activeReader.cancel(); } catch {}
+        }
+      };
+      req.on('close', cleanupOnClose);
+      res.on('close', cleanupOnClose);
+
+      const fetchWithHeaderTimeout = async (ua, headerTimeoutMs) => {
+        const timer = setTimeout(() => {
+          try { upstreamAbort.abort(); } catch {}
+        }, headerTimeoutMs);
+        try {
+          return await fetch(target, {
+            method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+            headers: { ...upstreamHeaders, 'User-Agent': ua },
+            redirect: 'follow',
+            signal: upstreamAbort.signal
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      // Timeout curto apenas para receber headers HTTP; após iniciar o corpo/vídeo não corta o stream
+      const headerTimeoutMs = isMediaTarget ? 15000 : 25000;
       let upstreamRes;
       try {
-        upstreamRes = await fetch(target, {
-          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-          headers: upstreamHeaders,
-          redirect: 'follow',
-          signal: AbortSignal.timeout(upstreamTimeoutMs)
-        });
+        upstreamRes = await fetchWithHeaderTimeout(defaultUserAgent, headerTimeoutMs);
       } catch (fetchErr) {
-        // Se a chamada falhou com UA padrão, tenta com o alternativo
-        upstreamHeaders['User-Agent'] = upstreamHeaders['User-Agent'] === 'IPTVSmartersPro'
+        if (clientClosed) return;
+        const altUa = defaultUserAgent === 'IPTVSmartersPro'
           ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
           : 'IPTVSmartersPro';
-        upstreamRes = await fetch(target, {
-          method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-          headers: upstreamHeaders,
-          redirect: 'follow',
-          signal: AbortSignal.timeout(upstreamTimeoutMs)
-        });
+        const retryAbort = new AbortController();
+        const retryTimer = setTimeout(() => { try { retryAbort.abort(); } catch {} }, headerTimeoutMs);
+        req.once('close', () => { try { retryAbort.abort(); } catch {} });
+        try {
+          upstreamRes = await fetch(target, {
+            method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+            headers: { ...upstreamHeaders, 'User-Agent': altUa },
+            redirect: 'follow',
+            signal: retryAbort.signal
+          });
+        } finally {
+          clearTimeout(retryTimer);
+        }
       }
 
+      if (clientClosed) return;
+
       // Se o servidor IPTV respondeu 403 Forbidden para o User-Agent Chrome, tenta novamente como IPTVSmartersPro
-      if (upstreamRes.status === 403 && upstreamHeaders['User-Agent'] !== 'IPTVSmartersPro') {
-        upstreamHeaders['User-Agent'] = 'IPTVSmartersPro';
+      if (upstreamRes.status === 403 && defaultUserAgent !== 'IPTVSmartersPro') {
         try {
-          const retryRes = await fetch(target, {
-            method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-            headers: upstreamHeaders,
-            redirect: 'follow',
-            signal: AbortSignal.timeout(25000)
-          });
+          const retryRes = await fetchWithHeaderTimeout('IPTVSmartersPro', 15000);
           if (retryRes.ok || retryRes.status < 400) {
             upstreamRes = retryRes;
           }
         } catch (_) {}
       }
 
+      if (clientClosed) return;
+
       const rawContentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
       const isM3u8 = target.includes('.m3u8') || rawContentType.includes('mpegurl') || rawContentType.includes('application/x-mpegURL');
 
       // Se for manifesto HLS (.m3u8), reescreve links absolutos e relativos para o proxy seguro HTTPS
-      // resolvendo os caminhos contra a URL final de redirecionamento do balanceador de carga da CDN (ex: lb16.ohovepi35.online)
       if (isM3u8 && upstreamRes.status === 200) {
         const text = await upstreamRes.text();
-        const proto = req.headers['x-forwarded-proto'] || 'https';
+        if (clientClosed) return;
+
+        const rawProto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim().toLowerCase();
+        const proto = rawProto === 'http' ? 'http' : 'https';
         const host = req.headers.host || 'tvplay.loja-am.top';
         const proxyPrefix = `${proto}://${host}/api/proxy?url=`;
 
@@ -408,14 +442,17 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(upstreamRes.status, headers);
 
       if (upstreamRes.body && req.method !== 'HEAD') {
-        const reader = upstreamRes.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
+        activeReader = upstreamRes.body.getReader();
+        while (!clientClosed) {
+          const { done, value } = await activeReader.read();
+          if (done || clientClosed) break;
           res.write(value);
         }
+        if (clientClosed) {
+          try { await activeReader.cancel(); } catch {}
+        }
       }
-      res.end();
+      if (!res.writableEnded) res.end();
     } catch (err) {
       console.error(`[Proxy Error] Falha ao consultar ${target}:`, err.message);
       if (!res.headersSent) {

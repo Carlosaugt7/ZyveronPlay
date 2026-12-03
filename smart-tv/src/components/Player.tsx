@@ -421,15 +421,15 @@ export const Player: React.FC<PlayerProps> = ({
         maxMaxBufferLength: 60,
         liveSyncDurationCount: 3,
         liveMaxLatencyDurationCount: 10,
-        manifestLoadingTimeOut: 15000,
-        levelLoadingTimeOut: 15000,
-        fragLoadingTimeOut: 20000,
-        manifestLoadingMaxRetry: 4,
-        levelLoadingMaxRetry: 4,
-        fragLoadingMaxRetry: 6,
+        manifestLoadingTimeOut: 8000,
+        levelLoadingTimeOut: 10000,
+        fragLoadingTimeOut: 12000,
+        manifestLoadingMaxRetry: 1,
+        levelLoadingMaxRetry: 2,
+        fragLoadingMaxRetry: 3,
         xhrSetup: (xhr) => {
           xhr.withCredentials = false;
-          xhr.timeout = 25000;
+          xhr.timeout = 14000;
         }
       });
 
@@ -486,8 +486,28 @@ export const Player: React.FC<PlayerProps> = ({
     }
 
     const handleLoadStart = () => setIsLoading(true);
-    const handleLoadedData = () => setIsLoading(false);
+    const clearWatchdog = () => {
+      if (loadWatchdog) {
+        clearTimeout(loadWatchdog);
+        loadWatchdog = null;
+      }
+    };
+    let loadWatchdog: any = setTimeout(() => {
+      if (fallbackUrl && activeUrl !== fallbackUrl) {
+        console.warn('[Player] Timeout de carregamento HLS, tentando fallback TS...');
+        setActiveUrl(fallbackUrl);
+      } else {
+        setIsLoading(false);
+        setHasError(true);
+        setErrorMessage('Tempo esgotado ao carregar o canal. Verifique a conexão ou selecione outro canal.');
+      }
+    }, 20000);
+    const handleLoadedData = () => {
+      clearWatchdog();
+      setIsLoading(false);
+    };
     const handlePlaying = () => {
+      clearWatchdog();
       setIsLoading(false);
       setIsPaused(false);
     };
@@ -517,6 +537,7 @@ export const Player: React.FC<PlayerProps> = ({
       try {
         const testRes = await fetch(playableUrl, { method: 'HEAD' });
         if (testRes.status === 403) {
+          clearWatchdog();
           setIsLoading(false);
           setHasError(true);
           setErrorMessage('Limite de conexões simultâneas atingido (este acesso já está em uso em outro aparelho).');
@@ -530,6 +551,7 @@ export const Player: React.FC<PlayerProps> = ({
         const proxied = `${proxyBase}?url=${encodeURIComponent(activeUrl.replace(/^https:\/\//i, 'http://'))}`;
         setActiveUrl(proxied);
       } else {
+        clearWatchdog();
         setIsLoading(false);
         setHasError(true);
         setErrorMessage('Sinal temporariamente indisponível ou limite de conexões simultâneas atingido.');
@@ -559,6 +581,7 @@ export const Player: React.FC<PlayerProps> = ({
     video.addEventListener('ended', handleEnded);
 
     return () => {
+      clearWatchdog();
       video.removeEventListener('loadstart', handleLoadStart);
       video.removeEventListener('loadeddata', handleLoadedData);
       video.removeEventListener('playing', handlePlaying);
