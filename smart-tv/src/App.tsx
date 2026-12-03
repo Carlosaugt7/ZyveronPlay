@@ -115,34 +115,21 @@ export default function App() {
   };
 
   // Sincronização do Histórico do Navegador / Media Station X (MSX)
-  // Permite que gestos de voltar e botões de navegação no iPhone e Smart TV voltem sempre para a Home
+  // Apenas mantém a camada de histórico ativa para que useSpatialNav -> triggerGlobalBack()
+  // execute a pilha hierárquica de Voltar (Player Tela Cheia -> Pasta de Origem -> Home),
+  // sem jamais forçar retorno prematuro à Home ao pressionar Retornar no player.
   useEffect(() => {
     try {
-      window.history.replaceState({ section: 'home' }, '', '#home');
-      window.history.pushState({ section: 'home' }, '', '#home');
+      window.history.replaceState({ nav: 'smart-tv-layer', section: 'home' }, '', '#home');
+      window.history.pushState({ nav: 'smart-tv-layer', section: 'home' }, '', '#home');
     } catch {}
-
-    const onPopState = () => {
-      if ((window as any).__ZYVERON_IS_EXITING__) {
-        return;
-      }
-      setCurrentSection((prev) => {
-        if (prev !== 'home') {
-          setSelectedLiveCategory(undefined);
-          setSelectedVodId(undefined);
-          setSelectedSeriesId(undefined);
-          return 'home';
-        }
-        return 'home';
-      });
-      try {
-        window.history.pushState({ section: 'home' }, '', '#home');
-      } catch {}
-    };
-
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    try {
+      window.history.pushState({ nav: 'smart-tv-layer', section: currentSection }, '', `#${currentSection}`);
+    } catch {}
+  }, [currentSection]);
 
   // Força revalidação no Firestore caso o usuário clique em "Verificar Agora"
   const handleRefreshActivation = () => {

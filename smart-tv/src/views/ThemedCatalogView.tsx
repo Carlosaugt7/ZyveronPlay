@@ -455,8 +455,10 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
   const topHeaderActionsCount = tabOptions.length + 2; // Voltar + tabs + Pesquisar
 
   useSpatialNav({
-    disabled: Boolean(playingItem) || isSearchOpen || Boolean(selectedSeries),
+    disabled: Boolean(playingItem) || isSearchOpen,
+    priority: 15,
     onUp: () => {
+      if (selectedSeries) return;
       if (focusZone === 'cats') {
         if (catFocusIdx > 0) setCatFocusIdx((p) => p - 1);
         else setFocusZone('tabs');
@@ -466,6 +468,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onDown: () => {
+      if (selectedSeries) return;
       if (focusZone === 'tabs') {
         setFocusZone('cats');
       } else if (focusZone === 'cats') {
@@ -475,6 +478,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onLeft: () => {
+      if (selectedSeries) return;
       if (focusZone === 'tabs') {
         setTabFocusIdx((p) => Math.max(0, p - 1));
       } else if (focusZone === 'grid') {
@@ -483,6 +487,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onRight: () => {
+      if (selectedSeries) return;
       if (focusZone === 'tabs') {
         setTabFocusIdx((p) => Math.min(topHeaderActionsCount - 1, p + 1));
       } else if (focusZone === 'cats') {
@@ -495,6 +500,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onSelect: () => {
+      if (selectedSeries) return;
       if (focusZone === 'tabs') {
         if (tabFocusIdx === 0) {
           onBackToHome();
@@ -526,7 +532,13 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
         handleToggleFav(displayedItems[gridFocusIdx]);
       }
     },
-    onBack: onBackToHome
+    onBack: () => {
+      if (selectedSeries) {
+        setSelectedSeries(null);
+        return;
+      }
+      onBackToHome();
+    }
   }, [
     playingItem,
     isSearchOpen,
