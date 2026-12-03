@@ -10,12 +10,14 @@ import { LiveTvView } from './views/LiveTvView';
 import { MoviesView } from './views/MoviesView';
 import { SeriesView } from './views/SeriesView';
 import { SettingsView } from './views/SettingsView';
+import { SportsAgendaView } from './views/SportsAgendaView';
+import { ThemedCatalogView } from './views/ThemedCatalogView';
 import { TitleBar } from './components/TitleBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RotateDevicePrompt } from './components/RotateDevicePrompt';
 import { Loader2, CheckCircle2, RefreshCw } from 'lucide-react';
 
-const SECTIONS: MainSection[] = ['home', 'live', 'vod', 'series', 'settings'];
+const SECTIONS: MainSection[] = ['home', 'live', 'vod', 'series', 'sports', 'novelas', 'music', 'settings'];
 
 export default function App() {
   const [identity, setIdentity] = useState(() => getOrCreateDeviceIdentity());
@@ -336,6 +338,31 @@ export default function App() {
                 initialStreamId={selectedSeriesId}
                 reloadKey={contentReloadKey}
                 onFullScreenChange={setIsFullScreen}
+              />
+            )}
+            {currentSection === 'sports' && (
+              <SportsAgendaView
+                client={xtreamClient}
+                onBackToHome={handleBackToHome}
+                onFullScreenChange={setIsFullScreen}
+              />
+            )}
+            {currentSection === 'novelas' && (
+              <ThemedCatalogView
+                mode="novelas"
+                client={xtreamClient}
+                onBackToHome={handleBackToHome}
+                onFullScreenChange={setIsFullScreen}
+                reloadKey={contentReloadKey}
+              />
+            )}
+            {currentSection === 'music' && (
+              <ThemedCatalogView
+                mode="music"
+                client={xtreamClient}
+                onBackToHome={handleBackToHome}
+                onFullScreenChange={setIsFullScreen}
+                reloadKey={contentReloadKey}
               />
             )}
             {currentSection === 'settings' && (

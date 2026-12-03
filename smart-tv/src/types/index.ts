@@ -118,6 +118,31 @@ export interface ElectronAPI {
   onMaximizeChange: (callback: (isMax: boolean) => void) => () => void;
 }
 
+export interface SportMatchItem {
+  id: string;
+  campeonato: string;
+  time_casa: string;
+  time_fora: string;
+  escudo_casa: string;
+  escudo_fora: string;
+  placar_casa: string;
+  placar_fora: string;
+  horario: string;
+  statusState: 'in' | 'pre' | 'post';
+  dayGroup: string;
+  isLive: boolean;
+  isFinished: boolean;
+  isTomorrow: boolean;
+  canais: string;
+  epochMs: number;
+}
+
+export interface WeatherInfo {
+  tempLabel: string;
+  cityLabel: string;
+  iconEmoji: string;
+}
+
 declare global {
   interface Window {
     electronAPI?: ElectronAPI;

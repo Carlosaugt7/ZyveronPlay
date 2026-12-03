@@ -25,6 +25,197 @@ const MIME_TYPES = {
   '.webp': 'image/webp'
 };
 
+// Caches em memória para Agenda ESPN e Clima (zero uso de Firebase)
+let sportsAgendaCache = { expiresAt: 0, items: [] };
+const weatherCache = new Map();
+
+const ESPN_LEAGUES = [
+  { slug: 'bra.1', label: 'Brasileirão Série A' },
+  { slug: 'bra.2', label: 'Brasileirão Série B' },
+  { slug: 'bra.copa_do_brazil', label: 'Copa do Brasil' },
+  { slug: 'conmebol.libertadores', label: 'Libertadores' },
+  { slug: 'conmebol.sudamericana', label: 'Sul-Americana' },
+  { slug: 'uefa.champions', label: 'Champions League' },
+  { slug: 'eng.1', label: 'Premier League' },
+  { slug: 'esp.1', label: 'LaLiga' },
+  { slug: 'ita.1', label: 'Serie A Itália' },
+  { slug: 'ger.1', label: 'Bundesliga' },
+  { slug: 'fra.1', label: 'Ligue 1' }
+];
+
+function brDateKey(dateObj) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(dateObj);
+}
+
+function brTimeStr(dateObj) {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(dateObj);
+}
+
+function espnDateParam(offsetDays) {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return brDateKey(d).replace(/-/g, '');
+}
+
+async function loadEspnAgendaItems() {
+  const now = Date.now();
+  if (sportsAgendaCache.items.length > 0 && now < sportsAgendaCache.expiresAt) {
+    return sportsAgendaCache.items;
+  }
+
+  const todayKey = brDateKey(new Date());
+  const tomorrowKey = brDateKey(new Date(now + 86400000));
+  const datesRange = `${espnDateParam(-1)}-${espnDateParam(1)}`;
+
+  const requests = ESPN_LEAGUES.map(async (lg) => {
+    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesRange}&lang=pt`;
+    try {
+      const r = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZyveronSmartTV/2.0', 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (!r.ok) return [];
+      const data = await r.json();
+      const events = Array.isArray(data?.events) ? data.events : [];
+      const leagueTitle = data?.leagues?.[0]?.shortName || data?.leagues?.[0]?.name || lg.label;
+
+      return events.map((ev) => {
+        const comp = ev?.competitions?.[0];
+        const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
+        const home = competitors.find((c) => c.homeAway === 'home') || competitors[0];
+        const away = competitors.find((c) => c.homeAway === 'away') || competitors[1];
+        if (!home || !away) return null;
+
+        const homeName = home?.team?.shortDisplayName || home?.team?.displayName || 'Casa';
+        const awayName = away?.team?.shortDisplayName || away?.team?.displayName || 'Fora';
+        const homeLogo = home?.team?.logo || '';
+        const awayLogo = away?.team?.logo || '';
+        const homeScore = home?.score != null ? String(home.score) : '0';
+        const awayScore = away?.score != null ? String(away.score) : '0';
+
+        const state = comp?.status?.type?.state || ev?.status?.type?.state || 'pre';
+        const detail = comp?.status?.type?.shortDetail || ev?.status?.type?.shortDetail || '';
+        const evDate = ev?.date ? new Date(ev.date) : new Date();
+        const evDayKey = brDateKey(evDate);
+        const evTime = brTimeStr(evDate);
+
+        const broadcasts = Array.isArray(comp?.broadcasts)
+          ? comp.broadcasts
+              .flatMap((b) => (Array.isArray(b.names) ? b.names : b.media?.shortName ? [b.media.shortName] : []))
+              .filter(Boolean)
+          : [];
+        const geoBroadcasts = Array.isArray(comp?.geoBroadcasts)
+          ? comp.geoBroadcasts.map((g) => g?.media?.shortName).filter(Boolean)
+          : [];
+        const canais = Array.from(new Set([...broadcasts, ...geoBroadcasts])).join(', ');
+
+        let horario = '';
+        let dayGroup = 'today';
+        if (state === 'in') {
+          horario = `AO VIVO • ${homeScore} x ${awayScore}${detail ? ` (${detail})` : ''}`;
+          dayGroup = 'live';
+        } else if (state === 'post') {
+          horario = `Encerrado • ${homeScore} x ${awayScore}`;
+          dayGroup = evDayKey < todayKey ? 'yesterday' : 'finished';
+        } else if (evDayKey === tomorrowKey) {
+          horario = `Amanhã • ${evTime}`;
+          dayGroup = 'tomorrow';
+        } else if (evDayKey === todayKey) {
+          horario = `Hoje • ${evTime}`;
+          dayGroup = 'today';
+        } else {
+          horario = `${evDayKey.split('-').reverse().slice(0, 2).join('/')} • ${evTime}`;
+          dayGroup = 'other';
+        }
+
+        return {
+          id: String(ev.id || `${lg.slug}_${homeName}_${awayName}`),
+          campeonato: leagueTitle,
+          time_casa: homeName,
+          time_fora: awayName,
+          escudo_casa: homeLogo,
+          escudo_fora: awayLogo,
+          placar_casa: homeScore,
+          placar_fora: awayScore,
+          horario,
+          statusState: state,
+          dayGroup,
+          isLive: state === 'in',
+          isFinished: state === 'post',
+          isTomorrow: evDayKey === tomorrowKey,
+          canais,
+          epochMs: evDate.getTime()
+        };
+      }).filter(Boolean);
+    } catch {
+      return [];
+    }
+  });
+
+  const settled = await Promise.all(requests);
+  const merged = settled.flat();
+
+  // Ordena: Ao Vivo -> Hoje agendado -> Amanhã -> Encerrados recentes
+  const rank = (m) => {
+    if (m.isLive) return 0;
+    if (!m.isFinished && !m.isTomorrow) return 1;
+    if (m.isTomorrow) return 2;
+    return 3;
+  };
+  merged.sort((a, b) => rank(a) - rank(b) || a.epochMs - b.epochMs);
+
+  // Deduplica por id e limita
+  const seen = new Set();
+  const unique = [];
+  for (const m of merged) {
+    if (!seen.has(m.id)) {
+      seen.add(m.id);
+      unique.push(m);
+    }
+  }
+
+  if (unique.length > 0) {
+    sportsAgendaCache = { expiresAt: now + 180000, items: unique.slice(0, 60) };
+  }
+  return unique.slice(0, 60);
+}
+
+async function fetchWeatherByIp(clientIp) {
+  const key = clientIp || 'default';
+  const cached = weatherCache.get(key);
+  if (cached && Date.now() - cached.expiresAt < 1800000) {
+    return cached.data;
+  }
+  try {
+    const geoUrl = clientIp
+      ? `http://ip-api.com/json/${encodeURIComponent(clientIp)}?fields=status,city,region,lat,lon`
+      : `http://ip-api.com/json/?fields=status,city,region,lat,lon`;
+    const gRes = await fetch(geoUrl, { signal: AbortSignal.timeout(4000) });
+    const geo = await gRes.json();
+    if (geo && geo.status === 'success' && typeof geo.lat === 'number' && typeof geo.lon === 'number') {
+      const wRes = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}&current_weather=true`,
+        { signal: AbortSignal.timeout(4000) }
+      );
+      const wJson = await wRes.json();
+      const temp = Math.round(wJson?.current_weather?.temperature ?? 26);
+      const code = Number(wJson?.current_weather?.weathercode ?? 1);
+      const emoji = code >= 95 ? '⛈️' : code >= 51 ? '🌧️' : code >= 2 ? '⛅' : '☀️';
+      const data = {
+        tempLabel: `${temp}°C`,
+        cityLabel: geo.city ? `${geo.city}` : 'Brasil',
+        iconEmoji: emoji
+      };
+      weatherCache.set(key, { expiresAt: Date.now() + 1800000, data });
+      return data;
+    }
+  } catch {}
+  return { tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' };
+}
+
 const server = http.createServer(async (req, res) => {
   // CORS universal para Smart TVs e navegadores
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -219,6 +410,43 @@ const server = http.createServer(async (req, res) => {
       } else {
         res.end();
       }
+    }
+    return;
+  }
+
+  // 1B. ENDPOINT AGENDA ESPORTIVA (ESPN com cache em memória)
+  if (parsedUrl.pathname === '/api/sports-agenda') {
+    try {
+      const items = await loadEspnAgendaItems();
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=120'
+      });
+      res.end(JSON.stringify({ ok: true, items }));
+    } catch (err) {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, items: [], error: err.message }));
+    }
+    return;
+  }
+
+  // 1C. ENDPOINT CLIMA POR IP
+  if (parsedUrl.pathname === '/api/weather') {
+    try {
+      let rawIp = req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
+      if (typeof rawIp === 'string' && rawIp.includes(',')) rawIp = rawIp.split(',')[0].trim();
+      const cleanIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(rawIp.trim()) ? rawIp.trim() : '';
+      const info = await fetchWeatherByIp(cleanIp);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'public, max-age=900'
+      });
+      res.end(JSON.stringify(info));
+    } catch {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' }));
     }
     return;
   }

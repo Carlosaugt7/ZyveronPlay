@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Home, Tv, Film, Clapperboard, Settings } from 'lucide-react';
 
-export type MainSection = 'home' | 'live' | 'vod' | 'series' | 'settings';
+export type MainSection = 'home' | 'live' | 'vod' | 'series' | 'sports' | 'novelas' | 'music' | 'settings';
 
 interface NavigationBarProps {
   currentSection: MainSection;
