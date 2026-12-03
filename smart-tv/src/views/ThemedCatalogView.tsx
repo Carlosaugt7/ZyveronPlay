@@ -116,8 +116,8 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
           client.getLiveStreams().catch(() => [] as XtreamStream[]),
           client.getVodCategories().catch(() => [] as XtreamCategory[]),
           client.getVodStreams().catch(() => [] as XtreamVod[]),
-          client.getSeriesCategories().catch(() => [] as XtreamCategory[]),
-          client.getSeries().catch(() => [] as XtreamSeries[])
+          isNovelas ? client.getSeriesCategories().catch(() => [] as XtreamCategory[]) : Promise.resolve([] as XtreamCategory[]),
+          isNovelas ? client.getSeries().catch(() => [] as XtreamSeries[]) : Promise.resolve([] as XtreamSeries[])
         ]);
 
         if (!active) return;
@@ -130,22 +130,24 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
 
         const list: UnifiedItem[] = [];
 
-        seriesRes.forEach((s) => {
-          const cname = seriesCatMap.get(s.category_id) || '';
-          if (matcher(cname, s.name)) {
-            list.push({
-              key: `series-${s.series_id}`,
-              kind: 'series',
-              id: s.series_id,
-              title: s.name,
-              poster: s.cover,
-              categoryId: `series:${s.category_id}`,
-              categoryName: cname || 'Séries & Doramas',
-              ext: 'mp4',
-              rating: s.rating
-            });
-          }
-        });
+        if (isNovelas) {
+          seriesRes.forEach((s) => {
+            const cname = seriesCatMap.get(s.category_id) || '';
+            if (matcher(cname, s.name)) {
+              list.push({
+                key: `series-${s.series_id}`,
+                kind: 'series',
+                id: s.series_id,
+                title: s.name,
+                poster: s.cover,
+                categoryId: `series:${s.category_id}`,
+                categoryName: cname || 'Novelas e Doramas',
+                ext: 'mp4',
+                rating: s.rating
+              });
+            }
+          });
+        }
 
         vodStreamsRes.forEach((v) => {
           const cname = vodCatMap.get(v.category_id) || '';
@@ -157,7 +159,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               title: v.name,
               poster: v.stream_icon,
               categoryId: `vod:${v.category_id}`,
-              categoryName: cname || (isNovelas ? 'Filmes / Shorts' : 'Shows & Lives'),
+              categoryName: cname || (isNovelas ? 'Novelas VOD' : 'Shows & Lives'),
               ext: v.container_extension || 'mp4',
               rating: v.rating
             });
@@ -174,7 +176,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               title: l.name,
               poster: l.stream_icon,
               categoryId: `live:${l.category_id}`,
-              categoryName: cname || (isNovelas ? 'Novelas 24h' : 'Canais Musicais'),
+              categoryName: cname || (isNovelas ? 'Novelas 24h' : 'Canais de Música'),
               ext: 'm3u8'
             });
           }
@@ -196,9 +198,9 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
     if (isNovelas) {
       return [
         { id: 'all', label: 'Todas' },
-        { id: 'series', label: 'Séries & Doramas' },
-        { id: 'vod', label: 'Filmes / ReelShorts' },
-        { id: 'live', label: 'Canais 24h' }
+        { id: 'series', label: 'Novelas & Doramas' },
+        { id: 'vod', label: 'Filmes de Novelas' },
+        { id: 'live', label: 'Novelas 24h' }
       ];
     }
     return [
@@ -554,12 +556,12 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-black tracking-wide">
-              {isNovelas ? 'Novelas, Doramas & Shorts' : 'Músicas, Lives & Shows'}
+              {isNovelas ? 'Novelas & Doramas' : 'Músicas, Lives & Shows'}
             </h1>
             <p className="text-[11px] sm:text-xs text-slate-300">
               {isNovelas
-                ? 'Brasileiras, Turcas, Mexicanas, Doramas, ReelShorts e Dramas Curtos • Segure OK para favoritar'
-                : 'Canais musicais, shows, DVDs e lives sem anúncios • Segure OK para favoritar'}
+                ? 'Apenas Novelas e Doramas organizados por categoria • Segure OK para favoritar'
+                : 'Apenas canais de música, shows e lives sem anúncios • Segure OK para favoritar'}
             </p>
           </div>
         </div>

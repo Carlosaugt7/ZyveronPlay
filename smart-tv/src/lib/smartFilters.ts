@@ -2,24 +2,29 @@ import { AdultContentHelper } from './adultContent';
 import { isInternationalCategory } from './categorySorter';
 import { SportMatchItem, WeatherInfo, XtreamCategory, XtreamStream } from '../types';
 
-const NOVELA_KEYWORDS = [
-  'novela', 'dorama', 'k-drama', 'kdrama', 'c-drama', 'cdrama',
-  'reelshort', 'reel short', 'reelsshorts', 'reels short',
-  'dramashort', 'drama curto', 'dramas curtos', 'drama shorts', 'short drama',
-  'microdrama', 'minidrama', 'mini drama', 'mini serie', 'mini séries', 'minissérie', 'minisserie',
-  'romance curto', 'turca', 'turcas', 'brasileira', 'mexicana', 'mexicanas',
-  'televisa', 'telemundo', 'viva', 'globoplay novelas', 'tln'
+// Restrito estritamente a Novelas e Doramas (sem puxar filmes/séries brasileiros genéricos)
+const NOVELA_STRICT_KEYWORDS = [
+  'novela', 'novelas', 'dorama', 'doramas', 'k-drama', 'kdrama', 'c-drama', 'cdrama',
+  'globoplay novelas', 'tln', 'novela turca', 'novelas turcas', 'novela mexicana', 'novelas mexicanas'
 ];
 
-const MUSIC_BLOCKED_KEYWORDS = [
-  'hbo', '24h', '24 h', '24 horas', '24hrs', '24 hrs', 'séries 24', 'series 24'
+// Restrito estritamente a canais musicais, shows e lives musicais
+const MUSIC_CAT_BLOCKED = [
+  'hbo', '24h', '24 h', '24 horas', '24hrs', '24 hrs', 'séries 24', 'series 24',
+  'reality', 'talk show', 'game show', 'esport', 'futebol', 'luta', 'ufc',
+  'infantil', 'kids', 'notíc', 'notic', 'jornal', 'novela', 'dorama', 'religios', 'cine ', 'filmes'
 ];
 
-const MUSIC_KEYWORDS = [
-  'music', 'músic', 'musica', 'shows', 'live show', 'lives', 'concert',
-  'acústico', 'acustico', 'mtv', 'multishow', 'canal bis', 'vh1',
-  'trace', 'sertanej', 'pagode', 'samba', 'gospel', 'rádio', 'radio',
-  'karaok', 'festival', 'clipe', 'music box'
+const MUSIC_CAT_KEYWORDS = [
+  'music', 'músic', 'musica', 'shows', 'live show', 'lives musicais', 'concert',
+  'acústico', 'acustico', 'mtv', 'multishow', 'canal bis', 'vh1', 'trace',
+  'sertanej', 'pagode', 'samba', 'gospel', 'rádio', 'radio', 'karaok', 'clipe', 'music box', 'dvd'
+];
+
+const MUSIC_ITEM_STRONG_KEYWORDS = [
+  'music', 'música', 'musica', 'mtv', 'multishow', 'canal bis', 'vh1', 'trace',
+  'karaok', 'music box', 'sertanejo', 'pagode', 'acústico', 'acustico', 'rádio fm', 'radio fm',
+  'live show', 'ao vivo show'
 ];
 
 export function isNovelaMatch(catName: string, itemName: string = ''): boolean {
@@ -28,7 +33,7 @@ export function isNovelaMatch(catName: string, itemName: string = ''): boolean {
   }
   const c = (catName || '').toLowerCase();
   const n = (itemName || '').toLowerCase();
-  return NOVELA_KEYWORDS.some((kw) => c.includes(kw) || n.includes(kw));
+  return NOVELA_STRICT_KEYWORDS.some((kw) => c.includes(kw) || n.includes(kw));
 }
 
 export function isMusicMatch(catName: string, itemName: string = ''): boolean {
@@ -40,11 +45,14 @@ export function isMusicMatch(catName: string, itemName: string = ''): boolean {
   }
   const c = (catName || '').toLowerCase();
   const n = (itemName || '').toLowerCase();
-  if (MUSIC_BLOCKED_KEYWORDS.some((kw) => c.includes(kw) || n.includes(kw))) {
+  if (MUSIC_CAT_BLOCKED.some((kw) => c.includes(kw) || n.includes(kw))) {
     return false;
   }
   const cleanCat = c === 'live' || c === 'live tv' || c === 'tv ao vivo' ? '' : c;
-  return MUSIC_KEYWORDS.some((kw) => cleanCat.includes(kw) || n.includes(kw));
+  if (cleanCat && MUSIC_CAT_KEYWORDS.some((kw) => cleanCat.includes(kw))) {
+    return true;
+  }
+  return MUSIC_ITEM_STRONG_KEYWORDS.some((kw) => n.includes(kw));
 }
 
 function resolveApiBase(): string {
@@ -60,32 +68,193 @@ function resolveApiBase(): string {
   return 'https://tvplay.loja-am.top';
 }
 
+const ESPN_LEAGUES_FALLBACK = [
+  { slug: 'bra.1', label: 'Brasileirão Série A' },
+  { slug: 'bra.2', label: 'Brasileirão Série B' },
+  { slug: 'bra.copa_do_brazil', label: 'Copa do Brasil' },
+  { slug: 'conmebol.libertadores', label: 'Libertadores' },
+  { slug: 'conmebol.sudamericana', label: 'Sul-Americana' },
+  { slug: 'uefa.champions', label: 'Champions League' },
+  { slug: 'eng.1', label: 'Premier League' },
+  { slug: 'esp.1', label: 'LaLiga' },
+  { slug: 'ita.1', label: 'Serie A Itália' }
+];
+
+function brDateKey(dateObj: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(dateObj);
+  } catch {
+    return dateObj.toISOString().slice(0, 10);
+  }
+}
+
+function brTimeStr(dateObj: Date): string {
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(dateObj);
+  } catch {
+    return '00:00';
+  }
+}
+
+function espnDateToken(offsetDays: number): string {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  return brDateKey(d).replace(/-/g, '');
+}
+
+function parseEspnEvents(data: any, fallbackLeague: string): SportMatchItem[] {
+  const now = Date.now();
+  const todayKey = brDateKey(new Date(now));
+  const tomorrowKey = brDateKey(new Date(now + 86400000));
+  const events = Array.isArray(data?.events) ? data.events : [];
+  const leagueTitle = data?.leagues?.[0]?.shortName || data?.leagues?.[0]?.name || fallbackLeague;
+
+  const out: SportMatchItem[] = [];
+  for (const ev of events) {
+    const comp = ev?.competitions?.[0];
+    const competitors = Array.isArray(comp?.competitors) ? comp.competitors : [];
+    const home = competitors.find((c: any) => c.homeAway === 'home') || competitors[0];
+    const away = competitors.find((c: any) => c.homeAway === 'away') || competitors[1];
+    if (!home || !away) continue;
+
+    const homeName = home?.team?.shortDisplayName || home?.team?.displayName || 'Casa';
+    const awayName = away?.team?.shortDisplayName || away?.team?.displayName || 'Fora';
+    const homeLogo = home?.team?.logo || '';
+    const awayLogo = away?.team?.logo || '';
+    const homeScore = home?.score != null ? String(home.score) : '0';
+    const awayScore = away?.score != null ? String(away.score) : '0';
+
+    const state = (comp?.status?.type?.state || ev?.status?.type?.state || 'pre') as 'in' | 'pre' | 'post';
+    const detail = comp?.status?.type?.shortDetail || ev?.status?.type?.shortDetail || '';
+    const evDate = ev?.date ? new Date(ev.date) : new Date();
+    const evDayKey = brDateKey(evDate);
+    const evTime = brTimeStr(evDate);
+
+    const broadcasts = Array.isArray(comp?.broadcasts)
+      ? comp.broadcasts
+          .flatMap((b: any) => (Array.isArray(b.names) ? b.names : b.media?.shortName ? [b.media.shortName] : []))
+          .filter(Boolean)
+      : [];
+    const geoBroadcasts = Array.isArray(comp?.geoBroadcasts)
+      ? comp.geoBroadcasts.map((g: any) => g?.media?.shortName).filter(Boolean)
+      : [];
+    const canais = Array.from(new Set([...broadcasts, ...geoBroadcasts])).join(', ');
+
+    let horario = '';
+    let dayGroup = 'today';
+    if (state === 'in') {
+      horario = `AO VIVO • ${homeScore} x ${awayScore}${detail ? ` (${detail})` : ''}`;
+      dayGroup = 'live';
+    } else if (state === 'post') {
+      horario = `Encerrado • ${homeScore} x ${awayScore}`;
+      dayGroup = evDayKey < todayKey ? 'yesterday' : 'finished';
+    } else if (evDayKey === tomorrowKey) {
+      horario = `Amanhã • ${evTime}`;
+      dayGroup = 'tomorrow';
+    } else if (evDayKey === todayKey) {
+      horario = `Hoje • ${evTime}`;
+      dayGroup = 'today';
+    } else {
+      horario = `${evDayKey.split('-').reverse().slice(0, 2).join('/')} • ${evTime}`;
+      dayGroup = 'other';
+    }
+
+    out.push({
+      id: String(ev.id || `${fallbackLeague}_${homeName}_${awayName}`),
+      campeonato: leagueTitle,
+      time_casa: homeName,
+      time_fora: awayName,
+      escudo_casa: homeLogo,
+      escudo_fora: awayLogo,
+      placar_casa: homeScore,
+      placar_fora: awayScore,
+      horario,
+      statusState: state,
+      dayGroup,
+      isLive: state === 'in',
+      isFinished: state === 'post',
+      isTomorrow: evDayKey === tomorrowKey,
+      canais,
+      epochMs: evDate.getTime()
+    });
+  }
+  return out;
+}
+
+async function fetchDirectEspnFallback(): Promise<SportMatchItem[]> {
+  const datesParam = `${espnDateToken(-1)}-${espnDateToken(2)}`;
+  const results = await Promise.allSettled(
+    ESPN_LEAGUES_FALLBACK.map(async (lg) => {
+      try {
+        const res = await fetch(
+          `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesParam}&lang=pt`
+        );
+        if (!res.ok) return [];
+        const data = await res.json();
+        const parsed = parseEspnEvents(data, lg.label);
+        if (parsed.length > 0) return parsed;
+        // Fallback sem parâmetro dates caso a rodada esteja espaçada
+        const res2 = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?lang=pt`);
+        if (!res2.ok) return [];
+        return parseEspnEvents(await res2.json(), lg.label);
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  const merged: SportMatchItem[] = [];
+  results.forEach((r) => {
+    if (r.status === 'fulfilled' && Array.isArray(r.value)) {
+      merged.push(...r.value);
+    }
+  });
+
+  const rank = (m: SportMatchItem) => (m.isLive ? 0 : !m.isFinished && !m.isTomorrow ? 1 : m.isTomorrow ? 2 : 3);
+  merged.sort((a, b) => rank(a) - rank(b) || a.epochMs - b.epochMs);
+
+  const unique = new Map<string, SportMatchItem>();
+  merged.forEach((m) => {
+    if (!unique.has(m.id)) unique.set(m.id, m);
+  });
+  return Array.from(unique.values()).slice(0, 60);
+}
+
 export async function fetchSportsAgenda(): Promise<SportMatchItem[]> {
   try {
     const base = resolveApiBase();
     const res = await fetch(`${base}/api/sports-agenda`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data?.items) ? data.items : [];
-  } catch {
-    return [];
-  }
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = await res.json();
+      if (Array.isArray(data?.items) && data.items.length > 0) {
+        return data.items;
+      }
+    }
+  } catch {}
+  return fetchDirectEspnFallback();
 }
 
 export async function fetchWeatherInfo(): Promise<WeatherInfo> {
   try {
     const base = resolveApiBase();
     const res = await fetch(`${base}/api/weather`);
-    if (!res.ok) return { tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' };
-    const data = await res.json();
-    return {
-      tempLabel: data?.tempLabel || '26°C',
-      cityLabel: data?.cityLabel || 'Brasil',
-      iconEmoji: data?.iconEmoji || '⛅'
-    };
-  } catch {
-    return { tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' };
-  }
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = await res.json();
+      if (data?.tempLabel) {
+        return {
+          tempLabel: data.tempLabel,
+          cityLabel: data.cityLabel || 'Brasil',
+          iconEmoji: data.iconEmoji || '⛅'
+        };
+      }
+    }
+  } catch {}
+  return { tempLabel: '26°C', cityLabel: 'Brasil', iconEmoji: '⛅' };
 }
 
 export function findLiveChannelsForMatch(

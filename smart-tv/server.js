@@ -71,15 +71,25 @@ async function loadEspnAgendaItems() {
   const datesRange = `${espnDateParam(-1)}-${espnDateParam(1)}`;
 
   const requests = ESPN_LEAGUES.map(async (lg) => {
-    const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesRange}&lang=pt`;
-    try {
+    const fetchEvents = async (withDateRange) => {
+      const url = withDateRange
+        ? `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?dates=${datesRange}&lang=pt`
+        : `https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.slug}/scoreboard?lang=pt`;
       const r = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 ZyveronSmartTV/2.0', 'Accept': 'application/json' },
         signal: AbortSignal.timeout(7000)
       });
-      if (!r.ok) return [];
+      if (!r.ok) return { events: [], data: null };
       const data = await r.json();
       const events = Array.isArray(data?.events) ? data.events : [];
+      return { events, data };
+    };
+
+    try {
+      let { events, data } = await fetchEvents(true);
+      if (events.length === 0) {
+        ({ events, data } = await fetchEvents(false));
+      }
       const leagueTitle = data?.leagues?.[0]?.shortName || data?.leagues?.[0]?.name || lg.label;
 
       return events.map((ev) => {

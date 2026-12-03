@@ -7,9 +7,7 @@ import {
   Tv,
   Film,
   RefreshCw,
-  Settings,
   Wifi,
-  User,
   LogOut,
   X,
   ArrowRight,
@@ -138,16 +136,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   // Mapa de foco:
   // Grid 2x3 esquerda: 0 (TV ao Vivo), 1 (Filmes), 2 (Séries), 3 (Esportes), 4 (Novelas), 5 (Músicas)
-  // Carrossel Filmes: 10..19 | Carrossel Séries: 20..29
+  // Grid Filmes: 10..13 | Grid Séries: 20..23
   // Barra inferior direita: 33 (Contas), 31 (Ajustes), 30 (Recarregar)
-  // Barra topo direita: 40 (Configurações), 41 (Conta), 42 (Sair)
+  // Barra topo direita: 42 (Sair)
   const [focusedId, setFocusedId] = useState<number>(0);
   const [showExitConfirmModal, setShowExitConfirmModal] = useState<boolean>(false);
   const [exitModalBtnIdx, setExitModalBtnIdx] = useState<number>(0);
   const activeCarouselRef = useRef<HTMLButtonElement>(null);
 
+  const visibleVods = useMemo(() => featuredVods.slice(0, 4), [featuredVods]);
+  const visibleSeries = useMemo(() => featuredSeries.slice(0, 4), [featuredSeries]);
+
   useEffect(() => {
-    if (activeCarouselRef.current && ((focusedId >= 10 && focusedId <= 19) || (focusedId >= 20 && focusedId <= 29))) {
+    if (activeCarouselRef.current && ((focusedId >= 10 && focusedId <= 13) || (focusedId >= 20 && focusedId <= 23))) {
       activeCarouselRef.current.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
     }
   }, [focusedId]);
@@ -343,8 +344,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     else if (id === 4) onNavigate('novelas');
     else if (id === 5) onNavigate('music');
     else if (id === 30) handleSyncCatalog();
-    else if (id === 31 || id === 40) onNavigate('settings');
-    else if (id === 33 || id === 41) {
+    else if (id === 31) onNavigate('settings');
+    else if (id === 33) {
       if (hasMultiplePlaylists) {
         onSwitchPlaylist?.(device?.activePlaylistIndex === 0 ? 1 : 0);
       } else {
@@ -353,14 +354,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
     } else if (id === 42) {
       setShowExitConfirmModal(true);
       setExitModalBtnIdx(1);
-    } else if (id >= 10 && id <= 19) {
+    } else if (id >= 10 && id <= 13) {
       const idx = id - 10;
-      if (featuredVods[idx]) onNavigate('vod', { streamId: featuredVods[idx].stream_id });
-    } else if (id >= 20 && id <= 29) {
+      if (visibleVods[idx]) onNavigate('vod', { streamId: visibleVods[idx].stream_id });
+    } else if (id >= 20 && id <= 23) {
       const idx = id - 20;
-      if (featuredSeries[idx]) onNavigate('series', { streamId: featuredSeries[idx].series_id });
+      if (visibleSeries[idx]) onNavigate('series', { streamId: visibleSeries[idx].series_id });
     }
-  }, [onNavigate, featuredVods, featuredSeries, device, onSwitchPlaylist, hasMultiplePlaylists]);
+  }, [onNavigate, visibleVods, visibleSeries, device, onSwitchPlaylist, hasMultiplePlaylists]);
 
   useSpatialNav({
     onUp: () => {
@@ -370,11 +371,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         if (prev === 3) return 1;
         if (prev === 4) return 2;
         if (prev === 5) return 3;
-        if (prev === 0 || prev === 1) return 40;
-        if (prev >= 10 && prev <= 19) return 40;
-        if (prev >= 20 && prev <= 29) return Math.min(10 + Math.max(0, featuredVods.length - 1), prev - 10);
+        if (prev === 0 || prev === 1) return 42;
+        if (prev >= 10 && prev <= 13) return 42;
+        if (prev >= 20 && prev <= 23) return Math.min(10 + Math.max(0, visibleVods.length - 1), prev - 10);
         if (prev === 33 || prev === 31 || prev === 30) {
-          return featuredSeries.length > 0 ? 20 : 5;
+          return visibleSeries.length > 0 ? 20 : 5;
         }
         return prev;
       });
@@ -382,16 +383,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
     onDown: () => {
       if (showExitConfirmModal) return;
       setFocusedId((prev) => {
-        if (prev === 40 || prev === 41 || prev === 42) return 1;
+        if (prev === 42) return 1;
         if (prev === 0) return 2;
         if (prev === 1) return 3;
         if (prev === 2) return 4;
         if (prev === 3) return 5;
         if (prev === 4 || prev === 5) return 33;
-        if (prev >= 10 && prev <= 19) {
-          return featuredSeries.length > 0 ? Math.min(20 + featuredSeries.length - 1, prev + 10) : 33;
+        if (prev >= 10 && prev <= 13) {
+          return visibleSeries.length > 0 ? Math.min(20 + visibleSeries.length - 1, prev + 10) : 33;
         }
-        if (prev >= 20 && prev <= 29) return 31;
+        if (prev >= 20 && prev <= 23) return 31;
         return prev;
       });
     },
@@ -404,13 +405,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         if (prev === 1) return 0;
         if (prev === 3) return 2;
         if (prev === 5) return 4;
-        if (prev === 42) return 41;
-        if (prev === 41) return 40;
         if (prev === 30) return 31;
         if (prev === 31) return 33;
         if (prev === 33) return 5;
-        if (prev >= 10 && prev <= 19) return prev === 10 ? 1 : prev - 1;
-        if (prev >= 20 && prev <= 29) return prev === 20 ? 3 : prev - 1;
+        if (prev >= 10 && prev <= 13) return prev === 10 ? 1 : prev - 1;
+        if (prev >= 20 && prev <= 23) return prev === 20 ? 3 : prev - 1;
         return prev;
       });
     },
@@ -423,15 +422,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         if (prev === 0) return 1;
         if (prev === 2) return 3;
         if (prev === 4) return 5;
-        if (prev === 40) return 41;
-        if (prev === 41) return 42;
-        if (prev === 1) return featuredVods.length > 0 ? 10 : 33;
-        if (prev === 3) return featuredSeries.length > 0 ? 20 : 33;
+        if (prev === 1) return visibleVods.length > 0 ? 10 : 33;
+        if (prev === 3) return visibleSeries.length > 0 ? 20 : 33;
         if (prev === 5) return 33;
         if (prev === 33) return 31;
         if (prev === 31) return 30;
-        if (prev >= 10 && prev < 19 && prev - 10 < featuredVods.length - 1) return prev + 1;
-        if (prev >= 20 && prev < 29 && prev - 20 < featuredSeries.length - 1) return prev + 1;
+        if (prev >= 10 && prev < 13 && prev - 10 < visibleVods.length - 1) return prev + 1;
+        if (prev >= 20 && prev < 23 && prev - 20 < visibleSeries.length - 1) return prev + 1;
         return prev;
       });
     },
@@ -452,22 +449,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setExitModalBtnIdx(0);
     },
     priority: 0
-  }, [focusedId, featuredVods, featuredSeries, triggerAction, showExitConfirmModal, exitModalBtnIdx]);
+  }, [focusedId, visibleVods, visibleSeries, triggerAction, showExitConfirmModal, exitModalBtnIdx]);
 
   return (
     <div
-      className="w-full h-full min-h-screen text-white flex flex-col justify-between p-2.5 sm:p-4 md:p-6 select-none overflow-y-auto overflow-x-hidden custom-scrollbar"
+      className="w-full min-h-screen md:h-screen text-white flex flex-col justify-between p-3 sm:p-5 md:p-6 select-none overflow-y-auto md:overflow-hidden overflow-x-hidden custom-scrollbar"
       style={{
         background:
           'radial-gradient(circle at 15% 20%, rgba(14, 165, 233, 0.18), transparent 40%), radial-gradient(circle at 85% 25%, rgba(139, 92, 246, 0.22), transparent 45%), linear-gradient(135deg, #060b1f 0%, #0b1236 50%, #090e26 100%)'
       }}
     >
-      {/* 1. CABEÇALHO UNIFICADO (Logo Esq | Saudação Centro | Relógio + Wi-Fi + Clima + Config/Conta/Sair Dir) */}
-      <header className="w-full flex flex-wrap items-center justify-between gap-2 shrink-0 mb-2 md:mb-3">
+      {/* 1. CABEÇALHO UNIFICADO (Logo Esq | Saudação Centro | Relógio + Wi-Fi + Clima + Sair Dir) */}
+      <header className="w-full flex flex-wrap items-center justify-between gap-3 shrink-0 mb-3 md:mb-4">
         {/* Logo Oficial Zyveron Play */}
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-cyan-400/25 to-emerald-400/20 border border-cyan-400/40 flex items-center justify-center shadow-lg shadow-cyan-950/50">
-            <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-7 sm:h-7">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-gradient-to-br from-cyan-400/25 to-emerald-400/20 border border-cyan-400/40 flex items-center justify-center shadow-lg shadow-cyan-950/50">
+            <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-8 sm:h-8">
               <defs>
                 <linearGradient id="zyvLogoGrad" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stopColor="#38BDF8" />
@@ -485,85 +482,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </svg>
           </div>
           <div className="flex flex-col">
-            <span className="text-base sm:text-xl font-black tracking-wider text-white leading-none">ZYVERON</span>
-            <span className="text-[9px] sm:text-[10px] font-bold tracking-[0.35em] text-sky-300 mt-0.5">— PLAY —</span>
+            <span className="text-lg sm:text-2xl font-black tracking-wider text-white leading-none">ZYVERON</span>
+            <span className="text-[10px] sm:text-xs font-bold tracking-[0.35em] text-sky-300 mt-0.5">— PLAY —</span>
           </div>
         </div>
 
         {/* Saudação Central */}
         <div className="text-center hidden sm:block">
-          <h1 className="text-base md:text-2xl font-black text-white tracking-tight">Olá, {greeting}!</h1>
-          <p className="text-[11px] md:text-xs text-slate-300">
+          <h1 className="text-xl md:text-3xl font-black text-white tracking-tight">Olá, {greeting}!</h1>
+          <p className="text-xs md:text-sm text-slate-300">
             Escolha uma seção abaixo para começar a assistir Zyveron Play
           </p>
         </div>
 
-        {/* Status + Atalhos à Direita */}
-        <div className="flex flex-col items-end gap-1">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-slate-100">
-            <span className="font-mono text-sm sm:text-base">{currentTime || '--:--'}</span>
-            <Wifi className={`w-4 h-4 ${network.iconColor}`} />
-            <span className="text-slate-200 font-semibold">
-              {weather.iconEmoji} {weather.tempLabel}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => triggerAction(40)}
-              onMouseEnter={() => setFocusedId(40)}
-              className={`px-2 py-0.5 rounded-lg flex items-center gap-1 transition cursor-pointer ${
-                focusedId === 40 ? 'bg-sky-400 text-black font-bold ring-2 ring-white' : 'text-slate-300 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Settings className="w-3 h-3 text-emerald-400" />
-              <span>Configurações</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerAction(41)}
-              onMouseEnter={() => setFocusedId(41)}
-              className={`px-2 py-0.5 rounded-lg flex items-center gap-1 transition cursor-pointer ${
-                focusedId === 41 ? 'bg-sky-400 text-black font-bold ring-2 ring-white' : 'text-slate-300 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <User className="w-3 h-3" />
-              <span>{hasMultiplePlaylists ? `Lista ${(device?.activePlaylistIndex ?? 0) + 1}/2` : 'Conta'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => triggerAction(42)}
-              onMouseEnter={() => setFocusedId(42)}
-              className={`px-2 py-0.5 rounded-lg flex items-center gap-1 transition cursor-pointer ${
-                focusedId === 42 ? 'bg-rose-500 text-white font-bold ring-2 ring-white' : 'text-slate-300 hover:text-rose-300 hover:bg-white/10'
-              }`}
-            >
-              <LogOut className="w-3 h-3" />
-              <span>Sair</span>
-            </button>
-          </div>
+        {/* Status + Botão Sair ampliados à Direita */}
+        <div className="flex items-center gap-3 sm:gap-5">
+          <span className="font-mono text-lg sm:text-2xl md:text-3xl font-black text-white tracking-tight">
+            {currentTime || '--:--'}
+          </span>
+          <Wifi className={`w-6 h-6 sm:w-7 sm:h-7 ${network.iconColor}`} />
+          <span className="text-base sm:text-xl md:text-2xl font-bold text-slate-100 flex items-center gap-1.5">
+            <span>{weather.iconEmoji}</span>
+            <span>{weather.tempLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => triggerAction(42)}
+            onMouseEnter={() => setFocusedId(42)}
+            className={`px-3.5 py-2 rounded-xl flex items-center gap-2 text-sm sm:text-base md:text-lg font-bold transition cursor-pointer ${
+              focusedId === 42
+                ? 'bg-rose-500 text-white ring-2 ring-white shadow-lg shadow-rose-500/40'
+                : 'bg-white/10 text-slate-100 hover:bg-rose-500/25 hover:text-rose-200 border border-white/15'
+            }`}
+          >
+            <LogOut className="w-5 h-5 sm:w-6 sm:h-6" />
+            <span>Sair</span>
+          </button>
         </div>
       </header>
 
       {/* 2. CORPO PRINCIPAL: ESQUERDA GRID 2x3 | DIREITA DESTAQUES + AÇÕES */}
-      <main className="w-full flex-1 min-h-0 grid grid-cols-12 gap-3 md:gap-5 items-stretch">
+      <main className="w-full flex-1 min-h-0 grid grid-cols-12 gap-4 md:gap-6 items-stretch">
         {/* COLUNA ESQUERDA: GRID 2x3 (TV ao Vivo, Filmes, Séries, Esportes, Novelas, Músicas) */}
-        <div className="col-span-12 md:col-span-5 grid grid-cols-2 grid-rows-3 gap-2.5 sm:gap-3.5 min-h-[340px]">
+        <div className="col-span-12 md:col-span-5 grid grid-cols-2 grid-rows-3 gap-3 sm:gap-4 h-full min-h-[420px]">
           {/* 0. TV AO VIVO */}
           <button
             type="button"
             onClick={() => triggerAction(0)}
             onMouseEnter={() => setFocusedId(0)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 0
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-gradient-to-b from-[#173068] to-[#0d193d] shadow-2xl shadow-sky-500/40'
                 : 'border border-sky-400/50 bg-gradient-to-b from-[#121e4a]/90 to-[#0b1332]/95 hover:border-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.18)]'
             }`}
           >
             <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent opacity-90" />
-            <div className="mb-1.5 text-sky-300">
-              <svg viewBox="0 0 48 48" className="w-10 h-10 sm:w-11 sm:h-11 drop-shadow-[0_0_10px_rgba(56,189,248,0.6)]">
+            <div className="mb-2 text-sky-300">
+              <svg viewBox="0 0 48 48" className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 drop-shadow-[0_0_12px_rgba(56,189,248,0.65)]">
                 <path d="M12 16C12 24 19 31 27 31" stroke="#E2E8F0" strokeWidth="3.5" fill="none" strokeLinecap="round" />
                 <path d="M15 11C12 18 22 28 31 27L15 11Z" fill="#CBD5E1" />
                 <line x1="21" y1="20" x2="31" y2="10" stroke="#38BDF8" strokeWidth="2.5" strokeLinecap="round" />
@@ -571,8 +546,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <path d="M16 39H28L23 31H21L16 39Z" fill="#94A3B8" />
               </svg>
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">TV ao Vivo</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 font-semibold mt-0.5">
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">TV ao Vivo</h3>
+            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
               {liveCount > 0 ? `${liveCount} canais` : isLoading ? 'Carregando...' : 'Grade completa'}
             </p>
           </button>
@@ -582,18 +557,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => triggerAction(1)}
             onMouseEnter={() => setFocusedId(1)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 1
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-violet-400/60 bg-gradient-to-b from-[#2b1f63] to-[#11153a] shadow-2xl shadow-violet-500/40'
                 : 'border border-violet-400/50 bg-gradient-to-b from-[#171b48]/90 to-[#0e1233]/95 hover:border-violet-300 shadow-[0_0_20px_rgba(167,139,250,0.18)]'
             }`}
           >
             <div className="absolute top-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-violet-300 to-transparent opacity-90" />
-            <div className="mb-1.5">
-              <Film className="w-10 h-10 sm:w-11 sm:h-11 text-slate-200 drop-shadow-[0_0_10px_rgba(167,139,250,0.6)]" />
+            <div className="mb-2">
+              <Film className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-slate-200 drop-shadow-[0_0_12px_rgba(167,139,250,0.65)]" />
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">Filmes</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 font-semibold mt-0.5">
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Filmes</h3>
+            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
               {vodCount > 0 ? `${vodCount} filmes` : 'Catálogo VOD'}
             </p>
           </button>
@@ -603,17 +578,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => triggerAction(2)}
             onMouseEnter={() => setFocusedId(2)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 2
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-sky-400/60 bg-gradient-to-b from-[#17305c] to-[#0d1736] shadow-2xl shadow-sky-500/35'
                 : 'border border-sky-400/40 bg-gradient-to-b from-[#121c44]/90 to-[#0b1230]/95 hover:border-sky-300'
             }`}
           >
-            <div className="mb-1.5">
-              <Tv className="w-10 h-10 sm:w-11 sm:h-11 text-sky-300 drop-shadow-[0_0_10px_rgba(56,189,248,0.5)]" />
+            <div className="mb-2">
+              <Tv className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-sky-300 drop-shadow-[0_0_12px_rgba(56,189,248,0.55)]" />
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">Séries</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 font-semibold mt-0.5">
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Séries</h3>
+            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">
               {seriesCount > 0 ? `${seriesCount} séries` : 'Temporadas'}
             </p>
           </button>
@@ -623,19 +598,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => triggerAction(3)}
             onMouseEnter={() => setFocusedId(3)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 3
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-emerald-400/60 bg-gradient-to-b from-[#10382e] to-[#0b1f24] shadow-2xl shadow-emerald-500/40'
                 : 'border border-emerald-400/50 bg-gradient-to-b from-[#0e2636]/90 to-[#0a1829]/95 hover:border-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.16)]'
             }`}
           >
             {currentFeaturedMatch?.isLive && (
-              <span className="absolute top-1.5 right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[9px] font-black">
-                <Radio className="w-2.5 h-2.5 animate-pulse" /> AO VIVO
+              <span className="absolute top-2 right-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400 text-black text-[10px] sm:text-xs font-black">
+                <Radio className="w-3 h-3 animate-pulse" /> AO VIVO
               </span>
             )}
-            <div className="mb-1">
-              <svg viewBox="0 0 48 48" className="w-10 h-10 sm:w-11 sm:h-11 drop-shadow-[0_0_10px_rgba(52,211,153,0.5)]">
+            <div className="mb-1.5">
+              <svg viewBox="0 0 48 48" className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 drop-shadow-[0_0_12px_rgba(52,211,153,0.55)]">
                 <circle cx="24" cy="24" r="16" fill="#F8FAFC" stroke="#334155" strokeWidth="2" />
                 <polygon points="24,15 30,20 28,28 20,28 18,20" fill="#0F172A" />
                 <line x1="24" y1="8" x2="24" y2="15" stroke="#0F172A" strokeWidth="2" />
@@ -645,15 +620,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <line x1="15" y1="36" x2="20" y2="28" stroke="#0F172A" strokeWidth="2" />
               </svg>
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">Esportes</h3>
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Esportes</h3>
             {currentFeaturedMatch ? (
-              <p className="text-[10.5px] sm:text-xs text-emerald-300 font-bold mt-0.5 truncate max-w-full px-1">
+              <p className="text-xs sm:text-sm md:text-base text-emerald-300 font-bold mt-1 truncate max-w-full px-1">
                 {currentFeaturedMatch.isLive || currentFeaturedMatch.isFinished
-                  ? `${currentFeaturedMatch.time_casa} ${currentFeaturedMatch.placar_casa}-${currentFeaturedMatch.placar_fora} ${currentFeaturedMatch.time_fora}`
+                  ? `${currentFeaturedMatch.time_casa} ${currentFeaturedMatch.placar_casa} x ${currentFeaturedMatch.placar_fora} ${currentFeaturedMatch.time_fora}`
                   : `${currentFeaturedMatch.time_casa} x ${currentFeaturedMatch.time_fora} • ${currentFeaturedMatch.horario}`}
               </p>
             ) : (
-              <p className="text-[11px] sm:text-xs text-emerald-300 font-semibold mt-0.5">Agenda e Resultados</p>
+              <p className="text-xs sm:text-sm md:text-base text-emerald-300 font-semibold mt-1">Agenda e Resultados</p>
             )}
           </button>
 
@@ -662,16 +637,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => triggerAction(4)}
             onMouseEnter={() => setFocusedId(4)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 4
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-fuchsia-400/60 bg-gradient-to-b from-[#3d1757] to-[#1a103b] shadow-2xl shadow-fuchsia-500/40'
                 : 'border border-fuchsia-400/55 bg-gradient-to-b from-[#20144b]/90 to-[#120e33]/95 hover:border-fuchsia-300 shadow-[0_0_20px_rgba(217,70,239,0.2)]'
             }`}
           >
             <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent opacity-90" />
-            <div className="mb-1.5">
+            <div className="mb-2">
               {/* Ícone Máscaras Teatrais de Novelas */}
-              <svg viewBox="0 0 56 48" className="w-11 h-10 sm:w-12 sm:h-11 drop-shadow-[0_0_10px_rgba(232,121,249,0.55)]">
+              <svg viewBox="0 0 56 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_0_12px_rgba(232,121,249,0.6)]">
                 <path
                   d="M8 10C15 7 25 7 31 10V23C31 32 24 38 19.5 39.5C15 38 8 32 8 23V10Z"
                   fill="#38BDF8"
@@ -692,8 +667,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <path d="M32 32C34 29.5 39 29.5 41 32" stroke="#4C0519" strokeWidth="2.2" fill="none" strokeLinecap="round" />
               </svg>
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">Novelas</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 font-semibold mt-0.5">Sucessos e dramas</p>
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Novelas</h3>
+            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">Novelas e Doramas</p>
           </button>
 
           {/* 5. MÚSICAS (Ícone exclusivo neon substitui o card inferior direito) */}
@@ -701,16 +676,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => triggerAction(5)}
             onMouseEnter={() => setFocusedId(5)}
-            className={`group rounded-2xl p-3 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
+            className={`group rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center text-center transition-all duration-200 cursor-pointer relative overflow-hidden ${
               focusedId === 5
                 ? 'scale-[1.03] border-2 border-white ring-4 ring-rose-400/60 bg-gradient-to-b from-[#4a1632] to-[#1a1230] shadow-2xl shadow-rose-500/40'
                 : 'border border-rose-400/55 bg-gradient-to-b from-[#2a1232]/90 to-[#140e29]/95 hover:border-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.18)]'
             }`}
           >
             <div className="absolute bottom-0 inset-x-6 h-[2px] bg-gradient-to-r from-transparent via-amber-400 to-transparent opacity-90" />
-            <div className="mb-1.5">
+            <div className="mb-2">
               {/* Ícone Exclusivo Músicas (Fone + Nota Musical Neon) */}
-              <svg viewBox="0 0 52 48" className="w-11 h-10 sm:w-12 sm:h-11 drop-shadow-[0_0_12px_rgba(251,191,36,0.5)]">
+              <svg viewBox="0 0 52 48" className="w-14 h-12 sm:w-16 sm:h-14 lg:w-[72px] lg:h-16 drop-shadow-[0_0_12px_rgba(251,191,36,0.55)]">
                 <defs>
                   <linearGradient id="zyvMusicGrad" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stopColor="#F43F5E" />
@@ -732,34 +707,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <circle cx="30.5" cy="30" r="3.2" fill="#F59E0B" />
               </svg>
             </div>
-            <h3 className="text-sm sm:text-base md:text-lg font-black text-white leading-tight">Músicas</h3>
-            <p className="text-[11px] sm:text-xs text-slate-300 font-semibold mt-0.5">Canais, lives e shows</p>
+            <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight">Músicas</h3>
+            <p className="text-xs sm:text-sm md:text-base text-slate-300 font-semibold mt-1">Canais, lives e shows</p>
           </button>
         </div>
 
-        {/* COLUNA DIREITA: FILMES EM DESTAQUE + SÉRIES EM DESTAQUE + BOTÕES INFERIORES */}
-        <div className="col-span-12 md:col-span-7 flex flex-col justify-between gap-2.5 min-h-0">
+        {/* COLUNA DIREITA: FILMES EM DESTAQUE (4) + SÉRIES EM DESTAQUE (4) + BOTÕES INFERIORES */}
+        <div className="col-span-12 md:col-span-7 flex flex-col justify-between gap-3 sm:gap-4 h-full min-h-0">
           {/* 1. FILMES EM DESTAQUE */}
-          <section className="flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-1.5">
+          <section className="flex-1 flex flex-col min-h-0">
+            <div className="flex items-center justify-between mb-2 shrink-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-black tracking-wider text-slate-100 uppercase flex items-center gap-1.5">
+                <span className="text-sm sm:text-base md:text-lg font-black tracking-wider text-slate-100 uppercase flex items-center gap-2">
                   🎬 FILMES EM DESTAQUE
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => triggerAction(1)}
-                className="text-xs font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                className="text-xs sm:text-sm font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
               >
                 <span>Ver catálogo</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar py-1">
-              {featuredVods.length > 0 ? (
-                featuredVods.slice(0, 10).map((vod, idx) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 flex-1 min-h-0">
+              {visibleVods.length > 0 ? (
+                visibleVods.map((vod, idx) => {
                   const targetId = 10 + idx;
                   const isItemFocused = focusedId === targetId;
                   return (
@@ -769,9 +744,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ref={isItemFocused ? activeCarouselRef : null}
                       onClick={() => onNavigate('vod', { streamId: vod.stream_id })}
                       onMouseEnter={() => setFocusedId(targetId)}
-                      className={`shrink-0 w-28 sm:w-32 md:w-36 lg:w-40 aspect-[2/3] rounded-2xl overflow-hidden relative transition-all duration-200 cursor-pointer focus:outline-none ${
+                      className={`w-full h-full min-h-[165px] md:min-h-0 rounded-2xl overflow-hidden relative transition-all duration-200 cursor-pointer focus:outline-none ${
                         isItemFocused
-                          ? 'scale-[1.04] border-2 border-white shadow-2xl shadow-sky-500/45 ring-4 ring-sky-400 z-10'
+                          ? 'scale-[1.03] border-2 border-white shadow-2xl shadow-sky-500/45 ring-4 ring-sky-400 z-10'
                           : 'border border-white/15 bg-slate-900/80 hover:border-slate-400'
                       }`}
                     >
@@ -784,19 +759,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                         />
                       ) : (
-                        <div className="w-full h-full bg-slate-800 flex items-center justify-center text-3xl">🎬</div>
+                        <div className="w-full h-full bg-slate-800 flex items-center justify-center text-4xl">🎬</div>
                       )}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent p-2 text-left">
-                        <p className="text-xs font-bold text-white truncate">{vod.name}</p>
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent p-2.5 text-left">
+                        <p className="text-xs sm:text-sm font-bold text-white truncate">{vod.name}</p>
                         {vod.rating && (
-                          <p className="text-[10px] text-amber-400 font-bold mt-0.5">★ {vod.rating}</p>
+                          <p className="text-[11px] sm:text-xs text-amber-400 font-bold mt-0.5">★ {vod.rating}</p>
                         )}
                       </div>
                     </button>
                   );
                 })
               ) : (
-                <div className="w-full h-40 rounded-2xl border border-slate-800/80 bg-slate-900/40 flex items-center justify-center text-slate-400 text-xs">
+                <div className="col-span-4 w-full h-full min-h-[165px] rounded-2xl border border-slate-800/80 bg-slate-900/40 flex items-center justify-center text-slate-400 text-sm">
                   {isLoading ? 'Carregando lançamentos...' : 'Acesse Filmes no menu ao lado.'}
                 </div>
               )}
@@ -804,26 +779,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
 
           {/* 2. SÉRIES EM DESTAQUE */}
-          <section className="flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-1.5">
+          <section className="flex-1 flex flex-col min-h-0">
+            <div className="flex items-center justify-between mb-2 shrink-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-black tracking-wider text-slate-100 uppercase flex items-center gap-1.5">
+                <span className="text-sm sm:text-base md:text-lg font-black tracking-wider text-slate-100 uppercase flex items-center gap-2">
                   📺 SÉRIES EM DESTAQUE
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => triggerAction(2)}
-                className="text-xs font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                className="text-xs sm:text-sm font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
               >
                 <span>Ver catálogo</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar py-1">
-              {featuredSeries.length > 0 ? (
-                featuredSeries.slice(0, 10).map((series, idx) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 flex-1 min-h-0">
+              {visibleSeries.length > 0 ? (
+                visibleSeries.map((series, idx) => {
                   const targetId = 20 + idx;
                   const isItemFocused = focusedId === targetId;
                   return (
@@ -833,9 +808,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ref={isItemFocused ? activeCarouselRef : null}
                       onClick={() => onNavigate('series', { streamId: series.series_id })}
                       onMouseEnter={() => setFocusedId(targetId)}
-                      className={`shrink-0 w-28 sm:w-32 md:w-36 lg:w-40 aspect-[2/3] rounded-2xl overflow-hidden relative transition-all duration-200 cursor-pointer focus:outline-none ${
+                      className={`w-full h-full min-h-[165px] md:min-h-0 rounded-2xl overflow-hidden relative transition-all duration-200 cursor-pointer focus:outline-none ${
                         isItemFocused
-                          ? 'scale-[1.04] border-2 border-white shadow-2xl shadow-sky-500/45 ring-4 ring-sky-400 z-10'
+                          ? 'scale-[1.03] border-2 border-white shadow-2xl shadow-sky-500/45 ring-4 ring-sky-400 z-10'
                           : 'border border-white/15 bg-slate-900/80 hover:border-slate-400'
                       }`}
                     >
@@ -848,19 +823,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           onError={(e) => { (e.target as HTMLElement).style.display = 'none'; }}
                         />
                       ) : (
-                        <div className="w-full h-full bg-slate-800 flex items-center justify-center text-3xl">📺</div>
+                        <div className="w-full h-full bg-slate-800 flex items-center justify-center text-4xl">📺</div>
                       )}
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent p-2 text-left">
-                        <p className="text-xs font-bold text-white truncate">{series.name}</p>
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent p-2.5 text-left">
+                        <p className="text-xs sm:text-sm font-bold text-white truncate">{series.name}</p>
                         {series.rating && (
-                          <p className="text-[10px] text-amber-400 font-bold mt-0.5">★ {series.rating}</p>
+                          <p className="text-[11px] sm:text-xs text-amber-400 font-bold mt-0.5">★ {series.rating}</p>
                         )}
                       </div>
                     </button>
                   );
                 })
               ) : (
-                <div className="w-full h-40 rounded-2xl border border-slate-800/80 bg-slate-900/40 flex items-center justify-center text-slate-400 text-xs">
+                <div className="col-span-4 w-full h-full min-h-[165px] rounded-2xl border border-slate-800/80 bg-slate-900/40 flex items-center justify-center text-slate-400 text-sm">
                   {isLoading ? 'Carregando séries...' : 'Acesse Séries no menu ao lado.'}
                 </div>
               )}
