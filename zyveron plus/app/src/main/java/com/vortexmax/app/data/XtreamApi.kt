@@ -78,7 +78,13 @@ object XtreamApi {
         "sexo", "sexhot", "sexy", "hentai", "hot ", "playboy", "venus", "penthouse",
         "brazzers", "priv", "spicy", "nude", "xvideos", "onlyfans"
     )
-    private val kidsKeywords = listOf("kid", "infantil", "desenho", "crian", "animac", "cartoon", "nick", "gloob", "discovery kids", "disney junior", "disney channel")
+    private val kidsKeywords = listOf("kid", "infantil", "desenho", "crian", "animac", "animaç", "animation", "cartoon", "nick", "gloob", "discovery kids", "disney junior", "disney channel")
+    private val kidsMoviesKeywords = listOf("infantil", "animaç", "animac", "animation", "desenho", "kids", "crian")
+    private val kidsSeriesKeywords = listOf("anime", "animes", "animaç", "animac", "animation")
+    private val internationalKeywords = listOf(
+        "internacional", "internacionais", "international", "usa", "eua", "portugal",
+        "espanha", "latino", "hispan", "english", "uk", "italia", "frança", "france", "alemanh"
+    )
     private val sportsKeywords = listOf(
         "esport", "sport", "futebol", "football", "soccer", "premiere", "sportv",
         "espn", "cazé", "caze", "combate", "ufc", "luta", "fight", "boxe", "mma",
@@ -93,14 +99,21 @@ object XtreamApi {
         "nosso futebol", "sportv", "espn", "tnt sports", "max & disney", "max&disney"
     )
     private val novelaKeywords = listOf(
-        "novela", "turca", "turcas", "folhetim", "mexicana", "mexicanas",
+        "novela", "dorama", "k-drama", "kdrama", "c-drama", "cdrama",
+        "reelshort", "reel short", "reelsshorts", "reels short",
+        "dramashort", "drama curto", "dramas curtos", "short drama",
+        "microdrama", "minidrama", "mini drama", "romance curto",
+        "turca", "turcas", "folhetim", "mexicana", "mexicanas",
         "televisa", "telemundo", "viva", "globoplay novelas", "tln"
     )
+    private val musicBlockedKeywords = listOf(
+        "hbo", "24h", "24 h", "24 horas", "24hrs", "24 hrs", "séries 24", "series 24"
+    )
     private val musicKeywords = listOf(
-        "music", "músic", "show", "shows", "live show", "lives", "live ", "concert",
-        "acústico", "acustico", "mtv", "multishow", "canal bis", "bis ", "vh1",
-        "trace", "sertanej", "pagode", "samba", "rock", "pop", "gospel",
-        "rádio", "radio", "karaok", "festival", "dvd"
+        "music", "músic", "musica", "shows", "live show", "lives", "concert",
+        "acústico", "acustico", "mtv", "multishow", "canal bis", "vh1",
+        "trace", "sertanej", "pagode", "samba", "gospel",
+        "rádio", "radio", "karaok", "festival", "clipe", "music box"
     )
 
     var liveCategories: List<XtreamCategory> = emptyList()
@@ -129,9 +142,64 @@ object XtreamApi {
         return kidsKeywords.any { low.contains(it) } || (low.contains("disney") && !low.contains("max"))
     }
 
+    fun isKidsMoviesMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        if (c.contains("max & disney") || c.contains("max&disney") || c.contains("disney+") || isSportsMatch(c, n)) {
+            return false
+        }
+        return kidsMoviesKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun isKidsSeriesMatch(catName: String, itemName: String = ""): Boolean {
+        if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
+        val c = catName.lowercase()
+        val n = itemName.lowercase()
+        if (c.contains("max & disney") || c.contains("max&disney") || c.contains("disney+") || isSportsMatch(c, n)) {
+            return false
+        }
+        return kidsSeriesKeywords.any { c.contains(it) || n.contains(it) }
+    }
+
+    fun isInternationalCategory(name: String): Boolean {
+        val low = name.lowercase()
+        return internationalKeywords.any { low.contains(it) }
+    }
+
     fun sortCategoriesAdultLast(cats: List<XtreamCategory>): List<XtreamCategory> {
         val (adult, nonAdult) = cats.partition { isAdultCategory(it.category_name) }
         return nonAdult + adult
+    }
+
+    /**
+     * Ordena categorias de TV ao Vivo na ordem solicitada:
+     * Jogos do Dia -> Regionais/Abertos (Globo, SBT, Record, Band...) -> Notícias -> Filmes ->
+     * Variedades -> Religiosos -> Documentários -> Esportes -> UFC/Lutas -> 24h -> Outras ->
+     * Internacionais -> Adultos por último.
+     */
+    fun sortLiveCategoriesCustomOrder(cats: List<XtreamCategory>): List<XtreamCategory> {
+        fun rankOf(name: String): Int {
+            if (isAdultCategory(name)) return 99
+            val low = name.lowercase()
+            return when {
+                low.contains("jogo") -> 0
+                listOf("regional", "regionais", "aberto", "abertos", "tv aberta", "globo", "sbt", "record", "band", "redetv").any { low.contains(it) }
+                    && !low.contains("globonews") && !low.contains("bandsports") && !low.contains("bandnews") -> 1
+                listOf("notíc", "notic", "jornal", "news", "globonews", "cnn", "jovem pan", "bandnews").any { low.contains(it) } -> 2
+                listOf("filme", "cine", "telecine", "hbo", "megapix", "cinema", "tnt", "space", "warner", "universal", "axn", "sony").any { low.contains(it) }
+                    && !low.contains("tnt sports") -> 3
+                listOf("variedade", "entretenimento", "novela", "multishow", "gnt", "viva", "cultura", "infantil", "kids", "música", "musica", "show", "culin", "reality").any { low.contains(it) } -> 4
+                listOf("religios", "gospel", "igreja", "aparecida", "canção nova", "cancao nova", "novo tempo", "evangel", "católic", "catolic").any { low.contains(it) } -> 5
+                listOf("document", "discovery", "history", "natgeo", "national geographic", "animal planet", "ciência", "ciencia").any { low.contains(it) } -> 6
+                listOf("ufc", "combate", "luta", "mma", "fight", "boxe", "wwe").any { low.contains(it) } -> 8
+                listOf("esport", "sport", "futebol", "premiere", "sportv", "espn", "cazé", "caze", "tnt sports", "dazn", "nosso futebol", "bandsports", "goat", "paramount").any { low.contains(it) } -> 7
+                listOf("24h", "24 h", "24 horas", "24hrs", "24 hrs").any { low.contains(it) } -> 9
+                isInternationalCategory(low) -> 11
+                else -> 10
+            }
+        }
+        return cats.sortedWith(compareBy { rankOf(it.category_name) })
     }
 
     private val releaseKeywords = listOf("lançament", "lancament", "novidade", "estreia", "estréia", "recente", "2025", "2026")
@@ -235,14 +303,16 @@ object XtreamApi {
         if (isAdultCategory(catName) || isAdultCategory(itemName)) return false
         val c = catName.lowercase()
         val n = itemName.lowercase()
+        if (isInternationalCategory(c) || isInternationalCategory(n)) return false
+        if (musicBlockedKeywords.any { c.contains(it) || n.contains(it) }) return false
         val cleanCat = if (c == "live" || c == "live tv" || c == "tv ao vivo") "" else c
         return musicKeywords.any { cleanCat.contains(it) || n.contains(it) }
     }
 
     fun filterLiveByMode(mode: String): Pair<List<XtreamCategory>, List<LiveChannel>> {
         if (mode == "all" || mode.isBlank()) {
-            // Adultos ficam no final das categorias; "Todos os Canais" exclui adultos para segurança
-            val orderedCats = sortCategoriesAdultLast(liveCategories)
+            // Ordem solicitada com Favoritos/Jogos do Dia/Regionais/... e Adultos sempre em último
+            val orderedCats = sortLiveCategoriesCustomOrder(liveCategories)
             val adultCatIds = liveCategories.filter { isAdultCategory(it.category_name) }.map { it.category_id }.toSet()
             val nonAdultChannels = liveChannels.filter { !adultCatIds.contains(it.category_id) && !isAdultCategory(it.name) }
             return (listOf(XtreamCategory("", "Todos os Canais")) + orderedCats) to nonAdultChannels

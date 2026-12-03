@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -43,6 +44,7 @@ class LiveTvActivity : AppCompatActivity() {
 
     companion object {
         const val CAT_FAVORITES = "__FAV__"
+        const val CAT_TODAY_GAMES = "__TODAY_GAMES__"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,7 +72,7 @@ class LiveTvActivity : AppCompatActivity() {
 
         binding.btnLiveFavorite.setOnClickListener {
             val ch = selectedChannel ?: return@setOnClickListener
-            toggleFavoriteChannel(ch)
+            toggleFavoriteChannel(ch, keepFocusOnFavButton = true)
         }
 
         setupSearch()
@@ -156,7 +158,7 @@ class LiveTvActivity : AppCompatActivity() {
         TvUiHelpers.applyActionButtonFocus(binding.btnFullscreen, "#0284C7", "#22C55E", "#38BDF8")
     }
 
-    private fun toggleFavoriteChannel(ch: LiveChannel) {
+    private fun toggleFavoriteChannel(ch: LiveChannel, restoreChannelPos: Int? = null, keepFocusOnFavButton: Boolean = false) {
         val nowFav = FavoritesManager.toggle(this, FavoritesManager.TYPE_LIVE, ch.stream_id)
         if (selectedChannel?.stream_id == ch.stream_id) {
             updateFavButton(ch)
@@ -167,6 +169,21 @@ class LiveTvActivity : AppCompatActivity() {
         } else {
             showChannels(currentChannels, autoPreview = false)
         }
+
+        when {
+            keepFocusOnFavButton -> binding.btnLiveFavorite.post { binding.btnLiveFavorite.requestFocus() }
+            restoreChannelPos != null && currentChannels.isNotEmpty() -> {
+                val targetPos = restoreChannelPos.coerceIn(0, currentChannels.lastIndex)
+                binding.recyclerChannels.post {
+                    binding.recyclerChannels.findViewHolderForAdapterPosition(targetPos)?.itemView?.requestFocus()
+                }
+            }
+            else -> binding.recyclerCategories.post {
+                val safeCat = selectedCategoryPos.coerceAtLeast(0)
+                binding.recyclerCategories.findViewHolderForAdapterPosition(safeCat)?.itemView?.requestFocus()
+            }
+        }
+
         Toast.makeText(
             this,
             if (nowFav) "⭐ ${ch.name} adicionado aos Favoritos!" else "${ch.name} removido dos Favoritos.",
@@ -202,7 +219,25 @@ class LiveTvActivity : AppCompatActivity() {
         val entries = mutableListOf<Pair<String, String>>()
         entries.add(firstAll.category_id to "${firstAll.category_name} (${baseChannels.size})")
         entries.add(CAT_FAVORITES to "⭐ Favoritos ($favCount)")
+        if (filterMode == "all") {
+            val catMap = XtreamApi.liveCategories.associateBy { it.category_id }
+            val todayGames = baseChannels.filter { ch ->
+                XtreamApi.isTodayGamesMatch(catMap[ch.category_id]?.category_name.orEmpty(), ch.name)
+            }
+            if (todayGames.isNotEmpty()) {
+                entries.add(CAT_TODAY_GAMES to "⚽ Jogos do Dia (${todayGames.size})")
+            }
+        }
         for (c in restCats) {
+            // Evita duplicar categoria chamada apenas Jogos do Dia se já inserida logo após Favoritos
+            if (filterMode == "all" && c.category_name.lowercase().contains("jogo") && entries.any { it.first == CAT_TODAY_GAMES }) {
+                val count = XtreamApi.liveChannels.count { it.category_id == c.category_id }
+                if (c.category_name.lowercase().contains("jogos do dia") || c.category_name.lowercase().contains("jogos de hoje")) {
+                    continue
+                }
+                entries.add(c.category_id to "${c.category_name} ($count)")
+                continue
+            }
             val count = XtreamApi.liveChannels.count { it.category_id == c.category_id }
             entries.add(c.category_id to "${c.category_name} ($count)")
         }
@@ -210,9 +245,30 @@ class LiveTvActivity : AppCompatActivity() {
         val catAdapter = SimpleRowAdapter(
             items = entries.map { it.second },
             selectedIndex = selectedCategoryPos.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
+            onDpadRight = { idx ->
+                if (idx in entries.indices) {
+                    if (selectedCategoryPos != idx) {
+                        selectedCategoryPos = idx
+                        selectCategory(entries[idx].first)
+                        renderCategoryList()
+                    }
+                    binding.recyclerChannels.post {
+                        binding.recyclerChannels.scrollToPosition(0)
+                        binding.recyclerChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                            ?: binding.recyclerChannels.requestFocus()
+                    }
+                }
+            },
             onClick = { idx ->
                 selectedCategoryPos = idx
                 selectCategory(entries[idx].first)
+                if (currentChannels.isNotEmpty()) {
+                    binding.recyclerChannels.post {
+                        binding.recyclerChannels.scrollToPosition(0)
+                        binding.recyclerChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                            ?: binding.recyclerChannels.requestFocus()
+                    }
+                }
             }
         )
         binding.recyclerCategories.adapter = catAdapter
@@ -233,6 +289,12 @@ class LiveTvActivity : AppCompatActivity() {
                 val pool = if (filterMode == "all") XtreamApi.liveChannels else baseChannels
                 pool.filter { favIds.contains(it.stream_id) }
             }
+            catId == CAT_TODAY_GAMES -> {
+                val catMap = XtreamApi.liveCategories.associateBy { it.category_id }
+                baseChannels.filter { ch ->
+                    XtreamApi.isTodayGamesMatch(catMap[ch.category_id]?.category_name.orEmpty(), ch.name)
+                }
+            }
             catId.isBlank() -> baseChannels
             filterMode == "all" -> XtreamApi.liveChannels.filter { it.category_id == catId }
             else -> baseChannels.filter { it.category_id == catId }
@@ -245,8 +307,8 @@ class LiveTvActivity : AppCompatActivity() {
         val list = if (q.isBlank()) {
             categoryChannels
         } else {
-            val searchPool = if (selectedCategoryId.isBlank()) baseChannels else categoryChannels
-            searchPool.filter { it.name.contains(q, ignoreCase = true) }
+            // Pesquisa em TODAS as categorias da pasta
+            baseChannels.filter { it.name.contains(q, ignoreCase = true) }
         }
         showChannels(list)
     }
@@ -271,7 +333,7 @@ class LiveTvActivity : AppCompatActivity() {
                 }
             },
             onLongPress = { idx ->
-                channels.getOrNull(idx)?.let { toggleFavoriteChannel(it) }
+                channels.getOrNull(idx)?.let { toggleFavoriteChannel(it, restoreChannelPos = idx) }
             }
         )
         if (autoPreview && channels.isNotEmpty() && selectedChannel == null) {
@@ -344,6 +406,7 @@ class LiveTvActivity : AppCompatActivity() {
         private val items: List<String>,
         private var selectedIndex: Int = -1,
         private val onLongPress: ((Int) -> Unit)? = null,
+        private val onDpadRight: ((Int) -> Unit)? = null,
         private val onClick: (Int) -> Unit
     ) : RecyclerView.Adapter<SimpleRowAdapter.VH>() {
         class VH(val tv: TextView) : RecyclerView.ViewHolder(tv)
@@ -363,6 +426,14 @@ class LiveTvActivity : AppCompatActivity() {
             if (onLongPress != null) {
                 TvUiHelpers.attachLongPressOk(h.tv) {
                     onLongPress.invoke(pos)
+                }
+            }
+            if (onDpadRight != null) {
+                h.tv.setOnKeyListener { _, keyCode, event ->
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        onDpadRight.invoke(pos)
+                        true
+                    } else false
                 }
             }
         }

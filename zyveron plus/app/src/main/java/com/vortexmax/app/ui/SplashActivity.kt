@@ -40,16 +40,27 @@ class SplashActivity : AppCompatActivity() {
         startLogoAnimation()
 
         lifecycleScope.launch {
-            // Verifica status via MAC no Firebase Firestore (mesmo ecossistema Zyveron Play)
-            val authState = FirebaseDeviceService.checkDeviceOnce(this@SplashActivity)
+            val hasCachedSession = SessionStore.serverUrl(this@SplashActivity).isNotBlank() &&
+                SessionStore.username(this@SplashActivity).isNotBlank() &&
+                SessionStore.password(this@SplashActivity).isNotBlank()
 
-            if (authState is PlusAuthState.Active) {
-                XtreamApi.activeFallbackDns = authState.fallbackDns
+            if (hasCachedSession) {
+                // Evita leitura extra (.get) no Splash quando já há sessão cacheada; HomeActivity valida em tempo real via listener único.
+                XtreamApi.activeFallbackDns = SessionStore.fallbackDns(this@SplashActivity)
                 XtreamApi.resolvedServerOverride = null
-                binding.splashSubtitle.text = "Conectado: ${authState.serverName}"
+                binding.splashSubtitle.text = "Conectado: ${SessionStore.serverName(this@SplashActivity)}"
                 nextTarget = HomeActivity::class.java
             } else {
-                nextTarget = LoginActivity::class.java
+                // Primeiro acesso: consulta única no Firestore para verificar vinculação por MAC
+                val authState = FirebaseDeviceService.checkDeviceOnce(this@SplashActivity)
+                if (authState is PlusAuthState.Active) {
+                    XtreamApi.activeFallbackDns = authState.fallbackDns
+                    XtreamApi.resolvedServerOverride = null
+                    binding.splashSubtitle.text = "Conectado: ${authState.serverName}"
+                    nextTarget = HomeActivity::class.java
+                } else {
+                    nextTarget = LoginActivity::class.java
+                }
             }
 
             // Opcional: busca feed de esportes se configurado no painel antigo sem bloquear abertura

@@ -1,9 +1,22 @@
 package com.vortexmax.app.data
 
 import android.content.Context
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+
+data class YtFavVideo(
+    val videoId: String = "",
+    val title: String = "",
+    val channel: String = "",
+    val thumbUrl: String = "",
+    val durationText: String = "",
+    val watchUrl: String = ""
+)
 
 object FavoritesManager {
     private const val PREF = "zyveron_plus_favorites"
+    private const val KEY_YT_VIDEOS = "fav_youtube_videos"
+    private val gson = Gson()
 
     const val TYPE_LIVE = "fav_live"
     const val TYPE_VOD = "fav_vod"
@@ -33,6 +46,38 @@ object FavoritesManager {
             true
         }
         prefs.edit().putStringSet(type, current).apply()
+        return nowFav
+    }
+
+    fun getYoutubeFavorites(context: Context): List<YtFavVideo> {
+        val raw = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getString(KEY_YT_VIDEOS, null) ?: return emptyList()
+        return runCatching {
+            val type = TypeToken.getParameterized(List::class.java, YtFavVideo::class.java).type
+            gson.fromJson<List<YtFavVideo>>(raw, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun isYoutubeFavorite(context: Context, videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        return getYoutubeFavorites(context).any { it.videoId == videoId }
+    }
+
+    fun toggleYoutubeFavorite(context: Context, video: YtFavVideo): Boolean {
+        if (video.videoId.isBlank()) return false
+        val current = getYoutubeFavorites(context).toMutableList()
+        val existingIdx = current.indexOfFirst { it.videoId == video.videoId }
+        val nowFav = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(0, video)
+            true
+        }
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_YT_VIDEOS, gson.toJson(current))
+            .apply()
         return nowFav
     }
 }

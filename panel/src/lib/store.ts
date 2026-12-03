@@ -146,7 +146,6 @@ class LocalStore {
       // Auto-reconciliação única para revendas que ativaram aparelhos antes do fix de persistência no Firestore
       const reconciledKey = "zyveron_credits_reconciled_v2";
       if (typeof window !== "undefined" && !localStorage.getItem(reconciledKey) && this.devices.length > 0) {
-        let anyFixed = false;
         this.users.forEach(u => {
           if (u.role !== "superadmin" && u.tierCredits && u.credits === u.tierCredits) {
             const directActiveDevs = this.devices.filter(d => d.resellerId === u.uid).length;
@@ -156,14 +155,11 @@ class LocalStore {
                 u.credits = corrected;
                 u.updatedAt = new Date().toISOString();
                 FirestoreSync.syncUserToFirestore(u);
-                anyFixed = true;
               }
             }
           }
         });
-        if (anyFixed) {
-          localStorage.setItem(reconciledKey, "true");
-        }
+        localStorage.setItem(reconciledKey, "true");
       }
 
       this.save();

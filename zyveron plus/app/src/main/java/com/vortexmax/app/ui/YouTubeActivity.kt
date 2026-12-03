@@ -9,6 +9,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -19,26 +21,39 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.google.gson.JsonParser
 import com.vortexmax.app.R
+import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.PanelApi
+import com.vortexmax.app.data.YtFavVideo
 import com.vortexmax.app.databinding.ActivityYoutubeBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
 class YouTubeActivity : AppCompatActivity() {
     private lateinit var binding: ActivityYoutubeBinding
     private var initialFocusApplied = false
+    private var currentTab: String = "results" // "results" ou "favorites"
+    private var lastSearchCards: List<YtVideoCard> = emptyList()
 
     companion object {
         private const val VR_USER_AGENT =
             "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+
+        private val fastClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .callTimeout(3000, TimeUnit.MILLISECONDS)
+                .build()
+        }
     }
 
     data class YtVideoCard(
@@ -50,17 +65,9 @@ class YouTubeActivity : AppCompatActivity() {
         val watchUrl: String
     )
 
-    data class YtResolvedStream(
-        val videoUrl: String,
-        val audioUrl: String,
-        val userAgent: String,
-        val fallbackVideoUrl: String = "",
-        val fallbackAudioUrl: String = "",
-        val fallbackUserAgent: String = ""
-    )
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         binding = ActivityYoutubeBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -73,29 +80,66 @@ class YouTubeActivity : AppCompatActivity() {
             finish()
         }
 
+        binding.tabYtResults.setOnClickListener {
+            switchTab("results")
+        }
+        binding.tabYtFavorites.setOnClickListener {
+            switchTab("favorites")
+        }
+
         binding.btnYtSearch.setOnClickListener {
             val q = binding.ytSearchInput.text.toString().trim()
-            if (q.isNotBlank()) search(q)
+            if (q.isNotBlank()) {
+                hideKeyboard()
+                search(q)
+            }
         }
         binding.ytSearchInput.setOnEditorActionListener { _, _, _ ->
             val q = binding.ytSearchInput.text.toString().trim()
-            if (q.isNotBlank()) search(q)
+            if (q.isNotBlank()) {
+                hideKeyboard()
+                search(q)
+            }
             true
         }
         binding.ytSearchInput.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_ENTER) {
                 val q = binding.ytSearchInput.text.toString().trim()
-                if (q.isNotBlank()) search(q)
+                if (q.isNotBlank()) {
+                    hideKeyboard()
+                    search(q)
+                }
                 true
             } else false
         }
 
-        search("músicas brasileiras ao vivo")
+        // Impede o campo de texto de abrir o teclado virtual ao entrar na tela
+        binding.ytSearchInput.clearFocus()
+        binding.tabYtResults.requestFocus()
+        updateFavoritesTabLabel()
+        switchTab("results")
+        search("músicas brasileiras ao vivo", fromUserAction = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateFavoritesTabLabel()
+        if (currentTab == "favorites") {
+            renderFavorites(restorePos = 0)
+        } else if (lastSearchCards.isNotEmpty()) {
+            renderCards(lastSearchCards)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyResponsiveGrid()
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.ytSearchInput.windowToken, 0)
+        binding.ytSearchInput.clearFocus()
     }
 
     private fun applyResponsiveGrid() {
@@ -112,10 +156,44 @@ class YouTubeActivity : AppCompatActivity() {
         TvUiHelpers.applyActionButtonFocus(binding.btnYtSearch, "#DC2626", "#EF4444", "#FCA5A5")
         TvUiHelpers.applyActionButtonFocus(binding.btnYtBack, "#1E293B", "#0EA5E9", "#64748B")
         TvUiHelpers.applyActionButtonFocus(binding.btnYtHome, "#0369A1", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.tabYtResults, "#16294B", "#0EA5E9", "#38BDF8")
+        TvUiHelpers.applyActionButtonFocus(binding.tabYtFavorites, "#16294B", "#D97706", "#F59E0B")
     }
 
-    private fun search(query: String) {
+    private fun updateFavoritesTabLabel() {
+        val count = FavoritesManager.getYoutubeFavorites(this).size
+        binding.tabYtFavorites.text = "⭐ Favoritos ($count)"
+    }
+
+    private fun switchTab(tab: String) {
+        currentTab = tab
+        binding.tabYtResults.isSelected = tab == "results"
+        binding.tabYtFavorites.isSelected = tab == "favorites"
+        if (tab == "favorites") {
+            renderFavorites(restorePos = null)
+        } else {
+            renderCards(lastSearchCards)
+        }
+    }
+
+    private fun renderFavorites(restorePos: Int? = null) {
+        val favs = FavoritesManager.getYoutubeFavorites(this).map {
+            YtVideoCard(it.videoId, it.title, it.channel, it.thumbUrl, it.durationText, it.watchUrl)
+        }
+        binding.ytStatusText.text = if (favs.isEmpty()) {
+            "Nenhum favorito ainda • Segure OK 2s em qualquer vídeo para favoritar ⭐"
+        } else {
+            "⭐ ${favs.size} vídeos favoritos • Segure OK 2s para remover"
+        }
+        renderCards(favs, restorePos)
+    }
+
+    private fun search(query: String, fromUserAction: Boolean = true) {
+        currentTab = "results"
+        binding.tabYtResults.isSelected = true
+        binding.tabYtFavorites.isSelected = false
         binding.ytStatusText.text = "Buscando \"$query\"..."
+
         lifecycleScope.launch {
             val cards = withContext(Dispatchers.IO) {
                 val npCards = runCatching {
@@ -139,21 +217,67 @@ class YouTubeActivity : AppCompatActivity() {
                 if (npCards.isNotEmpty()) npCards else searchYoutubeHtmlFallback(query)
             }
 
+            lastSearchCards = cards
             if (cards.isEmpty()) {
                 binding.ytStatusText.text = "Nenhum resultado encontrado para \"$query\"."
                 Toast.makeText(this@YouTubeActivity, "Nenhum vídeo encontrado. Tente outra busca.", Toast.LENGTH_SHORT).show()
             } else {
-                binding.ytStatusText.text = "${cards.size} vídeos encontrados • Sem anúncios"
+                binding.ytStatusText.text = "${cards.size} vídeos • Segure OK 2s no card para Favoritar ⭐"
             }
 
-            binding.recyclerYt.adapter = YtCardAdapter(cards) { card ->
-                playVideo(card)
-            }
-            if (!initialFocusApplied && cards.isNotEmpty()) {
+            val focusPos = if ((fromUserAction || !initialFocusApplied) && cards.isNotEmpty()) {
                 initialFocusApplied = true
-                binding.recyclerYt.post {
-                    binding.recyclerYt.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
+                0
+            } else null
+
+            renderCards(cards, restorePos = focusPos)
+        }
+    }
+
+    private fun renderCards(cards: List<YtVideoCard>, restorePos: Int? = null) {
+        val favIds = FavoritesManager.getYoutubeFavorites(this).map { it.videoId }.toSet()
+        binding.recyclerYt.adapter = YtCardAdapter(
+            items = cards,
+            favoriteIds = favIds,
+            onLongPress = { idx, card ->
+                val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
+                val nowFav = FavoritesManager.toggleYoutubeFavorite(
+                    this,
+                    YtFavVideo(
+                        videoId = vid,
+                        title = card.title,
+                        channel = card.channel,
+                        thumbUrl = card.thumbUrl,
+                        durationText = card.durationText,
+                        watchUrl = card.watchUrl
+                    )
+                )
+                updateFavoritesTabLabel()
+                Toast.makeText(
+                    this,
+                    if (nowFav) "⭐ Adicionado aos Favoritos do YouTube!" else "Removido dos Favoritos do YouTube.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (currentTab == "favorites") {
+                    renderFavorites(restorePos = idx)
+                } else {
+                    renderCards(lastSearchCards, restorePos = idx)
                 }
+            }
+        ) { card ->
+            playVideo(card)
+        }
+
+        if (restorePos != null) {
+            if (cards.isNotEmpty()) {
+                val safePos = restorePos.coerceIn(0, cards.lastIndex)
+                binding.recyclerYt.post {
+                    binding.recyclerYt.scrollToPosition(safePos)
+                    binding.recyclerYt.findViewHolderForAdapterPosition(safePos)?.itemView?.requestFocus()
+                        ?: binding.recyclerYt.requestFocus()
+                }
+            } else {
+                binding.tabYtResults.post { binding.tabYtResults.requestFocus() }
             }
         }
     }
@@ -222,78 +346,43 @@ class YouTubeActivity : AppCompatActivity() {
     }
 
     private fun playVideo(card: YtVideoCard) {
+        val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
         Toast.makeText(this, "Abrindo \"${card.title}\"...", Toast.LENGTH_SHORT).show()
+
         lifecycleScope.launch {
-            val resolved = withContext(Dispatchers.IO) {
-                val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
-
-                // 1. Prioriza Innertube ANDROID_VR (MP4 muxed direto com User-Agent VR compatível com Mi Stick/TV)
-                val vrStream = if (vid.isNotBlank()) extractViaAndroidVr(vid) else null
-
-                // 2. Secundário: NewPipeExtractor (HLS / muxed / avc1+audio)
-                val npStream = extractViaNewPipe(card.watchUrl)
-
-                // 3. Terciário: Piped
-                val pipedStream = if (vrStream == null && npStream == null && vid.isNotBlank()) {
-                    extractViaPiped(vid)
-                } else null
-
-                val primary = vrStream ?: npStream ?: pipedStream
-                val secondary = when {
-                    primary === vrStream -> npStream ?: pipedStream
-                    primary === npStream -> pipedStream
-                    else -> null
-                }
-
-                if (primary != null && primary.first.isNotBlank()) {
-                    Result.success(
-                        YtResolvedStream(
-                            videoUrl = primary.first,
-                            audioUrl = primary.second,
-                            userAgent = primary.third,
-                            fallbackVideoUrl = secondary?.first.orEmpty(),
-                            fallbackAudioUrl = secondary?.second.orEmpty(),
-                            fallbackUserAgent = secondary?.third.orEmpty()
-                        )
-                    )
-                } else {
-                    Result.failure(IllegalStateException("Não foi possível extrair o fluxo de vídeo neste momento."))
-                }
+            // Tentativa ultra-rápida (<= 2.5s): se ANDROID_VR retornar direto sem LOGIN_REQUIRED, abre ExoPlayer nativo;
+            // Caso contrário, abre imediatamente YouTubeWebPlayerActivity sem esperar 15s por extratores bloqueados.
+            val direct = withContext(Dispatchers.IO) {
+                if (vid.isNotBlank()) extractViaAndroidVrFast(vid) else null
             }
 
-            resolved.onSuccess { res ->
+            if (direct != null && direct.first.isNotBlank()) {
                 startActivity(
                     Intent(this@YouTubeActivity, PlayerActivity::class.java)
-                        .putExtra("url", res.videoUrl)
-                        .putExtra("audio_url", res.audioUrl)
-                        .putExtra("custom_ua", res.userAgent)
-                        .putExtra("fallback_url", res.fallbackVideoUrl)
-                        .putExtra("fallback_audio_url", res.fallbackAudioUrl)
-                        .putExtra("fallback_ua", res.fallbackUserAgent)
-                        .putExtra("youtube_video_id", card.videoId.ifBlank { extractVideoId(card.watchUrl) })
+                        .putExtra("url", direct.first)
+                        .putExtra("audio_url", direct.second)
+                        .putExtra("custom_ua", direct.third)
+                        .putExtra("youtube_video_id", vid)
                         .putExtra("title", card.title)
                         .putExtra("mode", "vod")
                 )
-            }.onFailure { err ->
-                val vid = card.videoId.ifBlank { extractVideoId(card.watchUrl) }
-                if (vid.isNotBlank()) {
-                    startActivity(
-                        Intent(this@YouTubeActivity, YouTubeWebPlayerActivity::class.java)
-                            .putExtra("video_id", vid)
-                            .putExtra("title", card.title)
-                    )
-                } else {
-                    Toast.makeText(
-                        this@YouTubeActivity,
-                        "Erro YouTube: ${err.message ?: "tente outro vídeo"}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+            } else if (vid.isNotBlank()) {
+                startActivity(
+                    Intent(this@YouTubeActivity, YouTubeWebPlayerActivity::class.java)
+                        .putExtra("video_id", vid)
+                        .putExtra("title", card.title)
+                        .putExtra("channel", card.channel)
+                        .putExtra("thumb_url", card.thumbUrl)
+                        .putExtra("duration_text", card.durationText)
+                        .putExtra("watch_url", card.watchUrl)
+                )
+            } else {
+                Toast.makeText(this@YouTubeActivity, "Vídeo inválido.", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun extractViaAndroidVr(videoId: String): Triple<String, String, String>? {
+    private fun extractViaAndroidVrFast(videoId: String): Triple<String, String, String>? {
         val payload =
             """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"1.60.19","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
         return runCatching {
@@ -304,11 +393,11 @@ class YouTubeActivity : AppCompatActivity() {
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
 
-            PanelApi.client.newCall(req).execute().use { resp ->
+            fastClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
                 val status = root.getAsJsonObject("playabilityStatus")?.get("status")?.asString.orEmpty()
-                if (status.isNotBlank() && status != "OK") return@runCatching null
+                if (status != "OK") return@runCatching null
                 val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
 
                 val hls = sd.get("hlsManifestUrl")?.asString
@@ -317,76 +406,9 @@ class YouTubeActivity : AppCompatActivity() {
                 val formats = sd.getAsJsonArray("formats")
                 val muxed = formats?.mapNotNull { it.asJsonObject.get("url")?.asString }?.lastOrNull()
                 if (!muxed.isNullOrBlank()) return@runCatching Triple(muxed, "", VR_USER_AGENT)
-
-                // Se vier apenas adaptive, prioriza codec H.264 (avc1) <= 1080p compatível com hardware TV Box
-                val adaptive = sd.getAsJsonArray("adaptiveFormats")
-                var bestVid = ""
-                var bestVidHeight = 0
-                var bestAud = ""
-                adaptive?.forEach { el ->
-                    val f = el.asJsonObject
-                    val mime = f.get("mimeType")?.asString.orEmpty()
-                    val u = f.get("url")?.asString.orEmpty()
-                    val h = f.get("height")?.asInt ?: 0
-                    if (u.isNotBlank()) {
-                        if (mime.contains("video/mp4") && mime.contains("avc1") && h in 360..1080 && h >= bestVidHeight) {
-                            bestVid = u
-                            bestVidHeight = h
-                        } else if (mime.contains("audio/mp4") && bestAud.isBlank()) {
-                            bestAud = u
-                        }
-                    }
-                }
-                if (bestVid.isNotBlank() && bestAud.isNotBlank()) Triple(bestVid, bestAud, VR_USER_AGENT) else null
+                null
             }
         }.getOrNull()
-    }
-
-    private fun extractViaNewPipe(watchUrl: String): Triple<String, String, String>? {
-        return runCatching {
-            val info = StreamInfo.getInfo(ServiceList.YouTube, watchUrl)
-            val muxed = info.videoStreams
-                .filter { !it.isVideoOnly && it.content.isNotBlank() }
-                .maxByOrNull { it.height }?.content
-            if (!muxed.isNullOrBlank()) return@runCatching Triple(muxed, "", "")
-
-            val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
-            if (hls != null) return@runCatching Triple(hls, "", "")
-
-            val videoOnly = info.videoOnlyStreams
-                .filter { it.content.isNotBlank() && it.height <= 1080 && (it.codec?.contains("avc", true) != false) }
-                .maxByOrNull { it.height }?.content
-            val bestAudio = info.audioStreams
-                .filter { it.content.isNotBlank() }
-                .maxByOrNull { it.averageBitrate }?.content
-            if (!videoOnly.isNullOrBlank() && !bestAudio.isNullOrBlank()) {
-                return@runCatching Triple(videoOnly, bestAudio, "")
-            }
-
-            val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }.orEmpty()
-            if (dash.isNotBlank()) Triple(dash, "", "") else null
-        }.getOrNull()
-    }
-
-    private fun extractViaPiped(videoId: String): Triple<String, String, String>? {
-        val instances = listOf("https://pipedapi.kavin.rocks", "https://pipedapi.adminforge.de")
-        for (base in instances) {
-            val res = runCatching {
-                val req = Request.Builder().url("$base/streams/$videoId").header("User-Agent", "Mozilla/5.0").build()
-                PanelApi.client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
-                    val hls = root.get("hls")?.takeIf { !it.isJsonNull }?.asString
-                    if (!hls.isNullOrBlank()) return@runCatching Triple(hls, "", "")
-                    val vUrl = root.getAsJsonArray("videoStreams")
-                        ?.firstOrNull { it.asJsonObject.get("videoOnly")?.asBoolean == false }
-                        ?.asJsonObject?.get("url")?.asString
-                    if (!vUrl.isNullOrBlank()) Triple(vUrl, "", "") else null
-                }
-            }.getOrNull()
-            if (res != null) return res
-        }
-        return null
     }
 
     private fun extractVideoId(url: String): String {
@@ -404,6 +426,8 @@ class YouTubeActivity : AppCompatActivity() {
 
     class YtCardAdapter(
         private val items: List<YtVideoCard>,
+        private val favoriteIds: Set<String> = emptySet(),
+        private val onLongPress: ((Int, YtVideoCard) -> Unit)? = null,
         private val onClick: (YtVideoCard) -> Unit
     ) : RecyclerView.Adapter<YtCardAdapter.VH>() {
         class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -420,7 +444,8 @@ class YouTubeActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(h: VH, pos: Int) {
             val item = items[pos]
-            h.title.text = item.title
+            val prefix = if (favoriteIds.contains(item.videoId)) "★ " else ""
+            h.title.text = "$prefix${item.title}"
             h.channel.text = item.channel
             if (item.durationText.isNotBlank()) {
                 h.dur.visibility = View.VISIBLE
@@ -436,7 +461,17 @@ class YouTubeActivity : AppCompatActivity() {
                 }
             }
             Glide.with(h.thumb).load(item.thumbUrl).placeholder(R.drawable.vortex_logo).into(h.thumb)
+            h.itemView.setOnFocusChangeListener { v, hasFocus ->
+                val s = if (hasFocus) 1.04f else 1.0f
+                v.animate().scaleX(s).scaleY(s).setDuration(110).start()
+            }
             h.itemView.setOnClickListener { onClick(item) }
+            if (onLongPress != null) {
+                TvUiHelpers.attachLongPressOk(h.itemView) {
+                    val idx = h.bindingAdapterPosition.takeIf { it >= 0 } ?: pos
+                    onLongPress.invoke(idx, item)
+                }
+            }
         }
     }
 }

@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 34,
-          versionName: "3.0.4",
+          versionCode: 35,
+          versionName: "3.0.5",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.4: YouTube embutido sem anúncios (anti-bloqueio) e Agenda de Jogos completa com canal ao vivo apenas em jogos transmitidos no momento.",
+          releaseNotes: "Versão 3.0.5: Zero writes Firestore no APK, ordem TV ao Vivo, pesquisa global, Kids/Novelas/Doramas/Música ajustados e YouTube rápido com barra OK + Favoritos.",
         }
       : {
           versionCode: 22,

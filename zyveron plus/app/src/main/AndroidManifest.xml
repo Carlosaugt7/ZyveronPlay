@@ -49,12 +49,12 @@
         <activity android:name=".ui.HomeActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.AccountsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.SettingsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
-        <activity android:name=".ui.LiveTvActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
-        <activity android:name=".ui.VodActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.LiveTvActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" android:windowSoftInputMode="stateAlwaysHidden" />
+        <activity android:name=".ui.VodActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" android:windowSoftInputMode="stateAlwaysHidden" />
         <activity android:name=".ui.MovieDetailActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.SeriesDetailActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.SportsActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
-        <activity android:name=".ui.YouTubeActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
+        <activity android:name=".ui.YouTubeActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" android:windowSoftInputMode="stateAlwaysHidden" />
         <activity android:name=".ui.YouTubeWebPlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.PlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="sensorLandscape" />
     </application>

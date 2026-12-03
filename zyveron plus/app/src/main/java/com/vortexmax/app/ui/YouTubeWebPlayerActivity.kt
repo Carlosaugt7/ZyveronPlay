@@ -5,8 +5,10 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -19,30 +21,47 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
+import com.vortexmax.app.data.FavoritesManager
+import com.vortexmax.app.data.YtFavVideo
 import java.io.ByteArrayInputStream
 
 /**
- * Reprodutor Web embutido e sem anúncios para vídeos do YouTube protegidos contra extração direta (LOGIN_REQUIRED / 403).
- * Suporta controle remoto (OK = Play/Pause, Esquerda/Direita = -10s/+10s, Voltar = Sair) e smartphones.
+ * Reprodutor Web embutido e sem anúncios para vídeos do YouTube.
+ * Ao pressionar OK (TV) ou tocar na tela (smartphone), exibe a barra interativa de controles:
+ * -10s, Pausar/Retomar, +10s, Favoritar e Voltar para a tela do YouTube.
  */
 class YouTubeWebPlayerActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private lateinit var overlayBar: TextView
     private lateinit var loadingSpinner: ProgressBar
+    private lateinit var topBanner: TextView
+    private lateinit var controlsBarContainer: LinearLayout
+    private lateinit var btnRewind: AppCompatButton
+    private lateinit var btnPlayPause: AppCompatButton
+    private lateinit var btnForward: AppCompatButton
+    private lateinit var btnFav: AppCompatButton
+    private lateinit var btnBack: AppCompatButton
+
     private var videoId: String = ""
     private var videoTitle: String = ""
+    private var videoChannel: String = "YouTube"
+    private var thumbUrl: String = ""
+    private var durationText: String = ""
+    private var watchUrl: String = ""
+
+    private var isPausedByUser = false
     private var switchedToMobilePage = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
-    private val hideOverlayRunnable = Runnable {
-        if (::overlayBar.isInitialized) {
-            overlayBar.visibility = View.GONE
-        }
+    private val autoHideControlsRunnable = Runnable {
+        hideControls()
     }
 
     private val adUrlTokens = listOf(
@@ -59,13 +78,22 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         "youtube.com/api/stats/qoe?adformat"
     )
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         videoId = intent.getStringExtra("video_id").orEmpty().trim()
         videoTitle = intent.getStringExtra("title").orEmpty().ifBlank { "YouTube" }
+        videoChannel = intent.getStringExtra("channel").orEmpty().ifBlank { "YouTube" }
+        thumbUrl = intent.getStringExtra("thumb_url").orEmpty().ifBlank {
+            if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else ""
+        }
+        durationText = intent.getStringExtra("duration_text").orEmpty()
+        watchUrl = intent.getStringExtra("watch_url").orEmpty().ifBlank {
+            "https://www.youtube.com/watch?v=$videoId"
+        }
+
         if (videoId.isBlank()) {
             Toast.makeText(this, "Vídeo inválido.", Toast.LENGTH_SHORT).show()
             finish()
@@ -86,8 +114,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            isFocusable = true
-            isFocusableInTouchMode = true
+            isFocusable = false
+            isFocusableInTouchMode = false
         }
 
         loadingSpinner = ProgressBar(this).apply {
@@ -98,12 +126,14 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             )
         }
 
-        overlayBar = TextView(this).apply {
-            text = "▶ $videoTitle  •  OK Play/Pausa  •  ◀ -10s  •  ▶ +10s  •  Voltar Sair"
+        val d = resources.displayMetrics.density
+
+        topBanner = TextView(this).apply {
+            text = "▶ $videoTitle  •  OK / Toque: Controles  •  Voltar: Sair"
             setTextColor(Color.WHITE)
             textSize = 13f
-            setBackgroundColor(0xAA040B1A.toInt())
-            setPadding(24, 14, 24, 14)
+            setBackgroundColor(0xBB040B1A.toInt())
+            setPadding((18 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -111,9 +141,29 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             )
         }
 
+        controlsBarContainer = buildControlsBar(d)
+
+        // Botão compacto sempre tocável em smartphones no canto inferior direito quando barra recolhida?
+        // Melhor: tap simples em qualquer área da tela abre os controles no celular!
+        val tapDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (controlsBarContainer.visibility == View.VISIBLE) {
+                    hideControls()
+                } else {
+                    showControls(focusPlayPause = false)
+                }
+                return false
+            }
+        })
+        webView.setOnTouchListener { _, event ->
+            tapDetector.onTouchEvent(event)
+            false
+        }
+
         root.addView(webView)
         root.addView(loadingSpinner)
-        root.addView(overlayBar)
+        root.addView(topBanner)
+        root.addView(controlsBarContainer)
         setContentView(root)
 
         CookieManager.getInstance().setAcceptCookie(true)
@@ -127,7 +177,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             javaScriptCanOpenWindowsAutomatically = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            // Remove "; wv" do User-Agent para evitar bloqueio de WebView no player do YouTube
             userAgentString =
                 "Mozilla/5.0 (Linux; Android 13; TV Box) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         }
@@ -136,7 +185,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (newProgress >= 80) {
+                if (newProgress >= 75) {
                     loadingSpinner.visibility = View.GONE
                 }
             }
@@ -159,7 +208,186 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         }
 
         loadEmbedPlayer()
-        showOverlayBriefly()
+        showControls(focusPlayPause = true)
+    }
+
+    private fun buildControlsBar(d: Float): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xDD040B1A.toInt())
+            setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (12 * d).toInt())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        }
+
+        val hint = TextView(this).apply {
+            text = "Controles YouTube • ◀ ▶ Navegar • OK Confirmar • Voltar Sair"
+            setTextColor(0xFF93C5FD.toInt())
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, (8 * d).toInt())
+        }
+
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+        }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun makeBtn(label: String, textColor: Int, bgHex: String, focusHex: String, strokeHex: String): AppCompatButton {
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (42 * d).toInt()
+            ).apply {
+                marginEnd = (8 * d).toInt()
+            }
+            return AppCompatButton(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 12.5f
+                setTextColor(textColor)
+                setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
+                isFocusable = true
+                layoutParams = lp
+                TvUiHelpers.applyActionButtonFocus(this, bgHex, focusHex, strokeHex)
+            }
+        }
+
+        btnRewind = makeBtn("◀ -10s", Color.WHITE, "#1E293B", "#0EA5E9", "#38BDF8")
+        btnPlayPause = makeBtn("⏸ Pausar", Color.WHITE, "#0284C7", "#0EA5E9", "#7DD3FC")
+        btnForward = makeBtn("+10s ▶", Color.WHITE, "#1E293B", "#0EA5E9", "#38BDF8")
+        btnFav = makeBtn(if (FavoritesManager.isYoutubeFavorite(this, videoId)) "★ Favoritado" else "☆ Favoritar", 0xFFF5D061.toInt(), "#1E293B", "#D97706", "#F59E0B")
+        btnBack = makeBtn("← Voltar ao YouTube", Color.WHITE, "#331B24", "#EF4444", "#FCA5A5")
+
+        btnRewind.setOnClickListener {
+            seekBy(-10)
+            showControls(focusPlayPause = false)
+        }
+        btnPlayPause.setOnClickListener {
+            togglePlayPause()
+            showControls(focusPlayPause = false)
+        }
+        btnForward.setOnClickListener {
+            seekBy(10)
+            showControls(focusPlayPause = false)
+        }
+        btnFav.setOnClickListener {
+            val nowFav = FavoritesManager.toggleYoutubeFavorite(
+                this,
+                YtFavVideo(
+                    videoId = videoId,
+                    title = videoTitle,
+                    channel = videoChannel,
+                    thumbUrl = thumbUrl,
+                    durationText = durationText,
+                    watchUrl = watchUrl
+                )
+            )
+            btnFav.text = if (nowFav) "★ Favoritado" else "☆ Favoritar"
+            Toast.makeText(
+                this,
+                if (nowFav) "⭐ Vídeo adicionado aos Favoritos!" else "Removido dos Favoritos.",
+                Toast.LENGTH_SHORT
+            ).show()
+            showControls(focusPlayPause = false)
+        }
+        btnBack.setOnClickListener {
+            finish()
+        }
+
+        row.addView(btnRewind)
+        row.addView(btnPlayPause)
+        row.addView(btnForward)
+        row.addView(btnFav)
+        row.addView(btnBack)
+        scroll.addView(row)
+        bar.addView(hint)
+        bar.addView(scroll)
+        return bar
+    }
+
+    private fun togglePlayPause() {
+        isPausedByUser = !isPausedByUser
+        btnPlayPause.text = if (isPausedByUser) "▶ Retomar" else "⏸ Pausar"
+        webView.evaluateJavascript("if (window.zyvTogglePlay) zyvTogglePlay();", null)
+    }
+
+    private fun seekBy(deltaSeconds: Int) {
+        webView.evaluateJavascript("if (window.zyvSeek) zyvSeek($deltaSeconds);", null)
+    }
+
+    private fun showControls(focusPlayPause: Boolean) {
+        uiHandler.removeCallbacks(autoHideControlsRunnable)
+        topBanner.visibility = View.VISIBLE
+        controlsBarContainer.visibility = View.VISIBLE
+        if (focusPlayPause) {
+            btnPlayPause.post { btnPlayPause.requestFocus() }
+        }
+        uiHandler.postDelayed(autoHideControlsRunnable, 6000L)
+    }
+
+    private fun hideControls() {
+        topBanner.visibility = View.GONE
+        controlsBarContainer.visibility = View.GONE
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            finish()
+            return true
+        }
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (controlsBarContainer.visibility != View.VISIBLE) {
+                when (code) {
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        showControls(focusPlayPause = true)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        seekBy(-10)
+                        showControls(focusPlayPause = false)
+                        btnRewind.post { btnRewind.requestFocus() }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        seekBy(10)
+                        showControls(focusPlayPause = false)
+                        btnForward.post { btnForward.requestFocus() }
+                        return true
+                    }
+                }
+            } else {
+                uiHandler.removeCallbacks(autoHideControlsRunnable)
+                uiHandler.postDelayed(autoHideControlsRunnable, 6000L)
+                if (code == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                    seekBy(-10)
+                    return true
+                }
+                if (code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                    seekBy(10)
+                    return true
+                }
+                if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                    togglePlayPause()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun loadEmbedPlayer() {
@@ -196,6 +424,9 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                     events: {
                       onReady: function(e) {
                         try { e.target.playVideo(); } catch(_) {}
+                      },
+                      onStateChange: function(e) {
+                        try { ZyveronYtBridge.onPlayerState(e.data); } catch(_) {}
                       },
                       onError: function(e) {
                         try { ZyveronYtBridge.onEmbedError(e.data || 150); } catch(_) {}
@@ -283,38 +514,22 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     inner class PlayerBridge {
         @JavascriptInterface
         fun onEmbedError(code: Int) {
-            // Códigos 101 / 150 / 153 indicam incorporação bloqueada pelo canal; abre versão web m.youtube limpa
             switchToMobileWatchFallback()
         }
-    }
 
-    private fun showOverlayBriefly() {
-        uiHandler.removeCallbacks(hideOverlayRunnable)
-        overlayBar.visibility = View.VISIBLE
-        uiHandler.postDelayed(hideOverlayRunnable, 5000L)
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        showOverlayBriefly()
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                webView.evaluateJavascript("if (window.zyvTogglePlay) zyvTogglePlay();", null)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                webView.evaluateJavascript("if (window.zyvSeek) zyvSeek(-10);", null)
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                webView.evaluateJavascript("if (window.zyvSeek) zyvSeek(10);", null)
-                return true
-            }
-            KeyEvent.KEYCODE_BACK -> {
-                finish()
-                return true
+        @JavascriptInterface
+        fun onPlayerState(state: Int) {
+            runOnUiThread {
+                // 1 = PLAYING, 2 = PAUSED
+                if (state == 1) {
+                    isPausedByUser = false
+                    btnPlayPause.text = "⏸ Pausar"
+                } else if (state == 2) {
+                    isPausedByUser = true
+                    btnPlayPause.text = "▶ Retomar"
+                }
             }
         }
-        return super.onKeyDown(keyCode, event)
     }
 
     override fun onPause() {
@@ -328,7 +543,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacks(hideOverlayRunnable)
+        uiHandler.removeCallbacks(autoHideControlsRunnable)
         webView.loadUrl("about:blank")
         webView.destroy()
         super.onDestroy()

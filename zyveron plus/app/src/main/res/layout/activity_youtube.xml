@@ -14,91 +14,139 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:descendantFocusability="afterDescendants"
         android:orientation="vertical"
         android:padding="14dp">
 
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:text="▶ YouTube"
+                    android:textColor="#EF4444"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/ytSearchInput"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:minWidth="160dp"
+                    android:background="@drawable/search_input_focus_bg"
+                    android:focusable="true"
+                    android:hint="Pesquisar vídeos, shows..."
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#9CB0CC"
+                    android:textSize="13sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnYtSearch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/btn_tv_action_bg"
+                    android:focusable="true"
+                    android:paddingHorizontal="12dp"
+                    android:text="🔍 Buscar"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnYtBack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/btn_tv_action_bg"
+                    android:focusable="true"
+                    android:paddingHorizontal="12dp"
+                    android:text="← Voltar"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnYtHome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/btn_tv_action_bg"
+                    android:focusable="true"
+                    android:paddingHorizontal="12dp"
+                    android:text="🏠 Home"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- Abas de YouTube: Resultados e Favoritos -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/tabYtResults"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="14dp"
+                android:text="🔍 Resultados"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatButton
+                android:id="@+id/tabYtFavorites"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
                 android:layout_marginEnd="10dp"
-                android:text="▶ YouTube"
-                android:textColor="#EF4444"
-                android:textSize="17sp"
+                android:background="@drawable/btn_tv_action_bg"
+                android:focusable="true"
+                android:paddingHorizontal="14dp"
+                android:text="⭐ Favoritos (0)"
+                android:textAllCaps="false"
+                android:textColor="#F5D061"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
-            <EditText
-                android:id="@+id/ytSearchInput"
+            <TextView
+                android:id="@+id/ytStatusText"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:background="@drawable/search_input_focus_bg"
-                android:focusable="true"
-                android:hint="Pesquisar vídeos, shows..."
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:paddingHorizontal="12dp"
-                android:singleLine="true"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#9CB0CC"
-                android:textSize="13sp" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnYtSearch"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/btn_tv_action_bg"
-                android:focusable="true"
-                android:paddingHorizontal="12dp"
-                android:text="🔍 Buscar"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnYtBack"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/btn_tv_action_bg"
-                android:focusable="true"
-                android:paddingHorizontal="12dp"
-                android:text="← Voltar"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnYtHome"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:background="@drawable/btn_tv_action_bg"
-                android:focusable="true"
-                android:paddingHorizontal="12dp"
-                android:text="🏠 Home"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Sem anúncios • Segure OK 2s para Favoritar ⭐"
+                android:textColor="#93C5FD"
+                android:textSize="12sp" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/ytStatusText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Vídeos sem anúncios"
-            android:textColor="#93C5FD"
-            android:textSize="12sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerYt"

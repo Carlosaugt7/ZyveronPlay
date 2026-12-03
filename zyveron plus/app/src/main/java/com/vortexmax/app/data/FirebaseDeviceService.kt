@@ -243,7 +243,7 @@ object FirebaseDeviceService {
             activePlaylistIndex = idx
         )
         persistActiveToSession(context, activeState)
-        reportHeartbeatIfNeeded(context, mac)
+        // ZERO gravações automáticas no Firestore a partir da TV/celular (evita estourar cota Spark de 20k writes/dia)
         return activeState
     }
 
@@ -408,27 +408,10 @@ object FirebaseDeviceService {
         )
     }
 
+    // Mantido apenas como no-op seguro para preservar compatibilidade caso chamado externamente; APK não faz writes automáticos
+    @Suppress("unused")
     private fun reportHeartbeatIfNeeded(context: Context, mac: String) {
-        try {
-            val prefs = context.getSharedPreferences(HEARTBEAT_PREF, Context.MODE_PRIVATE)
-            val nowMs = System.currentTimeMillis()
-            val lastAt = prefs.getLong("last_hb_at_$mac", 0L)
-            if (nowMs - lastAt < HEARTBEAT_INTERVAL_MS) return
-
-            prefs.edit().putLong("last_hb_at_$mac", nowMs).apply()
-            val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date(nowMs))
-            firestore.collection("devices").document(mac).set(
-                mapOf(
-                    "isOnline" to true,
-                    "lastSeen" to nowMs,
-                    "lastSeenIso" to nowIso,
-                    "appVersion" to "Plus 3.0.4"
-                ),
-                SetOptions.merge()
-            )
-        } catch (_: Exception) {}
+        // Desativado propositalmente para manter 0 gravações automáticas por dispositivo/dia no Firestore.
     }
 
     fun stopListening() {
