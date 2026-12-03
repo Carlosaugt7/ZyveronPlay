@@ -191,4 +191,106 @@ export function setSelectedPlaylistIndex(index: number): void {
   } catch {}
 }
 
+/**
+ * Histórico de Episódios Vistos ("Visto") em Séries e Novelas
+ */
+const WATCHED_EPISODES_KEY = 'zyveron_watched_episodes_v1';
+
+interface WatchedSeriesStore {
+  [seriesId: string]: {
+    watchedIds: string[];
+    lastEpisodeId?: string;
+    lastSeason?: number;
+    lastEpisodeNum?: number;
+    updatedAt?: number;
+  };
+}
+
+function readWatchedStore(): WatchedSeriesStore {
+  try {
+    const raw = localStorage.getItem(WATCHED_EPISODES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeWatchedStore(store: WatchedSeriesStore): void {
+  try {
+    localStorage.setItem(WATCHED_EPISODES_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+export function getWatchedEpisodeIds(seriesId: number | string): string[] {
+  const store = readWatchedStore();
+  const entry = store[String(seriesId)];
+  return Array.isArray(entry?.watchedIds) ? entry.watchedIds : [];
+}
+
+export function getLastWatchedEpisode(seriesId: number | string): {
+  episodeId: string;
+  season: number;
+  episodeNum: number;
+} | null {
+  const store = readWatchedStore();
+  const entry = store[String(seriesId)];
+  if (!entry?.lastEpisodeId) return null;
+  return {
+    episodeId: entry.lastEpisodeId,
+    season: Number(entry.lastSeason) || 1,
+    episodeNum: Number(entry.lastEpisodeNum) || 1
+  };
+}
+
+export function markEpisodeWatched(
+  seriesId: number | string,
+  episodeId: string | number,
+  season: number = 1,
+  episodeNum: number = 1
+): void {
+  const sid = String(seriesId);
+  const eid = String(episodeId);
+  if (!sid || !eid) return;
+  const store = readWatchedStore();
+  const cur = store[sid] || { watchedIds: [] };
+  const set = new Set(cur.watchedIds.map(String));
+  set.add(eid);
+  store[sid] = {
+    watchedIds: Array.from(set),
+    lastEpisodeId: eid,
+    lastSeason: Number(season) || 1,
+    lastEpisodeNum: Number(episodeNum) || 1,
+    updatedAt: Date.now()
+  };
+  writeWatchedStore(store);
+}
+
+export function toggleEpisodeWatched(
+  seriesId: number | string,
+  episodeId: string | number
+): boolean {
+  const sid = String(seriesId);
+  const eid = String(episodeId);
+  if (!sid || !eid) return false;
+  const store = readWatchedStore();
+  const cur = store[sid] || { watchedIds: [] };
+  const set = new Set(cur.watchedIds.map(String));
+  let nowWatched = false;
+  if (set.has(eid)) {
+    set.delete(eid);
+  } else {
+    set.add(eid);
+    nowWatched = true;
+  }
+  store[sid] = {
+    ...cur,
+    watchedIds: Array.from(set),
+    updatedAt: Date.now()
+  };
+  writeWatchedStore(store);
+  return nowWatched;
+}
+
 

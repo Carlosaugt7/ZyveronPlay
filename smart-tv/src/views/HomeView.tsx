@@ -694,13 +694,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }`}
           >
             {/* Topo: ⚽ Liga (pos/total) */}
-            <div className="w-full flex items-center justify-center gap-1.5 text-xs sm:text-sm md:text-[15px] font-bold text-slate-100 truncate px-1">
+            <div className="w-full flex items-center justify-center gap-1.5 text-sm sm:text-base md:text-[17px] font-black text-slate-100 truncate px-1">
               <span className="truncate">
                 ⚽ {currentFeaturedMatch ? `${currentFeaturedMatch.campeonato} (${sportTickerIdx + 1}/${sportsMatches.length})` : 'Agenda e Resultados'}
               </span>
               {currentFeaturedMatch?.isLive && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[10px] font-black shrink-0">
-                  <Radio className="w-2.5 h-2.5 animate-pulse" /> VIVO
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-400 text-black text-xs font-black shrink-0">
+                  <Radio className="w-3 h-3 animate-pulse" /> VIVO
                 </span>
               )}
             </div>
@@ -713,26 +713,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <img
                       src={currentFeaturedMatch.escudo_casa}
                       alt={currentFeaturedMatch.time_casa}
-                      className="w-9 h-9 sm:w-11 sm:h-11 object-contain drop-shadow"
+                      className="w-10 h-10 sm:w-12 sm:h-12 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-xs sm:text-sm font-bold">
                       {currentFeaturedMatch.time_casa.slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <span className="text-xs sm:text-sm font-black text-white uppercase truncate w-full">
+                  <span className="text-sm sm:text-base md:text-lg font-black text-white uppercase truncate w-full">
                     {currentFeaturedMatch.time_casa}
                   </span>
                 </div>
 
                 <div className="flex flex-col items-center justify-center flex-1 min-w-0">
-                  <span className="text-xl sm:text-2xl font-black text-white leading-none tracking-wide">
+                  <span className="text-2xl sm:text-3xl font-black text-white leading-none tracking-wide">
                     {currentFeaturedMatch.isLive || currentFeaturedMatch.isFinished
                       ? `${currentFeaturedMatch.placar_casa} - ${currentFeaturedMatch.placar_fora}`
                       : 'VS'}
                   </span>
                   <span
-                    className={`mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs md:text-[13px] font-black whitespace-nowrap ${
+                    className={`mt-1.5 px-3 py-1 rounded-full text-xs sm:text-sm md:text-[15px] font-black whitespace-nowrap ${
                       currentFeaturedMatch.isLive
                         ? 'bg-emerald-500 text-black'
                         : currentFeaturedMatch.isFinished
@@ -746,7 +746,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ? 'ENCERRADO'
                       : currentFeaturedMatch.horario}
                   </span>
-                  <span className="text-[11px] sm:text-xs text-sky-300 font-bold truncate max-w-full mt-1">
+                  <span className="text-xs sm:text-sm md:text-[15px] text-sky-300 font-bold truncate max-w-full mt-1">
                     {currentFeaturedMatch.canais ? `📺 ${currentFeaturedMatch.canais}` : 'Ver Agenda ›'}
                   </span>
                 </div>
@@ -756,14 +756,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <img
                       src={currentFeaturedMatch.escudo_fora}
                       alt={currentFeaturedMatch.time_fora}
-                      className="w-9 h-9 sm:w-11 sm:h-11 object-contain drop-shadow"
+                      className="w-10 h-10 sm:w-12 sm:h-12 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-xs sm:text-sm font-bold">
                       {currentFeaturedMatch.time_fora.slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <span className="text-xs sm:text-sm font-black text-white uppercase truncate w-full">
+                  <span className="text-sm sm:text-base md:text-lg font-black text-white uppercase truncate w-full">
                     {currentFeaturedMatch.time_fora}
                   </span>
                 </div>
@@ -771,12 +771,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ) : (
               <div className="flex flex-col items-center justify-center py-2">
                 <span className="text-2xl sm:text-3xl font-black text-white">Esportes</span>
-                <span className="text-sm text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
+                <span className="text-sm sm:text-base text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
               </div>
             )}
 
             {/* Rodapé azul estilo botão APK */}
-            <div className="w-full py-1.5 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-xs sm:text-sm font-black tracking-wide transition-colors">
+            <div className="w-full py-1.5 sm:py-2 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-sm sm:text-base md:text-[17px] font-black tracking-wide transition-colors">
               VER AGENDA COMPLETA ›
             </div>
           </button>

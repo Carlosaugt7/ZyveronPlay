@@ -3,8 +3,17 @@ import { XtreamClient } from '../lib/xtream';
 import { XtreamCategory, XtreamSeries, XtreamSeason, XtreamEpisode } from '../types';
 import { Player } from '../components/Player';
 import { useSpatialNav } from '../hooks/useSpatialNav';
-import { Clapperboard, Play, Star, Loader2, X, ArrowLeft, Calendar, Info, Heart, Search, Lock, History, Sparkles } from 'lucide-react';
-import { getFavorites, toggleFavorite, getRecent, addRecent } from '../lib/storage';
+import { Clapperboard, Play, Star, Loader2, X, ArrowLeft, Calendar, Info, Heart, Search, Lock, History, Sparkles, CheckCircle2 } from 'lucide-react';
+import {
+  getFavorites,
+  toggleFavorite,
+  getRecent,
+  addRecent,
+  getWatchedEpisodeIds,
+  getLastWatchedEpisode,
+  markEpisodeWatched,
+  toggleEpisodeWatched
+} from '../lib/storage';
 import { AdultContentHelper } from '../lib/adultContent';
 import { AdultPinModal } from '../components/AdultPinModal';
 import { TvSearchModal } from '../components/TvSearchModal';
@@ -73,6 +82,7 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
   const [selectedSeason, setSelectedSeason] = useState<string>('1');
   const [selectedSeasonIdx, setSelectedSeasonIdx] = useState<number>(0);
   const [selectedEpisodeIdx, setSelectedEpisodeIdx] = useState<number>(0);
+  const [watchedTick, setWatchedTick] = useState<number>(0);
 
   // Player de Episódio
   const [playingEpisode, setPlayingEpisode] = useState<{
@@ -461,8 +471,21 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
     try {
       const details = await client.getSeriesInfo(series.series_id);
       setSeriesDetails(details);
-      const firstSeasonKey = Object.keys(details.episodes || {})[0] || '1';
-      setSelectedSeason(firstSeasonKey);
+      const keys = Object.keys(details.episodes || {});
+      const firstSeasonKey = keys[0] || '1';
+      const lastWatched = getLastWatchedEpisode(series.series_id);
+      const targetSeasonKey =
+        lastWatched && details.episodes?.[String(lastWatched.season)]
+          ? String(lastWatched.season)
+          : firstSeasonKey;
+      setSelectedSeason(targetSeasonKey);
+      const seasonIdx = keys.indexOf(targetSeasonKey);
+      setSelectedSeasonIdx(seasonIdx >= 0 ? seasonIdx : 0);
+      if (lastWatched) {
+        const epsInTarget = details.episodes?.[targetSeasonKey] || [];
+        const epMatchIdx = epsInTarget.findIndex((e) => String(e.id) === String(lastWatched.episodeId));
+        setSelectedEpisodeIdx(epMatchIdx >= 0 ? epMatchIdx : 0);
+      }
     } catch (err) {
       console.error("[Series] Erro ao carregar temporadas da série:", err);
     } finally {
@@ -476,10 +499,17 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
     setActiveFocusColumn('grid');
   };
 
-  const startPlayingEpisode = (epData: { id: string; title: string; ext: string; season: string; episodeIdx: number }) => {
+  const startPlayingEpisode = (epData: { id: string; title: string; ext: string; season: string; episodeIdx: number; episodeNum?: number }) => {
     if (selectedSeries) {
       addRecent(selectedSeries.series_id, 'series');
       setRecentSeriesIds(getRecent('series'));
+      markEpisodeWatched(
+        selectedSeries.series_id,
+        epData.id,
+        Number(epData.season) || 1,
+        epData.episodeNum || epData.episodeIdx + 1
+      );
+      setWatchedTick((t) => t + 1);
     }
     setPlayingEpisode(epData);
     onFullScreenChange?.(true);
@@ -548,6 +578,10 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
     const targetEps = seriesDetails?.episodes?.[nextSeason] || [];
     const ep = targetEps[nextEpIdx];
     if (ep) {
+      if (selectedSeries) {
+        markEpisodeWatched(selectedSeries.series_id, ep.id, Number(nextSeason) || 1, ep.episode_num);
+        setWatchedTick((t) => t + 1);
+      }
       setSelectedSeason(nextSeason);
       setSelectedEpisodeIdx(nextEpIdx);
       setPlayingEpisode({
@@ -565,6 +599,10 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
     const targetEps = seriesDetails?.episodes?.[prevSeason] || [];
     const ep = targetEps[prevEpIdx];
     if (ep) {
+      if (selectedSeries) {
+        markEpisodeWatched(selectedSeries.series_id, ep.id, Number(prevSeason) || 1, ep.episode_num);
+        setWatchedTick((t) => t + 1);
+      }
       setSelectedSeason(prevSeason);
       setSelectedEpisodeIdx(prevEpIdx);
       setPlayingEpisode({
@@ -1211,50 +1249,100 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                       </span>
                     </div>
 
-                    {(seriesDetails?.episodes?.[selectedSeason] || []).map((ep, epIdx) => {
-                      const isEpFocused = isFocusedContent && activeFocusColumn === 'episodes' && selectedEpisodeIdx === epIdx;
-                      return (
-                        <button
-                          key={ep.id}
-                          type="button"
-                          tabIndex={0}
-                          ref={isEpFocused ? activeEpBtnRef : null}
-                          onClick={() => {
-                            setSelectedEpisodeIdx(epIdx);
-                            startPlayingEpisode({
-                              id: ep.id,
-                              title: `T${selectedSeason}:E${ep.episode_num} - ${ep.title}`,
-                              ext: ep.container_extension || 'mp4',
-                              season: selectedSeason,
-                              episodeIdx: epIdx
-                            });
-                          }}
-                          className={`w-full flex items-center justify-between p-2.5 sm:p-3 md:p-4 rounded-xl md:rounded-2xl cursor-pointer transition select-none text-left ${isEpFocused
-                            ? 'bg-emerald-400 text-black font-black shadow-2xl scale-[1.02] ring-2 sm:ring-4 ring-emerald-300'
-                            : 'bg-[#1b2234]/70 hover:bg-[#1b2234] border border-[#2a3449] text-white'
+                    {(() => {
+                      void watchedTick;
+                      const watchedIds = new Set(getWatchedEpisodeIds(selectedSeries.series_id));
+                      const lastWatched = getLastWatchedEpisode(selectedSeries.series_id);
+                      return (seriesDetails?.episodes?.[selectedSeason] || []).map((ep, epIdx) => {
+                        const isEpFocused = isFocusedContent && activeFocusColumn === 'episodes' && selectedEpisodeIdx === epIdx;
+                        const isWatched = watchedIds.has(String(ep.id));
+                        const isLast = lastWatched?.episodeId === String(ep.id);
+                        return (
+                          <div
+                            key={ep.id}
+                            className={`w-full flex items-center justify-between rounded-xl md:rounded-2xl transition select-none ${
+                              isEpFocused
+                                ? 'bg-emerald-400 text-black font-black shadow-2xl scale-[1.02] ring-2 sm:ring-4 ring-emerald-300'
+                                : isWatched
+                                ? 'bg-emerald-950/35 border border-emerald-500/40 text-white'
+                                : 'bg-[#1b2234]/70 hover:bg-[#1b2234] border border-[#2a3449] text-white'
                             }`}
-                        >
-                          <div className="flex items-center gap-2.5 sm:gap-4 overflow-hidden flex-1 min-w-0 pr-2">
-                            <div className={`w-7 h-7 sm:w-8 sm:h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl flex items-center justify-center font-black text-xs sm:text-sm shrink-0 ${isEpFocused ? 'bg-black text-emerald-400' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                              }`}>
-                              E{ep.episode_num}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <span className="font-bold text-xs sm:text-sm md:text-base lg:text-lg block truncate leading-tight">{ep.title}</span>
-                              {ep.info?.duration && (
-                                <span className={`text-[10px] sm:text-xs block mt-0.5 ${isEpFocused ? 'text-black/80 font-medium' : 'text-slate-400'}`}>
-                                  Duração: {ep.info.duration}
-                                </span>
-                              )}
-                            </div>
+                          >
+                            <button
+                              type="button"
+                              tabIndex={0}
+                              ref={isEpFocused ? activeEpBtnRef : null}
+                              onClick={() => {
+                                setSelectedEpisodeIdx(epIdx);
+                                startPlayingEpisode({
+                                  id: ep.id,
+                                  title: `T${selectedSeason}:E${ep.episode_num} - ${ep.title}`,
+                                  ext: ep.container_extension || 'mp4',
+                                  season: selectedSeason,
+                                  episodeIdx: epIdx,
+                                  episodeNum: ep.episode_num
+                                });
+                              }}
+                              className="flex-1 flex items-center justify-between p-2.5 sm:p-3 md:p-4 cursor-pointer text-left min-w-0"
+                            >
+                              <div className="flex items-center gap-2.5 sm:gap-4 overflow-hidden flex-1 min-w-0 pr-2">
+                                <div className={`w-7 h-7 sm:w-8 sm:h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl flex items-center justify-center font-black text-xs sm:text-sm shrink-0 ${isEpFocused ? 'bg-black text-emerald-400' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  }`}>
+                                  E{ep.episode_num}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="font-bold text-xs sm:text-sm md:text-base lg:text-lg block truncate leading-tight">{ep.title}</span>
+                                    {isLast ? (
+                                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                                        isEpFocused ? 'bg-black text-emerald-400' : 'bg-emerald-500 text-black'
+                                      }`}>
+                                        ▶ Parou aqui
+                                      </span>
+                                    ) : isWatched ? (
+                                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 shrink-0 ${
+                                        isEpFocused ? 'bg-black/20 text-black' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                      }`}>
+                                        <CheckCircle2 className="w-3 h-3" /> Visto
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {ep.info?.duration && (
+                                    <span className={`text-[10px] sm:text-xs block mt-0.5 ${isEpFocused ? 'text-black/80 font-medium' : 'text-slate-400'}`}>
+                                      Duração: {ep.info.duration}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className={`w-7 h-7 sm:w-8 sm:h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center shrink-0 ${isEpFocused ? 'bg-black text-emerald-400' : 'bg-emerald-500 text-black'
+                                }`}>
+                                <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5 fill-current ml-0.5" />
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleEpisodeWatched(selectedSeries.series_id, ep.id);
+                                setWatchedTick((t) => t + 1);
+                              }}
+                              title={isWatched ? 'Desmarcar como visto' : 'Marcar como visto'}
+                              className={`mr-2.5 sm:mr-3 px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                                isWatched
+                                  ? 'bg-emerald-500 text-black hover:bg-emerald-400'
+                                  : isEpFocused
+                                  ? 'bg-black/25 text-black hover:bg-black/40'
+                                  : 'bg-slate-700/80 text-slate-200 hover:bg-slate-600'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">{isWatched ? 'Visto' : 'Marcar'}</span>
+                            </button>
                           </div>
-                          <div className={`w-7 h-7 sm:w-8 sm:h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center shrink-0 ${isEpFocused ? 'bg-black text-emerald-400' : 'bg-emerald-500 text-black'
-                            }`}>
-                            <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 md:w-5 md:h-5 fill-current ml-0.5" />
-                          </div>
-                        </button>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                 </>
               )}
