@@ -78,6 +78,8 @@ export const Player: React.FC<PlayerProps> = ({
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const seekFeedbackTimerRef = useRef<any>(null);
   const osdTimerRef = useRef<any>(null);
+  const pendingResumeTimeRef = useRef<number>(0);
+  const seekRetryCountRef = useRef<number>(0);
 
   // Autoplay Inteligente (Restrição Apple WebKit / iOS Safari em Mobile e Smart TVs)
   const [isMutedByAutoplay, setIsMutedByAutoplay] = useState<boolean>(false);
@@ -201,6 +203,8 @@ export const Player: React.FC<PlayerProps> = ({
     if (!video || !video.duration) return;
 
     const newTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+    pendingResumeTimeRef.current = newTime;
+    seekRetryCountRef.current = 0;
     video.currentTime = newTime;
     setCurrentTime(newTime);
 
@@ -390,6 +394,8 @@ export const Player: React.FC<PlayerProps> = ({
       hlsRef.current = null;
     }
     cancelCountdown();
+    pendingResumeTimeRef.current = 0;
+    seekRetryCountRef.current = 0;
     setActiveUrl(streamUrl);
   }, [streamUrl, cancelCountdown]);
 
@@ -516,6 +522,9 @@ export const Player: React.FC<PlayerProps> = ({
     const handleTimeUpdate = () => {
       if (video) {
         setCurrentTime(video.currentTime);
+        if (video.currentTime > 1) {
+          pendingResumeTimeRef.current = video.currentTime;
+        }
         if (video.duration && !isNaN(video.duration)) {
           setDuration(video.duration);
         }
@@ -528,22 +537,49 @@ export const Player: React.FC<PlayerProps> = ({
     };
     const handleError = async () => {
       console.warn('[Player] Erro fatal no elemento de vídeo:', activeUrl);
+
+      // Em Filmes/Séries/Novelas, se deu erro ao avançar/retroceder (Range/conexão simultânea), retoma do ponto salvo
+      const resumeAt = Math.max(video.currentTime || 0, pendingResumeTimeRef.current || 0);
+      if (!isActuallyLive && resumeAt > 1 && seekRetryCountRef.current < 2) {
+        seekRetryCountRef.current += 1;
+        setIsLoading(true);
+        setHasError(false);
+        setTimeout(() => {
+          const vid = videoRef.current;
+          if (!vid) return;
+          const restorePosition = () => {
+            try {
+              if (resumeAt > 1 && (!vid.duration || resumeAt < vid.duration)) {
+                vid.currentTime = resumeAt;
+              }
+            } catch {}
+            tryPlayWithAutoplayFallback(vid);
+          };
+          vid.addEventListener('loadedmetadata', restorePosition, { once: true });
+          vid.src = playableUrl;
+          vid.load();
+        }, 650);
+        return;
+      }
+
       if (fallbackUrl && activeUrl !== fallbackUrl) {
         setActiveUrl(fallbackUrl);
         return;
       }
 
-      // Diagnóstico rápido de HTTP 403 (ex: Limite de telas/conexões atingido)
-      try {
-        const testRes = await fetch(playableUrl, { method: 'HEAD' });
-        if (testRes.status === 403) {
-          clearWatchdog();
-          setIsLoading(false);
-          setHasError(true);
-          setErrorMessage('Limite de conexões simultâneas atingido (este acesso já está em uso em outro aparelho).');
-          return;
-        }
-      } catch {}
+      // Diagnóstico rápido apenas para canais ao vivo (evita abrir HEAD extra durante erro de seek VOD)
+      if (isActuallyLive) {
+        try {
+          const testRes = await fetch(playableUrl, { method: 'HEAD' });
+          if (testRes.status === 403) {
+            clearWatchdog();
+            setIsLoading(false);
+            setHasError(true);
+            setErrorMessage('Limite de conexões simultâneas atingido (este acesso já está em uso em outro aparelho).');
+            return;
+          }
+        } catch {}
+      }
 
       if (!activeUrl.includes('/api/proxy') && !activeUrl.startsWith('data:') && !activeUrl.startsWith('blob:')) {
         console.warn('[Player] Tentando reprodução via proxy seguro da VPS...');

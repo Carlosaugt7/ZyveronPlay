@@ -610,10 +610,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <path d="M16 39H28L23 31H21L16 39Z" fill="#94A3B8" />
                 </svg>
               </div>
-              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <h3 className="text-xl sm:text-2xl md:text-[28px] lg:text-[32px] xl:text-[34px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                 TV ao Vivo
               </h3>
-              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="text-sm sm:text-base md:text-lg text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 {liveCount > 0 ? `${liveCount} canais` : isLoading ? 'Carregando...' : 'Grade completa'}
               </p>
             </div>
@@ -642,10 +642,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div className="mb-2">
                 <Film className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]" />
               </div>
-              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <h3 className="text-xl sm:text-2xl md:text-[28px] lg:text-[32px] xl:text-[34px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                 Filmes
               </h3>
-              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="text-sm sm:text-base md:text-lg text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 {vodCount > 0 ? `${vodCount} filmes` : 'Catálogo VOD'}
               </p>
             </div>
@@ -673,10 +673,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div className="mb-2">
                 <Tv className="w-12 h-12 sm:w-14 sm:h-14 lg:w-16 lg:h-16 text-sky-300 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]" />
               </div>
-              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <h3 className="text-xl sm:text-2xl md:text-[28px] lg:text-[32px] xl:text-[34px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                 Séries
               </h3>
-              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="text-sm sm:text-base md:text-lg text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 {seriesCount > 0 ? `${seriesCount} séries` : 'Temporadas'}
               </p>
             </div>
@@ -694,12 +694,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }`}
           >
             {/* Topo: ⚽ Liga (pos/total) */}
-            <div className="w-full flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-bold text-slate-200 truncate px-1">
+            <div className="w-full flex items-center justify-center gap-1.5 text-xs sm:text-sm md:text-[15px] font-bold text-slate-100 truncate px-1">
               <span className="truncate">
                 ⚽ {currentFeaturedMatch ? `${currentFeaturedMatch.campeonato} (${sportTickerIdx + 1}/${sportsMatches.length})` : 'Agenda e Resultados'}
               </span>
               {currentFeaturedMatch?.isLive && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[9px] font-black shrink-0">
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[10px] font-black shrink-0">
                   <Radio className="w-2.5 h-2.5 animate-pulse" /> VIVO
                 </span>
               )}
@@ -713,26 +713,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <img
                       src={currentFeaturedMatch.escudo_casa}
                       alt={currentFeaturedMatch.time_casa}
-                      className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow"
+                      className="w-9 h-9 sm:w-11 sm:h-11 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
                       {currentFeaturedMatch.time_casa.slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <span className="text-[10px] sm:text-[11px] font-black text-white uppercase truncate w-full">
+                  <span className="text-xs sm:text-sm font-black text-white uppercase truncate w-full">
                     {currentFeaturedMatch.time_casa}
                   </span>
                 </div>
 
                 <div className="flex flex-col items-center justify-center flex-1 min-w-0">
-                  <span className="text-lg sm:text-xl font-black text-white leading-none tracking-wide">
+                  <span className="text-xl sm:text-2xl font-black text-white leading-none tracking-wide">
                     {currentFeaturedMatch.isLive || currentFeaturedMatch.isFinished
                       ? `${currentFeaturedMatch.placar_casa} - ${currentFeaturedMatch.placar_fora}`
                       : 'VS'}
                   </span>
                   <span
-                    className={`mt-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10.5px] font-black whitespace-nowrap ${
+                    className={`mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs md:text-[13px] font-black whitespace-nowrap ${
                       currentFeaturedMatch.isLive
                         ? 'bg-emerald-500 text-black'
                         : currentFeaturedMatch.isFinished
@@ -746,7 +746,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       ? 'ENCERRADO'
                       : currentFeaturedMatch.horario}
                   </span>
-                  <span className="text-[9px] sm:text-[10px] text-sky-300 font-semibold truncate max-w-full mt-0.5">
+                  <span className="text-[11px] sm:text-xs text-sky-300 font-bold truncate max-w-full mt-1">
                     {currentFeaturedMatch.canais ? `📺 ${currentFeaturedMatch.canais}` : 'Ver Agenda ›'}
                   </span>
                 </div>
@@ -756,27 +756,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <img
                       src={currentFeaturedMatch.escudo_fora}
                       alt={currentFeaturedMatch.time_fora}
-                      className="w-8 h-8 sm:w-10 sm:h-10 object-contain drop-shadow"
+                      className="w-9 h-9 sm:w-11 sm:h-11 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-slate-800 flex items-center justify-center text-[10px] font-bold">
+                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold">
                       {currentFeaturedMatch.time_fora.slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <span className="text-[10px] sm:text-[11px] font-black text-white uppercase truncate w-full">
+                  <span className="text-xs sm:text-sm font-black text-white uppercase truncate w-full">
                     {currentFeaturedMatch.time_fora}
                   </span>
                 </div>
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-2">
-                <span className="text-xl sm:text-2xl font-black text-white">Esportes</span>
-                <span className="text-xs text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
+                <span className="text-2xl sm:text-3xl font-black text-white">Esportes</span>
+                <span className="text-sm text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
               </div>
             )}
 
             {/* Rodapé azul estilo botão APK */}
-            <div className="w-full py-1 sm:py-1.5 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-[10.5px] sm:text-xs font-black tracking-wide transition-colors">
+            <div className="w-full py-1.5 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-xs sm:text-sm font-black tracking-wide transition-colors">
               VER AGENDA COMPLETA ›
             </div>
           </button>
@@ -824,10 +824,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <path d="M32 32C34 29.5 39 29.5 41 32" stroke="#4C0519" strokeWidth="2.2" fill="none" strokeLinecap="round" />
                 </svg>
               </div>
-              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <h3 className="text-xl sm:text-2xl md:text-[28px] lg:text-[32px] xl:text-[34px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                 Novelas
               </h3>
-              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="text-sm sm:text-base md:text-lg text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 Somente novelas
               </p>
             </div>
@@ -877,10 +877,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <circle cx="30.5" cy="30" r="3.2" fill="#F59E0B" />
                 </svg>
               </div>
-              <h3 className="text-lg sm:text-xl md:text-2xl lg:text-[26px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              <h3 className="text-xl sm:text-2xl md:text-[28px] lg:text-[32px] xl:text-[34px] font-black text-white leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
                 Músicas
               </h3>
-              <p className="text-xs sm:text-sm md:text-base text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+              <p className="text-sm sm:text-base md:text-lg text-slate-100 font-bold mt-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
                 Canais, lives e shows
               </p>
             </div>

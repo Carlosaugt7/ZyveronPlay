@@ -631,10 +631,10 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
             {isNovelas ? <Drama className="w-5 h-5" /> : <Music className="w-5 h-5" />}
           </div>
           <div>
-            <h1 className="text-lg sm:text-xl font-black tracking-wide">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-wide">
               {isNovelas ? 'Novelas' : 'Música, Shows & Lives'}
             </h1>
-            <p className="text-[11px] sm:text-xs text-slate-300">
+            <p className="text-xs sm:text-sm text-slate-300">
               {isNovelas
                 ? 'Apenas Novelas organizadas por categoria • Segure OK para favoritar'
                 : 'Apenas canais de música, shows e lives • Segure OK para favoritar'}
@@ -650,13 +650,13 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               setFocusZone('tabs');
               setTabFocusIdx(0);
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`px-3.5 py-2 rounded-xl text-sm sm:text-base font-bold flex items-center gap-1.5 cursor-pointer transition ${
               focusZone === 'tabs' && tabFocusIdx === 0
                 ? 'bg-sky-400 text-black ring-2 ring-white scale-105'
                 : 'bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700'
             }`}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4" />
             <span>Voltar</span>
           </button>
 
@@ -676,7 +676,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                   setFocusZone('tabs');
                   setTabFocusIdx(idx + 1);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition ${
+                className={`px-3.5 py-2 rounded-xl text-sm sm:text-base font-bold cursor-pointer transition ${
                   focused
                     ? 'bg-emerald-400 text-black ring-2 ring-white scale-105'
                     : active
@@ -698,7 +698,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               setFocusZone('tabs');
               setTabFocusIdx(topHeaderActionsCount - 1);
             }}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`px-3.5 py-2 rounded-xl text-sm sm:text-base font-bold flex items-center gap-1.5 cursor-pointer transition ${
               focusZone === 'tabs' && tabFocusIdx === topHeaderActionsCount - 1
                 ? 'bg-amber-400 text-black ring-2 ring-white scale-105'
                 : searchQuery
@@ -706,7 +706,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                 : 'bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700'
             }`}
           >
-            <Search className="w-3.5 h-3.5" />
+            <Search className="w-4 h-4" />
             <span>{searchQuery ? `Busca: "${searchQuery}"` : 'Pesquisar'}</span>
           </button>
 
@@ -724,9 +724,9 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       </header>
 
       {/* Corpo: Categorias à esquerda + Grid à direita */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 pt-3 overflow-hidden">
-        {/* Lista de Categorias */}
-        <aside className="w-full md:w-64 h-36 md:h-full overflow-y-auto bg-[#0c1124]/90 border border-slate-800 rounded-2xl p-2 space-y-1 shrink-0 custom-scrollbar">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3.5 pt-3 overflow-hidden">
+        {/* Lista de Categorias com fonte ampliada para leitura a 2-3m */}
+        <aside className="w-full md:w-72 lg:w-80 xl:w-96 h-40 md:h-full overflow-y-auto bg-[#0c1124]/90 border border-slate-800 rounded-2xl p-2.5 space-y-1.5 shrink-0 custom-scrollbar">
           {categories.map((cat, idx) => {
             const focused = focusZone === 'cats' && catFocusIdx === idx;
             const selected = selectedCatId === cat.id && !searchQuery;
@@ -745,16 +745,16 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                   setFocusZone('cats');
                   setCatFocusIdx(idx);
                 }}
-                className={`w-full px-3 py-2 rounded-xl text-left text-xs font-bold flex items-center justify-between gap-2 transition cursor-pointer ${
+                className={`w-full px-3.5 py-2.5 md:px-4 md:py-3 rounded-xl text-left text-sm sm:text-base md:text-lg lg:text-[19px] font-black flex items-center justify-between gap-2 transition cursor-pointer ${
                   focused
                     ? 'bg-sky-500 text-black ring-2 ring-white'
                     : selected
                     ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
-                    : 'text-slate-300 hover:bg-slate-800/80'
+                    : 'text-slate-200 hover:bg-slate-800/80'
                 }`}
               >
                 <span className="truncate">{cat.label}</span>
-                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${focused ? 'bg-black/20 text-black' : 'bg-slate-800 text-slate-400'}`}>
+                <span className={`text-xs sm:text-sm font-mono px-2 py-0.5 rounded-lg shrink-0 ${focused ? 'bg-black/20 text-black' : 'bg-slate-800 text-slate-300'}`}>
                   {cat.count}
                 </span>
               </button>
@@ -780,10 +780,17 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pb-4">
+            <div
+              className={
+                isNovelas && sourceTab !== 'live'
+                  ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 pb-4'
+                  : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 pb-4'
+              }
+            >
               {displayedItems.map((item, idx) => {
                 const focused = focusZone === 'grid' && gridFocusIdx === idx;
                 const fav = isItemFav(item);
+                const isPoster = item.kind !== 'live';
                 return (
                   <div
                     key={item.key}
@@ -802,12 +809,20 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                       onClick={() => handleOpenItem(item)}
                       className="text-left flex-1 flex flex-col cursor-pointer"
                     >
-                      <div className="w-full h-36 sm:h-44 bg-slate-900 relative overflow-hidden">
+                      <div
+                        className={`w-full relative overflow-hidden ${
+                          isPoster ? 'aspect-[2/3] bg-slate-950' : 'aspect-[16/10] bg-slate-950/90 flex items-center justify-center p-3'
+                        }`}
+                      >
                         {item.poster ? (
                           <img
                             src={item.poster}
                             alt={item.title}
-                            className="w-full h-full object-cover"
+                            className={
+                              isPoster
+                                ? 'w-full h-full object-contain bg-slate-950'
+                                : 'max-w-full max-h-full object-contain'
+                            }
                             loading="lazy"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = 'none';
@@ -815,18 +830,18 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-slate-600">
-                            {item.kind === 'live' ? <Radio className="w-9 h-9" /> : <Tv className="w-9 h-9" />}
+                            {item.kind === 'live' ? <Radio className="w-10 h-10" /> : <Tv className="w-10 h-10" />}
                           </div>
                         )}
-                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 text-[10px] font-bold text-sky-300 border border-white/10">
+                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/80 text-[11px] font-bold text-sky-300 border border-white/10">
                           {item.kind === 'live' ? 'AO VIVO' : item.kind === 'series' ? 'SÉRIE' : 'VOD'}
                         </span>
                       </div>
-                      <div className="p-2.5 flex-1 flex flex-col justify-between">
-                        <p className="text-xs font-bold text-white line-clamp-2 leading-snug">
+                      <div className="p-3 flex-1 flex flex-col justify-between">
+                        <p className="text-sm sm:text-base font-bold text-white line-clamp-2 leading-snug">
                           {fav ? `★ ${item.title}` : item.title}
                         </p>
-                        <span className="text-[10px] text-slate-400 truncate mt-1">{item.categoryName}</span>
+                        <span className="text-xs text-slate-400 truncate mt-1">{item.categoryName}</span>
                       </div>
                     </button>
 

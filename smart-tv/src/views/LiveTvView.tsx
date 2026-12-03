@@ -762,9 +762,9 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
         isFocusedContent && activeFocusColumn === 'categories' ? 'ring-2 ring-emerald-500/60 bg-[#161d2b]' : ''
       }`}>
         <div className="flex items-center justify-between mb-3 sm:mb-4 px-1">
-          <h2 className="text-xs sm:text-sm md:text-base font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5 sm:gap-2">
+          <h2 className="text-sm sm:text-base md:text-lg font-black uppercase tracking-wider text-slate-200 flex items-center gap-1.5 sm:gap-2">
             <span>CATEGORIAS TV</span>
-            <span className="text-sky-400 font-mono text-xs sm:text-sm">({categories.length + 2})</span>
+            <span className="text-sky-400 font-mono text-sm sm:text-base">({categories.length + 2})</span>
           </h2>
           {onBackToHome && (
             <button
@@ -816,7 +816,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                     }
                   }}
                   tabIndex={0}
-                  className={`w-full text-left px-2.5 py-2 sm:px-3.5 sm:py-2.5 md:px-4 md:py-3 lg:px-5 lg:py-3.5 rounded-xl md:rounded-2xl text-xs sm:text-sm md:text-base lg:text-lg font-black transition truncate cursor-pointer flex items-center justify-between ${
+                  className={`w-full text-left px-3 py-2.5 sm:px-4 sm:py-3 md:px-4 md:py-3.5 lg:px-5 lg:py-4 rounded-xl md:rounded-2xl text-sm sm:text-base md:text-lg lg:text-xl xl:text-[22px] font-black transition truncate cursor-pointer flex items-center justify-between ${
                     isSelected
                       ? item.isAdult
                         ? 'bg-rose-500 text-white font-black shadow'
@@ -849,7 +849,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                     <span className="truncate">{item.name}</span>
                     {item.isAdult && <Lock className="w-3.5 h-3.5 ml-1 shrink-0 opacity-80" />}
                   </div>
-                  <span className={`font-mono text-[10px] sm:text-xs md:text-sm px-1.5 sm:px-2 py-0.5 rounded-lg ml-1.5 shrink-0 ${
+                  <span className={`font-mono text-xs sm:text-sm md:text-base px-2 py-0.5 rounded-lg ml-1.5 shrink-0 ${
                     isCatFocused
                       ? 'bg-black/30 text-black font-black'
                       : isSelected
@@ -872,9 +872,9 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
         isFocusedContent && activeFocusColumn === 'channels' ? 'ring-2 ring-emerald-500/50' : ''
       }`}>
         <div className="flex items-center justify-between mb-2 sm:mb-3 px-1 sm:px-2">
-          <h2 className="text-xs sm:text-sm md:text-base font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5 sm:gap-2">
+          <h2 className="text-sm sm:text-base md:text-lg font-black uppercase tracking-wider text-slate-200 flex items-center gap-1.5 sm:gap-2">
             <span>CANAIS</span>
-            <span className="text-sky-400 font-mono text-xs sm:text-sm">({displayedChannels.length})</span>
+            <span className="text-sky-400 font-mono text-sm sm:text-base">({displayedChannels.length})</span>
           </h2>
           <span className="text-[10px] sm:text-xs text-slate-400 font-mono font-bold hidden sm:inline">
             [1º OK] Prévia • [2º OK] Tela Cheia
@@ -991,7 +991,7 @@ export const LiveTvView: React.FC<LiveTvViewProps> = ({
                         </div>
                       )}
                       <div className="flex-1 min-w-0">
-                        <span className="font-black text-xs sm:text-sm md:text-base lg:text-lg block truncate leading-tight">{channel.name}</span>
+                        <span className="font-black text-sm sm:text-base md:text-lg lg:text-xl block truncate leading-tight">{channel.name}</span>
                         {isNowPlayingInPreview && (
                           <span className={`text-[9px] sm:text-[10px] md:text-xs font-black uppercase tracking-wider block mt-0.5 ${
                             isItemFocused ? 'text-black' : 'text-emerald-400'

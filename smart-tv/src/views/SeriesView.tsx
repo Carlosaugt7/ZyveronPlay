@@ -833,9 +833,9 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
         isFocusedContent && activeFocusColumn === 'categories' ? 'ring-2 ring-emerald-500/60 bg-[#161d2b]' : ''
       }`}>
         <div className="flex items-center justify-between mb-3 sm:mb-4 px-1">
-          <h2 className="text-xs sm:text-sm md:text-base font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5 sm:gap-2">
+          <h2 className="text-sm sm:text-base md:text-lg font-black uppercase tracking-wider text-slate-200 flex items-center gap-1.5 sm:gap-2">
             <span>GÊNEROS SÉRIES</span>
-            <span className="text-sky-400 font-mono text-xs sm:text-sm">({selectableCategories.length})</span>
+            <span className="text-sky-400 font-mono text-sm sm:text-base">({selectableCategories.length})</span>
           </h2>
           {onBackToHome && (
             <button
@@ -881,7 +881,7 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                       handleCategoryClick(item.id, idx, item.name);
                     }
                   }}
-                  className={`w-full text-left px-2.5 py-2 sm:px-3.5 sm:py-2.5 md:px-4 md:py-3 lg:px-5 lg:py-3.5 rounded-xl md:rounded-2xl text-xs sm:text-sm md:text-base lg:text-lg font-black transition truncate cursor-pointer flex items-center justify-between ${isSelected
+                  className={`w-full text-left px-3 py-2.5 sm:px-4 sm:py-3 md:px-4 md:py-3.5 lg:px-5 lg:py-4 rounded-xl md:rounded-2xl text-sm sm:text-base md:text-lg lg:text-xl xl:text-[22px] font-black transition truncate cursor-pointer flex items-center justify-between ${isSelected
                     ? item.isAdult
                       ? 'bg-rose-500 text-white font-black shadow'
                       : item.id === 'favorites'
@@ -919,7 +919,7 @@ export const SeriesView: React.FC<SeriesViewProps> = ({
                     <span className="truncate">{item.name}</span>
                     {item.isAdult && <Lock className="w-3.5 h-3.5 ml-1 shrink-0 opacity-80" />}
                   </div>
-                  <span className={`font-mono text-[10px] sm:text-xs md:text-sm px-1.5 sm:px-2 py-0.5 rounded-lg ml-1.5 shrink-0 ${isCatFocused
+                  <span className={`font-mono text-xs sm:text-sm md:text-base px-2 py-0.5 rounded-lg ml-1.5 shrink-0 ${isCatFocused
                     ? 'bg-black/30 text-black font-bold'
                     : isSelected
                       ? 'bg-black/40 text-white font-bold'
