@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -210,9 +211,26 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (isFinishing || isDestroyed) return
                 loadingSpinner.visibility = View.GONE
                 injectAdSkipAndCleanUi()
                 super.onPageFinished(view, url)
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                runCatching {
+                    (webView.parent as? ViewGroup)?.removeView(webView)
+                    webView.destroy()
+                }
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this@YouTubeWebPlayerActivity,
+                        "Reprodução reiniciada por limite de memória do dispositivo.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    finish()
+                }
+                return true
             }
         }
 
@@ -571,12 +589,13 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     }
 
     private fun switchToMobileWatchFallback() {
-        if (switchedToMobilePage) return
+        if (switchedToMobilePage || isFinishing || isDestroyed) return
         switchedToMobilePage = true
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             loadingSpinner.visibility = View.VISIBLE
             val tParam = if (initialStartSec > 0) "&t=${initialStartSec}s" else ""
-            webView.loadUrl("https://m.youtube.com/watch?v=$videoId$tParam")
+            runCatching { webView.loadUrl("https://m.youtube.com/watch?v=$videoId$tParam") }
         }
     }
 
@@ -651,7 +670,9 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onTimeUpdate(currentSec: Int, durationSec: Int) {
+            if (isFinishing || isDestroyed) return
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (durationSec > 0 && totalDurationSec != durationSec) {
                     totalDurationSec = durationSec
                     seekBar.max = durationSec
@@ -666,7 +687,9 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onPlayerState(state: Int) {
+            if (isFinishing || isDestroyed) return
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 // 1 = PLAYING, 2 = PAUSED
                 if (state == 1) {
                     isPausedByUser = false
@@ -691,8 +714,13 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(autoHideControlsRunnable)
-        webView.loadUrl("about:blank")
-        webView.destroy()
+        runCatching {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("ZyveronYtBridge")
+            webView.loadUrl("about:blank")
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
         super.onDestroy()
     }
 }

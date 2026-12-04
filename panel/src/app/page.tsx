@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 37,
-          versionName: "3.0.7",
+          versionCode: 38,
+          versionName: "3.0.8",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.7: Otimização OTA sem consumo de cota no Firestore e correção de travamento/reinício ao iniciar vídeos no YouTube.",
+          releaseNotes: "Versão 3.0.8: Proteção contra fechamento do APK no player do YouTube (onRenderProcessGone + liberação de decoder na troca de rota).",
         }
       : {
           versionCode: 22,
