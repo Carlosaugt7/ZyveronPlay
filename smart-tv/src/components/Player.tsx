@@ -198,6 +198,17 @@ export const Player: React.FC<PlayerProps> = ({
     showOsdTemporarily();
   }, [showOsdTemporarily, isMutedByAutoplay]);
 
+  const handleSeekTo = useCallback((targetSec: number) => {
+    const video = videoRef.current;
+    if (!video || !video.duration) return;
+    const newTime = Math.max(0, Math.min(video.duration, targetSec));
+    pendingResumeTimeRef.current = newTime;
+    seekRetryCountRef.current = 0;
+    video.currentTime = newTime;
+    setCurrentTime(newTime);
+    showOsdTemporarily();
+  }, [showOsdTemporarily]);
+
   const handleSeek = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (!video || !video.duration) return;
@@ -559,7 +570,25 @@ export const Player: React.FC<PlayerProps> = ({
           vid.addEventListener('loadedmetadata', restorePosition, { once: true });
           vid.src = playableUrl;
           vid.load();
-        }, 650);
+        }, 900);
+        return;
+      }
+
+      // Se o servidor IPTV recusou Range definitivamente após tentar retomar, reinicia do início sem derrubar o filme
+      if (!isActuallyLive && resumeAt > 1 && seekRetryCountRef.current === 2) {
+        seekRetryCountRef.current = 3;
+        pendingResumeTimeRef.current = 0;
+        setIsLoading(true);
+        setHasError(false);
+        setSeekFeedback('Avanço bloqueado pelo servidor • Retomando');
+        setTimeout(() => setSeekFeedback(null), 2500);
+        setTimeout(() => {
+          const vid = videoRef.current;
+          if (!vid) return;
+          vid.src = playableUrl;
+          vid.load();
+          tryPlayWithAutoplayFallback(vid);
+        }, 500);
         return;
       }
 
@@ -865,10 +894,19 @@ export const Player: React.FC<PlayerProps> = ({
             </div>
           </div>
 
-          {/* Barra de Progresso / Timeline (Exibida para Filmes e Séries - VOD) */}
+          {/* Barra de Progresso / Timeline (Exibida para Filmes e Séries - VOD, clicável para avançar/retroceder) */}
           {!isActuallyLive && duration > 0 && (
             <div className="w-full space-y-1.5 pt-2">
-              <div className="w-full bg-slate-800/80 h-2.5 rounded-full overflow-hidden border border-slate-700/60 relative">
+              <div
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                  handleSeekTo(ratio * duration);
+                }}
+                className="w-full bg-slate-800/80 h-3 rounded-full overflow-hidden border border-slate-700/60 relative cursor-pointer hover:h-4 transition-all"
+                title="Clique na barra para avançar ou retroceder"
+              >
                 <div
                   className="bg-gradient-to-r from-sky-500 to-emerald-400 h-full rounded-full transition-all duration-150 relative"
                   style={{ width: `${Math.min(100, (currentTime / duration) * 100)}%` }}

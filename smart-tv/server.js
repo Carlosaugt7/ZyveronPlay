@@ -292,7 +292,7 @@ const server = http.createServer(async (req, res) => {
       if (isVodSeekTarget && req.headers.range && activeMediaByTarget.has(target)) {
         try { activeMediaByTarget.get(target)(); } catch {}
         activeMediaByTarget.delete(target);
-        await new Promise((r) => setTimeout(r, 65));
+        await new Promise((r) => setTimeout(r, 150));
       }
 
       // Controle de cancelamento quando o cliente fechar a conexão antes do fim da resposta
@@ -355,17 +355,18 @@ const server = http.createServer(async (req, res) => {
 
       if (clientClosed) return;
 
-      // Em seeks (Range) rápidos de VOD/Séries, alguns CDNs retornam 403/503 enquanto liberam o slot anterior: aguarda 350ms e tenta 1x
+      // Em seeks (Range) rápidos de VOD/Séries, alguns CDNs retornam 403/503 enquanto liberam o slot anterior: aguarda e tenta até 2x
       if (isVodSeekTarget && (upstreamRes.status === 403 || upstreamRes.status === 429 || upstreamRes.status === 503)) {
-        try { await upstreamRes.body?.cancel(); } catch {}
-        await new Promise((r) => setTimeout(r, 350));
-        if (clientClosed) return;
-        try {
-          const retrySeekRes = await fetchWithHeaderTimeout(defaultUserAgent, 15000);
-          if (retrySeekRes.ok || retrySeekRes.status < 400) {
+        for (const waitMs of [450, 900]) {
+          try { await upstreamRes.body?.cancel(); } catch {}
+          await new Promise((r) => setTimeout(r, waitMs));
+          if (clientClosed) return;
+          try {
+            const retrySeekRes = await fetchWithHeaderTimeout(defaultUserAgent, 20000);
             upstreamRes = retrySeekRes;
-          }
-        } catch (_) {}
+            if (retrySeekRes.ok || retrySeekRes.status < 400) break;
+          } catch (_) {}
+        }
       }
 
       // Se o servidor IPTV respondeu 403 Forbidden para o User-Agent Chrome, tenta novamente como IPTVSmartersPro

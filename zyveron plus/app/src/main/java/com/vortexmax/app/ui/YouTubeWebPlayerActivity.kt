@@ -24,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -48,6 +49,9 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     private lateinit var btnForward: AppCompatButton
     private lateinit var btnFav: AppCompatButton
     private lateinit var btnBack: AppCompatButton
+    private lateinit var seekBar: SeekBar
+    private lateinit var txtCurrentTime: TextView
+    private lateinit var txtTotalDuration: TextView
 
     private var videoId: String = ""
     private var videoTitle: String = ""
@@ -58,6 +62,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
     private var isPausedByUser = false
     private var switchedToMobilePage = false
+    private var isUserDraggingSeekBar = false
+    private var totalDurationSec = 0
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val autoHideControlsRunnable = Runnable {
@@ -224,12 +230,66 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         }
 
         val hint = TextView(this).apply {
-            text = "Controles YouTube • ◀ ▶ Navegar • OK Confirmar • Voltar Sair"
+            text = "Controles YouTube • Barra de Tempo / ◀ ▶ Navegar • OK Confirmar • Voltar Sair"
             setTextColor(0xFF93C5FD.toInt())
             textSize = 11.5f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, (8 * d).toInt())
+            setPadding(0, 0, 0, (6 * d).toInt())
         }
+
+        // Barra de tempo interativa (tempo atual + SeekBar + duração total)
+        val timelineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((4 * d).toInt(), 0, (4 * d).toInt(), (8 * d).toInt())
+        }
+
+        txtCurrentTime = TextView(this).apply {
+            text = "00:00"
+            setTextColor(0xFF34D399.toInt())
+            textSize = 12f
+            setPadding(0, 0, (8 * d).toInt(), 0)
+        }
+
+        txtTotalDuration = TextView(this).apply {
+            text = "00:00"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding((8 * d).toInt(), 0, 0, 0)
+        }
+
+        seekBar = SeekBar(this).apply {
+            max = 100
+            progress = 0
+            isFocusable = true
+            isFocusableInTouchMode = true
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        txtCurrentTime.text = formatSec(progress)
+                        seekToSeconds(progress)
+                        uiHandler.removeCallbacks(autoHideControlsRunnable)
+                        uiHandler.postDelayed(autoHideControlsRunnable, 6000L)
+                    }
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    isUserDraggingSeekBar = true
+                    uiHandler.removeCallbacks(autoHideControlsRunnable)
+                }
+
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    isUserDraggingSeekBar = false
+                    sb?.let { seekToSeconds(it.progress) }
+                    showControls(focusPlayPause = false)
+                }
+            })
+        }
+
+        timelineRow.addView(txtCurrentTime)
+        timelineRow.addView(seekBar)
+        timelineRow.addView(txtTotalDuration)
 
         val scroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -309,14 +369,28 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         row.addView(btnBack)
         scroll.addView(row)
         bar.addView(hint)
+        bar.addView(timelineRow)
         bar.addView(scroll)
         return bar
+    }
+
+    private fun formatSec(sec: Int): String {
+        val safe = sec.coerceAtLeast(0)
+        val h = safe / 3600
+        val m = (safe % 3600) / 60
+        val s = safe % 60
+        return if (h > 0) String.format("%02d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+    }
+
+    private fun seekToSeconds(sec: Int) {
+        val target = sec.coerceAtLeast(0)
+        webView.evaluateJavascript("if (window.zyvSeekTo) zyvSeekTo($target);", null)
     }
 
     private fun togglePlayPause() {
         isPausedByUser = !isPausedByUser
         btnPlayPause.text = if (isPausedByUser) "▶ Retomar" else "⏸ Pausar"
-        webView.evaluateJavascript("if (window.zyvTogglePlay) zyvTogglePlay();", null)
+        webView.evaluateJavascript("window.__zyvUserPaused = $isPausedByUser; if (window.zyvTogglePlay) zyvTogglePlay();", null)
     }
 
     private fun seekBy(deltaSeconds: Int) {
@@ -383,6 +457,14 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                 }
                 if (code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                     togglePlayPause()
+                    return true
+                }
+                if (seekBar.hasFocus() && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                    val delta = if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 15 else -15
+                    val next = (seekBar.progress + delta).coerceIn(0, seekBar.max.coerceAtLeast(1))
+                    seekBar.progress = next
+                    txtCurrentTime.text = formatSec(next)
+                    seekToSeconds(next)
                     return true
                 }
             }
@@ -452,6 +534,24 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                   var v = document.querySelector('video');
                   if (v) { v.currentTime = Math.max(0, (v.currentTime || 0) + delta); }
                 }
+                function zyvSeekTo(targetSec) {
+                  var t = Math.max(0, targetSec || 0);
+                  if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
+                    ytPlayer.seekTo(t, true);
+                    return;
+                  }
+                  var v = document.querySelector('video');
+                  if (v) { v.currentTime = t; }
+                }
+                setInterval(function() {
+                  try {
+                    if (ytPlayer && typeof ytPlayer.getCurrentTime === 'function' && typeof ytPlayer.getDuration === 'function') {
+                      var c = ytPlayer.getCurrentTime() || 0;
+                      var d = ytPlayer.getDuration() || 0;
+                      if (d > 0) ZyveronYtBridge.onTimeUpdate(Math.floor(c), Math.floor(d));
+                    }
+                  } catch(_) {}
+                }, 700);
               </script>
             </body>
             </html>
@@ -476,8 +576,18 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     }
 
     private fun injectAdSkipAndCleanUi() {
+        val pausedFlag = if (isPausedByUser) "true" else "false"
         val js = """
             (function() {
+              if (!document.getElementById('zyv-yt-fullscreen-css')) {
+                var st = document.createElement('style');
+                st.id = 'zyv-yt-fullscreen-css';
+                st.textContent =
+                  'html, body { background: #000 !important; overflow: hidden !important; }' +
+                  'ytm-mobile-topbar-renderer, ytm-item-section-renderer, .watch-below-the-player, ytm-comments-entry-point-header-renderer, ytm-engagement-panel-section-list-renderer, .related-chips-slot-wrapper { display: none !important; }' +
+                  '#player-container-id, .player-container, .html5-video-player, video.html5-main-video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; max-width: 100vw !important; max-height: 100vh !important; z-index: 9999 !important; background: #000 !important; object-fit: contain !important; }';
+                (document.head || document.documentElement).appendChild(st);
+              }
               if (!window.__zyvAdCleaner) {
                 window.__zyvAdCleaner = setInterval(function() {
                   try {
@@ -485,14 +595,26 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                     if (skip) skip.click();
                     var adShowing = document.querySelector('.ad-showing');
                     var v = document.querySelector('video');
-                    if (adShowing && v) {
-                      v.muted = true;
-                      if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+                    if (v) {
+                      if (adShowing) {
+                        v.muted = true;
+                        if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+                      } else {
+                        // Garante que o áudio nunca fique preso mudo após anúncio ou erro de player
+                        if (v.muted) v.muted = false;
+                        if (v.volume < 0.9) v.volume = 1.0;
+                        if (v.paused && !window.__zyvUserPaused && v.readyState >= 2) {
+                          v.play().catch(function(){});
+                        }
+                        if (isFinite(v.duration) && v.duration > 0) {
+                          ZyveronYtBridge.onTimeUpdate(Math.floor(v.currentTime || 0), Math.floor(v.duration));
+                        }
+                      }
                     }
                     var promos = document.querySelectorAll('ytd-popup-container, tp-yt-paper-dialog, .ytm-promoted-sparkles-web-renderer');
                     promos.forEach(function(p) { p.style.display = 'none'; });
                   } catch(_) {}
-                }, 400);
+                }, 500);
               }
               if (!window.zyvTogglePlay) {
                 window.zyvTogglePlay = function() {
@@ -506,6 +628,12 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                   if (v) { v.currentTime = Math.max(0, (v.currentTime || 0) + delta); }
                 };
               }
+              if (!window.zyvSeekTo) {
+                window.zyvSeekTo = function(targetSec) {
+                  var v = document.querySelector('video');
+                  if (v) { v.currentTime = Math.max(0, targetSec || 0); }
+                };
+              }
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -515,6 +643,21 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         @JavascriptInterface
         fun onEmbedError(code: Int) {
             switchToMobileWatchFallback()
+        }
+
+        @JavascriptInterface
+        fun onTimeUpdate(currentSec: Int, durationSec: Int) {
+            runOnUiThread {
+                if (durationSec > 0 && totalDurationSec != durationSec) {
+                    totalDurationSec = durationSec
+                    seekBar.max = durationSec
+                    txtTotalDuration.text = formatSec(durationSec)
+                }
+                if (!isUserDraggingSeekBar) {
+                    seekBar.progress = currentSec.coerceIn(0, seekBar.max.coerceAtLeast(1))
+                    txtCurrentTime.text = formatSec(currentSec)
+                }
+            }
         }
 
         @JavascriptInterface
