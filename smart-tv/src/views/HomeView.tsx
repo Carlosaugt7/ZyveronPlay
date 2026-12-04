@@ -694,7 +694,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             }`}
           >
             {/* Topo: ⚽ Liga (pos/total) */}
-            <div className="w-full flex items-center justify-center gap-1.5 text-sm sm:text-base md:text-[17px] font-black text-slate-100 truncate px-1">
+            <div className="w-full flex items-center justify-center gap-1.5 text-sm sm:text-base md:text-lg font-black text-slate-100 truncate px-1">
               <span className="truncate">
                 ⚽ {currentFeaturedMatch ? `${currentFeaturedMatch.campeonato} (${sportTickerIdx + 1}/${sportsMatches.length})` : 'Agenda e Resultados'}
               </span>
@@ -707,7 +707,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             {/* Centro: [Escudo Casa]  VS / Placar + Pill Verde  [Escudo Fora] */}
             {currentFeaturedMatch ? (
-              <div className="w-full flex items-center justify-between gap-1.5 my-1 px-1">
+              <div className="w-full flex items-center justify-between gap-2 my-1 px-1">
                 <div className="flex flex-col items-center w-[28%] min-w-0 gap-1">
                   {currentFeaturedMatch.escudo_casa ? (
                     <img
@@ -716,7 +716,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="w-10 h-10 sm:w-12 sm:h-12 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-xs sm:text-sm font-bold">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-sm font-bold">
                       {currentFeaturedMatch.time_casa.slice(0, 2).toUpperCase()}
                     </div>
                   )}
@@ -732,7 +732,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       : 'VS'}
                   </span>
                   <span
-                    className={`mt-1.5 px-3 py-1 rounded-full text-xs sm:text-sm md:text-[15px] font-black whitespace-nowrap ${
+                    className={`mt-1.5 px-3 py-1 rounded-full text-xs sm:text-sm md:text-base font-black whitespace-nowrap ${
                       currentFeaturedMatch.isLive
                         ? 'bg-emerald-500 text-black'
                         : currentFeaturedMatch.isFinished
@@ -759,7 +759,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       className="w-10 h-10 sm:w-12 sm:h-12 object-contain drop-shadow"
                     />
                   ) : (
-                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-xs sm:text-sm font-bold">
+                    <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-slate-800 flex items-center justify-center text-sm font-bold">
                       {currentFeaturedMatch.time_fora.slice(0, 2).toUpperCase()}
                     </div>
                   )}
@@ -770,13 +770,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center py-2">
-                <span className="text-2xl sm:text-3xl font-black text-white">Esportes</span>
+                <span className="text-2xl sm:text-3xl md:text-4xl font-black text-white">Esportes</span>
                 <span className="text-sm sm:text-base text-emerald-300 font-semibold mt-0.5">Carregando agenda...</span>
               </div>
             )}
 
             {/* Rodapé azul estilo botão APK */}
-            <div className="w-full py-1.5 sm:py-2 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-sm sm:text-base md:text-[17px] font-black tracking-wide transition-colors">
+            <div className="w-full py-1.5 rounded-xl bg-sky-600/90 group-hover:bg-sky-500 text-white text-sm sm:text-base font-black tracking-wide transition-colors">
               VER AGENDA COMPLETA ›
             </div>
           </button>

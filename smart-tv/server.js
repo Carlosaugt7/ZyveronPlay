@@ -28,6 +28,8 @@ const MIME_TYPES = {
 // Caches em memória para Agenda ESPN e Clima (zero uso de Firebase)
 let sportsAgendaCache = { expiresAt: 0, items: [] };
 const weatherCache = new Map();
+// Rastreia streams VOD/Série ativos por URL para abortar o Range anterior ao avançar/retroceder (evita max_connections=1)
+const activeMediaByTarget = new Map();
 
 const ESPN_LEAGUES = [
   { slug: 'bra.1', label: 'Brasileirão Série A' },
@@ -285,21 +287,40 @@ const server = http.createServer(async (req, res) => {
         upstreamHeaders['Range'] = req.headers.range;
       }
 
-      const isVodSeekTarget = target.includes('/movie/') || target.includes('/series/');
+      // Se for novo Range/seek em Filme, Série ou Novela já aberto, encerra a leitura anterior antes de abrir a nova
+      const isVodSeekTarget = (target.includes('/movie/') || target.includes('/series/')) && req.method !== 'HEAD';
+      if (isVodSeekTarget && req.headers.range && activeMediaByTarget.has(target)) {
+        try { activeMediaByTarget.get(target)(); } catch {}
+        activeMediaByTarget.delete(target);
+        await new Promise((r) => setTimeout(r, 65));
+      }
 
-      // Controle seguro de cancelamento apenas quando a resposta é encerrada antes de finalizar
+      // Controle de cancelamento quando o cliente fechar a conexão antes do fim da resposta
       let clientClosed = false;
       let upstreamAbort = new AbortController();
       let activeReader = null;
       const cleanupOnClose = () => {
-        if (clientClosed || res.writableFinished || res.writableEnded) return;
+        if (clientClosed) return;
         clientClosed = true;
+        if (isVodSeekTarget && activeMediaByTarget.get(target) === cleanupOnClose) {
+          activeMediaByTarget.delete(target);
+        }
         try { upstreamAbort.abort(); } catch {}
         if (activeReader) {
           try { activeReader.cancel(); } catch {}
         }
       };
-      res.on('close', cleanupOnClose);
+      if (isVodSeekTarget) {
+        activeMediaByTarget.set(target, cleanupOnClose);
+      }
+      // Usa apenas res.on('close') verificando !res.writableEnded para evitar abortos prematuros atrás de proxies HTTP/2
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          cleanupOnClose();
+        } else if (isVodSeekTarget && activeMediaByTarget.get(target) === cleanupOnClose) {
+          activeMediaByTarget.delete(target);
+        }
+      });
 
       const fetchWithHeaderTimeout = async (ua, headerTimeoutMs) => {
         const ctrl = new AbortController();
@@ -319,7 +340,8 @@ const server = http.createServer(async (req, res) => {
         }
       };
 
-      const headerTimeoutMs = 25000;
+      // Timeout apenas para receber headers HTTP (55s para listas PHP gigantes; 20s para mídia)
+      const headerTimeoutMs = isMediaTarget ? 20000 : 55000;
       let upstreamRes;
       try {
         upstreamRes = await fetchWithHeaderTimeout(defaultUserAgent, headerTimeoutMs);
@@ -333,10 +355,23 @@ const server = http.createServer(async (req, res) => {
 
       if (clientClosed) return;
 
+      // Em seeks (Range) rápidos de VOD/Séries, alguns CDNs retornam 403/503 enquanto liberam o slot anterior: aguarda 350ms e tenta 1x
+      if (isVodSeekTarget && (upstreamRes.status === 403 || upstreamRes.status === 429 || upstreamRes.status === 503)) {
+        try { await upstreamRes.body?.cancel(); } catch {}
+        await new Promise((r) => setTimeout(r, 350));
+        if (clientClosed) return;
+        try {
+          const retrySeekRes = await fetchWithHeaderTimeout(defaultUserAgent, 15000);
+          if (retrySeekRes.ok || retrySeekRes.status < 400) {
+            upstreamRes = retrySeekRes;
+          }
+        } catch (_) {}
+      }
+
       // Se o servidor IPTV respondeu 403 Forbidden para o User-Agent Chrome, tenta novamente como IPTVSmartersPro
       if (upstreamRes.status === 403 && defaultUserAgent !== 'IPTVSmartersPro') {
         try {
-          const retryRes = await fetchWithHeaderTimeout('IPTVSmartersPro', 20000);
+          const retryRes = await fetchWithHeaderTimeout('IPTVSmartersPro', 15000);
           if (retryRes.ok || retryRes.status < 400) {
             upstreamRes = retryRes;
           }
@@ -436,18 +471,7 @@ const server = http.createServer(async (req, res) => {
         while (!clientClosed) {
           const { done, value } = await activeReader.read();
           if (done || clientClosed) break;
-          const canContinue = res.write(value);
-          if (!canContinue && !clientClosed) {
-            await new Promise((resolve) => {
-              const onDone = () => {
-                res.removeListener('drain', onDone);
-                res.removeListener('close', onDone);
-                resolve();
-              };
-              res.once('drain', onDone);
-              res.once('close', onDone);
-            });
-          }
+          res.write(value);
         }
         if (clientClosed) {
           try { await activeReader.cancel(); } catch {}

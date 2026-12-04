@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   Clock,
   Drama,
   Heart,
@@ -19,7 +20,15 @@ import {
   isNovelaCategoryMatch,
   isNovelaMatch
 } from '../lib/smartFilters';
-import { getFavorites, getRecent, addRecent, toggleFavorite } from '../lib/storage';
+import {
+  getFavorites,
+  getRecent,
+  addRecent,
+  toggleFavorite,
+  getWatchedEpisodes,
+  markEpisodeWatched,
+  toggleEpisodeWatched
+} from '../lib/storage';
 import {
   XtreamCategory,
   XtreamEpisode,
@@ -98,6 +107,16 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [epFocusIdx, setEpFocusIdx] = useState<number>(0);
+  const [watchedEpIds, setWatchedEpIds] = useState<string[]>([]);
+  const activeEpBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (selectedSeries && activeEpBtnRef.current) {
+      try {
+        activeEpBtnRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      } catch {}
+    }
+  }, [epFocusIdx, selectedSeries]);
 
   // Player ativo
   const [playingItem, setPlayingItem] = useState<{
@@ -359,6 +378,7 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
 
   const openSeriesDetails = async (item: UnifiedItem) => {
     setSelectedSeries(item);
+    setWatchedEpIds(getWatchedEpisodes(item.id));
     setSeriesEpisodes([]);
     setLoadingEpisodes(true);
     setEpFocusIdx(0);
@@ -388,9 +408,9 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
     const ep = seriesEpisodes[epIdx];
     if (!ep) return;
     addRecent(seriesItem.id, 'series');
+    setWatchedEpIds(markEpisodeWatched(seriesItem.id, ep.id));
     setFavTick((t) => t + 1);
     const sNum = (ep as any)._seasonNum || selectedSeason;
-    setSelectedSeries(null);
     setPlayingItem({
       kind: 'series',
       title: `${seriesItem.title} • T${sNum} Ep ${ep.episode_num}`,
@@ -458,7 +478,10 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
     disabled: Boolean(playingItem) || isSearchOpen,
     priority: 15,
     onUp: () => {
-      if (selectedSeries) return;
+      if (selectedSeries) {
+        setEpFocusIdx((p) => Math.max(0, p - 1));
+        return;
+      }
       if (focusZone === 'cats') {
         if (catFocusIdx > 0) setCatFocusIdx((p) => p - 1);
         else setFocusZone('tabs');
@@ -468,7 +491,10 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onDown: () => {
-      if (selectedSeries) return;
+      if (selectedSeries) {
+        setEpFocusIdx((p) => Math.min(Math.max(0, seasonEpisodes.length - 1), p + 1));
+        return;
+      }
       if (focusZone === 'tabs') {
         setFocusZone('cats');
       } else if (focusZone === 'cats') {
@@ -478,7 +504,16 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onLeft: () => {
-      if (selectedSeries) return;
+      if (selectedSeries) {
+        if (seasonsAvailable.length > 1) {
+          const curIdx = seasonsAvailable.indexOf(selectedSeason);
+          if (curIdx > 0) {
+            setSelectedSeason(seasonsAvailable[curIdx - 1]);
+            setEpFocusIdx(0);
+          }
+        }
+        return;
+      }
       if (focusZone === 'tabs') {
         setTabFocusIdx((p) => Math.max(0, p - 1));
       } else if (focusZone === 'grid') {
@@ -487,7 +522,16 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onRight: () => {
-      if (selectedSeries) return;
+      if (selectedSeries) {
+        if (seasonsAvailable.length > 1) {
+          const curIdx = seasonsAvailable.indexOf(selectedSeason);
+          if (curIdx >= 0 && curIdx < seasonsAvailable.length - 1) {
+            setSelectedSeason(seasonsAvailable[curIdx + 1]);
+            setEpFocusIdx(0);
+          }
+        }
+        return;
+      }
       if (focusZone === 'tabs') {
         setTabFocusIdx((p) => Math.min(topHeaderActionsCount - 1, p + 1));
       } else if (focusZone === 'cats') {
@@ -500,7 +544,14 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onSelect: () => {
-      if (selectedSeries) return;
+      if (selectedSeries) {
+        const ep = seasonEpisodes[epFocusIdx];
+        if (ep) {
+          const globalIdx = seriesEpisodes.indexOf(ep);
+          playSeriesEpisode(selectedSeries, globalIdx);
+        }
+        return;
+      }
       if (focusZone === 'tabs') {
         if (tabFocusIdx === 0) {
           onBackToHome();
@@ -528,6 +579,11 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
       }
     },
     onLongSelect: () => {
+      if (selectedSeries) {
+        const ep = seasonEpisodes[epFocusIdx];
+        if (ep) setWatchedEpIds(toggleEpisodeWatched(selectedSeries.id, ep.id));
+        return;
+      }
       if (focusZone === 'grid' && displayedItems[gridFocusIdx]) {
         handleToggleFav(displayedItems[gridFocusIdx]);
       }
@@ -543,6 +599,11 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
     playingItem,
     isSearchOpen,
     selectedSeries,
+    epFocusIdx,
+    seasonEpisodes,
+    seasonsAvailable,
+    selectedSeason,
+    seriesEpisodes,
     focusZone,
     tabFocusIdx,
     catFocusIdx,
@@ -928,22 +989,54 @@ export const ThemedCatalogView: React.FC<ThemedCatalogViewProps> = ({
               ) : (
                 seasonEpisodes.map((ep, idx) => {
                   const globalIdx = seriesEpisodes.indexOf(ep);
+                  const isFocused = epFocusIdx === idx;
+                  const isWatched = watchedEpIds.includes(String(ep.id));
                   return (
                     <button
                       key={`${ep.id}-${idx}`}
                       type="button"
+                      ref={isFocused ? activeEpBtnRef : null}
                       onClick={() => playSeriesEpisode(selectedSeries, globalIdx)}
                       onMouseEnter={() => setEpFocusIdx(idx)}
-                      className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition cursor-pointer ${
-                        epFocusIdx === idx
-                          ? 'bg-sky-500 text-black font-bold'
-                          : 'bg-slate-800/70 hover:bg-slate-800 text-white'
+                      className={`w-full px-4 py-3 rounded-xl flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+                        isFocused
+                          ? 'bg-sky-400 text-black font-black ring-2 ring-white'
+                          : isWatched
+                          ? 'bg-[#122624]/85 hover:bg-[#17312e] border border-emerald-500/40 text-white'
+                          : 'bg-slate-800/75 hover:bg-slate-800 text-white'
                       }`}
                     >
-                      <span className="text-xs sm:text-sm truncate">
-                        Ep {ep.episode_num} • {ep.title || `Episódio ${ep.episode_num}`}
-                      </span>
-                      <Play className="w-4 h-4 shrink-0" />
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {isWatched && (
+                          <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                            isFocused ? 'bg-black text-emerald-300' : 'bg-emerald-500 text-black'
+                          }`}>
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                        <span className="text-sm sm:text-base font-bold truncate">
+                          Ep {ep.episode_num} • {ep.title || `Episódio ${ep.episode_num}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          role="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setWatchedEpIds(toggleEpisodeWatched(selectedSeries.id, ep.id));
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                            isFocused
+                              ? 'bg-black/20 text-black'
+                              : isWatched
+                              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-slate-700/80 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {isWatched ? '✓ Visto' : 'Marcar Visto'}
+                        </span>
+                        <Play className="w-4 h-4 shrink-0" />
+                      </div>
                     </button>
                   );
                 })

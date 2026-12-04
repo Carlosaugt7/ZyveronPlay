@@ -14,7 +14,8 @@ const STORAGE_KEYS = {
   ACTIVE_DEVICE: 'zyveron_active_device',
   RECENT_VOD: 'zyveron_recent_vod',
   RECENT_SERIES: 'zyveron_recent_series',
-  SELECTED_PLAYLIST: 'zyveron_selected_playlist_idx'
+  SELECTED_PLAYLIST: 'zyveron_selected_playlist_idx',
+  WATCHED_EPISODES: 'zyveron_watched_episodes'
 };
 
 /**
@@ -192,23 +193,11 @@ export function setSelectedPlaylistIndex(index: number): void {
 }
 
 /**
- * Histórico de Episódios Vistos ("Visto") em Séries e Novelas
+ * Controle de episódios assistidos ("Visto") para Séries e Novelas
  */
-const WATCHED_EPISODES_KEY = 'zyveron_watched_episodes_v1';
-
-interface WatchedSeriesStore {
-  [seriesId: string]: {
-    watchedIds: string[];
-    lastEpisodeId?: string;
-    lastSeason?: number;
-    lastEpisodeNum?: number;
-    updatedAt?: number;
-  };
-}
-
-function readWatchedStore(): WatchedSeriesStore {
+function readWatchedMap(): Record<string, string[]> {
   try {
-    const raw = localStorage.getItem(WATCHED_EPISODES_KEY);
+    const raw = localStorage.getItem(STORAGE_KEYS.WATCHED_EPISODES);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -217,80 +206,41 @@ function readWatchedStore(): WatchedSeriesStore {
   }
 }
 
-function writeWatchedStore(store: WatchedSeriesStore): void {
-  try {
-    localStorage.setItem(WATCHED_EPISODES_KEY, JSON.stringify(store));
-  } catch {}
+export function getWatchedEpisodes(seriesId: number | string): string[] {
+  const key = String(seriesId || '');
+  if (!key) return [];
+  const map = readWatchedMap();
+  return Array.isArray(map[key]) ? map[key] : [];
 }
 
-export function getWatchedEpisodeIds(seriesId: number | string): string[] {
-  const store = readWatchedStore();
-  const entry = store[String(seriesId)];
-  return Array.isArray(entry?.watchedIds) ? entry.watchedIds : [];
-}
-
-export function getLastWatchedEpisode(seriesId: number | string): {
-  episodeId: string;
-  season: number;
-  episodeNum: number;
-} | null {
-  const store = readWatchedStore();
-  const entry = store[String(seriesId)];
-  if (!entry?.lastEpisodeId) return null;
-  return {
-    episodeId: entry.lastEpisodeId,
-    season: Number(entry.lastSeason) || 1,
-    episodeNum: Number(entry.lastEpisodeNum) || 1
-  };
-}
-
-export function markEpisodeWatched(
-  seriesId: number | string,
-  episodeId: string | number,
-  season: number = 1,
-  episodeNum: number = 1
-): void {
-  const sid = String(seriesId);
-  const eid = String(episodeId);
-  if (!sid || !eid) return;
-  const store = readWatchedStore();
-  const cur = store[sid] || { watchedIds: [] };
-  const set = new Set(cur.watchedIds.map(String));
-  set.add(eid);
-  store[sid] = {
-    watchedIds: Array.from(set),
-    lastEpisodeId: eid,
-    lastSeason: Number(season) || 1,
-    lastEpisodeNum: Number(episodeNum) || 1,
-    updatedAt: Date.now()
-  };
-  writeWatchedStore(store);
-}
-
-export function toggleEpisodeWatched(
-  seriesId: number | string,
-  episodeId: string | number
-): boolean {
-  const sid = String(seriesId);
-  const eid = String(episodeId);
-  if (!sid || !eid) return false;
-  const store = readWatchedStore();
-  const cur = store[sid] || { watchedIds: [] };
-  const set = new Set(cur.watchedIds.map(String));
-  let nowWatched = false;
-  if (set.has(eid)) {
-    set.delete(eid);
-  } else {
-    set.add(eid);
-    nowWatched = true;
+export function markEpisodeWatched(seriesId: number | string, episodeId: string | number): string[] {
+  const sKey = String(seriesId || '');
+  const eKey = String(episodeId || '');
+  if (!sKey || !eKey) return [];
+  const map = readWatchedMap();
+  const list = Array.isArray(map[sKey]) ? map[sKey] : [];
+  if (!list.includes(eKey)) {
+    list.push(eKey);
+    map[sKey] = list.slice(-300);
+    try {
+      localStorage.setItem(STORAGE_KEYS.WATCHED_EPISODES, JSON.stringify(map));
+    } catch {}
   }
-  store[sid] = {
-    ...cur,
-    watchedIds: Array.from(set),
-    updatedAt: Date.now()
-  };
-  writeWatchedStore(store);
-  return nowWatched;
+  return map[sKey];
+}
+
+export function toggleEpisodeWatched(seriesId: number | string, episodeId: string | number): string[] {
+  const sKey = String(seriesId || '');
+  const eKey = String(episodeId || '');
+  if (!sKey || !eKey) return [];
+  const map = readWatchedMap();
+  const list = Array.isArray(map[sKey]) ? map[sKey] : [];
+  const next = list.includes(eKey) ? list.filter((x) => x !== eKey) : [...list, eKey].slice(-300);
+  map[sKey] = next;
+  try {
+    localStorage.setItem(STORAGE_KEYS.WATCHED_EPISODES, JSON.stringify(map));
+  } catch {}
+  return next;
 }
 
 
