@@ -233,27 +233,33 @@ export const FirestoreSync = {
   async fetchAppUpdate(
     appTarget: "play" | "plus" = "play"
   ): Promise<{ versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null> {
+    let firestoreInfo: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null = null;
     try {
       const docId = appTarget === "plus" ? "app_update_plus" : "app_update";
       const ref = doc(firestore, "system_config", docId);
       const snap = await withTimeout(getDoc(ref), OTA_READ_TIMEOUT_MS, "timeout");
       if (snap.exists()) {
-        return snap.data() as any;
+        firestoreInfo = snap.data() as any;
       }
     } catch (e) {
       console.warn("[Firestore] Falha/cota ao buscar app_update, tentando manifesto público GitHub:", e);
     }
 
+    let ghInfo: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null = null;
     try {
       const ghFile = appTarget === "plus" ? "zyveron-plus-update.json" : "app-update.json";
       const resp = await fetch(`https://raw.githubusercontent.com/Carlosaugt7/ZyveronPlay/main/${ghFile}?t=${Date.now()}`, {
         cache: "no-store"
       });
       if (resp.ok) {
-        return (await resp.json()) as any;
+        ghInfo = (await resp.json()) as any;
       }
     } catch (_) {}
-    return null;
+
+    if (ghInfo && (!firestoreInfo || (ghInfo.versionCode || 0) >= (firestoreInfo.versionCode || 0))) {
+      return ghInfo;
+    }
+    return firestoreInfo || ghInfo;
   },
 
   subscribeToAppUpdate(callback: (info: { versionCode: number; versionName: string; apkUrl: string; releaseNotes: string; isMandatory?: boolean } | null) => void): () => void {
