@@ -64,6 +64,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     private var switchedToMobilePage = false
     private var isUserDraggingSeekBar = false
     private var totalDurationSec = 0
+    private var initialStartSec = 0
+    private var appliedInitialSeek = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val autoHideControlsRunnable = Runnable {
@@ -90,6 +92,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         videoId = intent.getStringExtra("video_id").orEmpty().trim()
+        initialStartSec = intent.getIntExtra("start_sec", 0).coerceAtLeast(0)
         videoTitle = intent.getStringExtra("title").orEmpty().ifBlank { "YouTube" }
         videoChannel = intent.getStringExtra("channel").orEmpty().ifBlank { "YouTube" }
         thumbUrl = intent.getStringExtra("thumb_url").orEmpty().ifBlank {
@@ -501,7 +504,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                       modestbranding: 1,
                       iv_load_policy: 3,
                       playsinline: 1,
-                      fs: 1
+                      fs: 1,
+                      start: $initialStartSec
                     },
                     events: {
                       onReady: function(e) {
@@ -571,7 +575,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         switchedToMobilePage = true
         runOnUiThread {
             loadingSpinner.visibility = View.VISIBLE
-            webView.loadUrl("https://m.youtube.com/watch?v=$videoId")
+            val tParam = if (initialStartSec > 0) "&t=${initialStartSec}s" else ""
+            webView.loadUrl("https://m.youtube.com/watch?v=$videoId$tParam")
         }
     }
 
@@ -598,14 +603,13 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                     if (v) {
                       if (adShowing) {
                         v.muted = true;
-                        if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+                        if (isFinite(v.duration) && v.duration > 0 && v.duration <= 180 && v.currentTime < v.duration - 0.8) {
+                          v.currentTime = v.duration - 0.3;
+                        }
                       } else {
                         // Garante que o áudio nunca fique preso mudo após anúncio ou erro de player
                         if (v.muted) v.muted = false;
                         if (v.volume < 0.9) v.volume = 1.0;
-                        if (v.paused && !window.__zyvUserPaused && v.readyState >= 2) {
-                          v.play().catch(function(){});
-                        }
                         if (isFinite(v.duration) && v.duration > 0) {
                           ZyveronYtBridge.onTimeUpdate(Math.floor(v.currentTime || 0), Math.floor(v.duration));
                         }

@@ -108,10 +108,12 @@ class PlayerActivity : AppCompatActivity() {
                     Toast.makeText(this@PlayerActivity, "Alternando rota de vídeo...", Toast.LENGTH_SHORT).show()
                     playMediaUrl(itemTitle, fallbackVideoUrl, fallbackAudioUrl, fallbackUserAgent)
                 } else if (youtubeVideoId.isNotBlank()) {
+                    val resumeSec = (exo.currentPosition / 1000L).toInt().coerceAtLeast(0)
                     startActivity(
                         Intent(this@PlayerActivity, YouTubeWebPlayerActivity::class.java)
                             .putExtra("video_id", youtubeVideoId)
                             .putExtra("title", itemTitle)
+                            .putExtra("start_sec", resumeSec)
                     )
                     finish()
                 } else {

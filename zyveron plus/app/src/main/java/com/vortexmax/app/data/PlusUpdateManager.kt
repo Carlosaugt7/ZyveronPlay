@@ -53,30 +53,7 @@ object PlusUpdateManager {
         val currentName = BuildConfig.VERSION_NAME
         var bestRemote: PlusUpdateInfo? = null
 
-        // 1. Consulta Firestore
-        try {
-            val doc = FirebaseFirestore.getInstance()
-                .collection("system_config")
-                .document("app_update_plus")
-                .get()
-                .await()
-
-            if (doc.exists()) {
-                val remoteCode = doc.getLong("versionCode")?.toInt() ?: 0
-                val remoteName = doc.getString("versionName")?.trim() ?: ""
-                val apkUrl = doc.getString("apkUrl")?.trim()?.ifBlank { DEFAULT_APK_URL } ?: DEFAULT_APK_URL
-                val notes = doc.getString("releaseNotes")?.trim() ?: "Melhorias e novidades do Zyveron Plus."
-                val mandatory = doc.getBoolean("isMandatory") ?: false
-
-                if (remoteCode > 0 && apkUrl.isNotBlank()) {
-                    bestRemote = PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Firestore OTA fallback para GitHub: ${e.message}")
-        }
-
-        // 2. Consulta também JSON direto no GitHub para pegar sempre a maior versão
+        // 1. Consulta primeiro o JSON direto no GitHub (0 leituras no Firestore)
         try {
             val req = Request.Builder().url(FALLBACK_JSON_URL).build()
             client.newCall(req).execute().use { resp ->
@@ -89,14 +66,37 @@ object PlusUpdateManager {
                         val apkUrl = json.optString("apkUrl", DEFAULT_APK_URL)
                         val notes = json.optString("releaseNotes", "Melhorias de estabilidade.")
                         val mandatory = json.optBoolean("isMandatory", false)
-                        if (remoteCode > (bestRemote?.versionCode ?: 0) && apkUrl.isNotBlank()) {
+                        if (remoteCode > 0 && apkUrl.isNotBlank()) {
                             bestRemote = PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
                         }
                     }
                 }
             }
         } catch (e: Exception) {
-            if (bestRemote == null) {
+            Log.w(TAG, "GitHub OTA fallback para Firestore: ${e.message}")
+        }
+
+        // 2. Fallback para Firestore apenas se o manifesto GitHub não responder
+        if (bestRemote == null) {
+            try {
+                val doc = FirebaseFirestore.getInstance()
+                    .collection("system_config")
+                    .document("app_update_plus")
+                    .get()
+                    .await()
+
+                if (doc.exists()) {
+                    val remoteCode = doc.getLong("versionCode")?.toInt() ?: 0
+                    val remoteName = doc.getString("versionName")?.trim() ?: ""
+                    val apkUrl = doc.getString("apkUrl")?.trim()?.ifBlank { DEFAULT_APK_URL } ?: DEFAULT_APK_URL
+                    val notes = doc.getString("releaseNotes")?.trim() ?: "Melhorias e novidades do Zyveron Plus."
+                    val mandatory = doc.getBoolean("isMandatory") ?: false
+
+                    if (remoteCode > 0 && apkUrl.isNotBlank()) {
+                        bestRemote = PlusUpdateInfo(remoteCode, remoteName.ifBlank { "Nova Versão" }, apkUrl, notes, mandatory)
+                    }
+                }
+            } catch (e: Exception) {
                 return@withContext PlusUpdateResult.Error("Falha ao verificar atualização: ${e.message}")
             }
         }
