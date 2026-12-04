@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
-  "versionName": "3.0.5",
+  "versionCode": 36,
+  "versionName": "3.0.6",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.5: 0 gravações Firestore no APK, TV ao Vivo ordenado (Jogos/Regionais/etc), pesquisa global em cada pasta, Kids e Novelas/Doramas/ReelsShorts, Música limpa e YouTube rápido com barra OK e Favoritos.",
+  "releaseNotes": "Versão 3.0.6: Barra de tempo (SeekBar) interativa no YouTube para avançar/retroceder e correção de áudio mudo e tela cheia no player.",
   "isMandatory": false
 }
