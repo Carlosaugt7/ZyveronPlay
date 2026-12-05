@@ -94,10 +94,7 @@ try {
         diagClient($in);
         echo '{"ok":true,"data":{}}';exit;
     }
-    if (defined('MAX_PAIR_ENTRY')) {
-        require_once __DIR__.'/pair-service.php';
-        $data=pairRequest($in,$cfg,$db,$portal);
-    } elseif ($action === 'zyveron_activate') {
+    if ($action === 'zyveron_activate') {
         $mac = field($in, 'mac', 24);
         $dKey = field($in, 'deviceKey', 32);
         $restore = !empty($in['restore']);

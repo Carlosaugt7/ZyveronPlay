@@ -147,53 +147,6 @@
       return true;
     }catch(ignore){return false;}
   }
-  function pairCall(action,params){return api(action,params,'api/pair.php');}
-  function pairTV() {
-    var serial=++pairing, box=modal('Ativar pelo celular',function(n){
-      add(n,'p','status','Gerando código…');n.appendChild(button('Cancelar',dismiss));
-    });
-    function alive(){return serial===pairing && dialogs.contains(box);}
-    pairCall('start',{}).then(function(d){
-      if(!alive())return;clear(box);add(box,'h2','','Ativar pelo celular').id='dialog-title';
-      var code=String(d.code),deadline=Date.now()+Math.max(1,Number(d.expiresIn)||300)*1000;
-      var base=location.protocol+'//'+location.host+location.pathname, link=base+'#pair='+encodeURIComponent(code);
-      box.classList.add('pair-dialog');
-      var layout=add(box,'div','pair-layout'),figure=add(layout,'div','pair-figure');
-      qrCode(figure,link,'QR Code para ativar esta TV');
-      var instructions=add(layout,'div','pair-instructions');
-      add(instructions,'p','','Leia o QR Code no celular e confirme a ativação.');
-      add(instructions,'p','small muted','Para digitar o código, acesse '+base+' no celular. Em Configurações, escolha “Ativar uma TV”.');
-      add(instructions,'h3','pair-code','Código '+code);
-      var status=add(instructions,'p','status','Aguardando confirmação…');status.setAttribute('role','status');
-      instructions.appendChild(button('Cancelar',dismiss));firstFocus(box);
-      function poll(){
-        if(!alive())return;
-        if(Date.now()>=deadline){status.textContent='O código venceu. Feche e gere outro para continuar.';return;}
-        pairCall('poll',{code:code,pollingSecret:d.pollingSecret}).then(function(data){
-          if(!alive())return;if(data.active){dismiss();start();return;}
-          status.textContent='Aguardando o celular · '+Math.ceil((deadline-Date.now())/1000)+' s';
-          setTimeout(poll,3000);
-        }).catch(function(e){
-          if(!alive())return;status.textContent=e.message;
-          if(!e.status||e.status>=500||e.status===429)setTimeout(poll,5000);
-        });
-      }
-      setTimeout(poll,2000);
-    }).catch(function(e){if(alive()){var status=box.querySelector('.status');status.textContent=e.message;}});
-  }
-  function approveTV(code) {
-    modal('Ativar uma TV',function(box){
-      add(box,'p','muted','Confirme o código exibido na televisão que você deseja conectar a esta conta.');
-      var input=field(box,'Código da TV','text','off');input.value=code||'';input.maxLength=8;input.autocapitalize='characters';
-      var status=add(box,'p','error');status.setAttribute('role','status');var a=add(box,'div','actions');
-      var submit=button('Ativar TV',function(){
-        var value=input.value.trim().toUpperCase();if(!/^[A-F0-9]{8}$/.test(value)){status.textContent='Digite os oito caracteres exibidos na TV.';input.focus();return;}
-        submit.disabled=true;pairCall('approve',{code:value}).then(function(){if(!dialogs.contains(box))return;pairCode='';dismiss();message('TV ativada. A televisão abrirá sua conta em instantes.');})
-        .catch(function(e){if(dialogs.contains(box)){submit.disabled=false;status.textContent=e.message;}});
-      },'primary','Check');a.appendChild(submit);
-      a.appendChild(button('Cancelar',function(){pairCode='';dismiss();}));
-    });
-  }
   function support() {
     modal('Atendimento da revenda',function (box) {
       var s = boot.branding && boot.branding.support || {}, url, values=[s.whatsapp,s.site,s.telegram];
@@ -334,7 +287,7 @@
       n.title=r[1]; n.setAttribute('aria-label',r[1]);
       (i<4?nav:tools).appendChild(n); navButtons[r[0]]=n;
     });
-    area=add(main,'main','content page-scroll'); area.id='main-content'; route('home'); applyBrand();if(pairCode && boot.panelMode==='desktop')approveTV(pairCode);
+    area=add(main,'main','content page-scroll'); area.id='main-content'; route('home'); applyBrand();
   }
   function renderView(v, restored) {
     clear(area); view=v; area.appendChild(v.node); area.scrollTop=v.scroll||0;
@@ -1440,7 +1393,6 @@
       api('check',{}).then(function(d){if(d.authenticated){accept(d);message('Conexão com o painel confirmada.');}else expired('Entre novamente para continuar.');}).catch(function(e){message(e.message);});
     },'','RefreshCw'));
     var help=add(panels,'section','panel');add(help,'h2','','Acesso e suporte');var helpActions=add(help,'div','actions');helpActions.appendChild(button('Atendimento',support,'','CircleHelp'));
-    if(boot.panelMode==='desktop')helpActions.appendChild(button('Ativar uma TV',function(){approveTV('');},'','Tv'));
     actions.appendChild(button('Limpar dados',function(){
       modal('Limpar dados deste aparelho?',function(box){
         add(box,'p','muted','Você voltará ao login. Os favoritos, o histórico, as listas e as preferências desta conta serão apagados neste aparelho. Os outros aparelhos continuam conectados.');
