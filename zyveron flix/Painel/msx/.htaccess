@@ -1,0 +1,25 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^start\.json$ start.php [L]
+</IfModule>
+<IfModule mod_headers.c>
+    <Files "start.json">
+        Header set Access-Control-Allow-Origin "*"
+        Header set Cache-Control "no-cache"
+        Header set X-Content-Type-Options "nosniff"
+    </Files>
+    <Files "bridge.html">
+        Header unset X-Frame-Options
+        Header always unset X-Frame-Options
+        Header unset Content-Security-Policy
+        Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://msx.benzac.de; connect-src 'self'; frame-ancestors 'self' https://msx.benzac.de http://msx.benzac.de https://msxapp.de http://msxapp.de http://localhost:* file: widget: app: ms-appx:; base-uri 'none'; form-action 'none'; object-src 'none'"
+        Header set Referrer-Policy "no-referrer"
+    </Files>
+    <Files "live.html">
+        Header unset X-Frame-Options
+        Header always unset X-Frame-Options
+        Header unset Content-Security-Policy
+        Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://msx.benzac.de; style-src 'unsafe-inline'; media-src 'self' https: blob:; connect-src 'self' https: blob:; worker-src 'self' blob:; frame-ancestors 'self' https://msx.benzac.de http://msx.benzac.de https://msxapp.de http://msxapp.de http://localhost:* file: widget: app: ms-appx:; base-uri 'none'; form-action 'none'; object-src 'none'"
+        Header set Referrer-Policy "no-referrer"
+    </Files>
+</IfModule>

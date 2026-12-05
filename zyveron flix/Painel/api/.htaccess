@@ -1,0 +1,3 @@
+<FilesMatch "^(providers|tenant-mx|tenant|settings|runtime|portal|catalog|catalog-index|relay-lib|tv-branding|clients|diagnostics|discovery|pair-service|zyveron)\.php$">
+    Require all denied
+</FilesMatch>

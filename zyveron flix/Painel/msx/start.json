@@ -1,0 +1,6 @@
+{
+  "name": "Zyveron Flix",
+  "version": "1.0.0",
+  "parameter": "content:{SERVER}/msx/portal.php",
+  "launcher": { "icon": "live-tv", "color": "msx-black-soft" }
+}
