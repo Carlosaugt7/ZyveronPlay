@@ -1,6 +1,6 @@
 FROM php:8.2-fpm-alpine
 
-RUN apk add --no-cache nginx sqlite-libs libpng-dev libjpeg-turbo-dev libwebp-dev freetype-dev curl-dev \
+RUN apk add --no-cache nginx sqlite-dev sqlite-libs libpng-dev libjpeg-turbo-dev libwebp-dev freetype-dev curl-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) gd pdo_sqlite
 
