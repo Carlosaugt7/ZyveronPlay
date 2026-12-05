@@ -255,12 +255,19 @@
       accept(d);
       if(d.authenticated){shell();return;}
       var cur=zyveronIdentity();
-      api('zyveron_activate',{mac:cur.mac,deviceKey:cur.key,restore:false}).then(function(act){
-        accept(act); if(act.authenticated)shell(); else login(d.message);
-      }).catch(function(err){
-        var msg=err && err.status===404 ? (d.message||'') : (err && err.message || d.message);
-        login(msg);
-      });
+      function tryActivate(retried){
+        api('zyveron_activate',{mac:cur.mac,deviceKey:cur.key,restore:false}).then(function(act){
+          accept(act); if(act.authenticated)shell(); else login(d.message);
+        }).catch(function(err){
+          if(!retried && (!err || !err.status || err.status>=500)){
+            setTimeout(function(){tryActivate(true);},900);
+            return;
+          }
+          var msg=err && err.status===404 ? (d.message||'') : (err && err.message || d.message);
+          login(msg);
+        });
+      }
+      tryActivate(false);
     })
     .catch(function(e){reset();var s=add(app,'main','splash');brandedLogo(s);add(s,'p','status',e.message);s.appendChild(button('Tentar novamente',start,'primary','RefreshCw'));firstFocus(s);});
   }

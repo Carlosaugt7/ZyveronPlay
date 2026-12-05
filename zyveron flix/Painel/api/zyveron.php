@@ -50,29 +50,37 @@ function zyveronFirestoreDoc(string $collection, string $docId): ?array {
         . '/databases/(default)/documents/' . rawurlencode($collection) . '/' . rawurlencode($docId)
         . '?key=' . ZYVERON_FIREBASE_API_KEY;
     $host = 'firestore.googleapis.com';
-    $ip = publicV4($host);
-    $ch = curl_init($url);
+    $ok = false;
+    $status = 0;
     $body = '';
-    curl_setopt_array($ch, [
-        CURLOPT_HTTPHEADER => ['Accept: application/json'],
-        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 9,
-        CURLOPT_RESOLVE => [$host . ':443:' . $ip],
-        CURLOPT_PROXY => '',
-        CURLOPT_WRITEFUNCTION => static function ($h, string $chunk) use (&$body): int {
-            if (strlen($body) + strlen($chunk) > 262144) return 0;
-            $body .= $chunk;
-            return strlen($chunk);
-        },
-    ]);
-    $ok = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    curl_close($ch);
-    if ($status === 404) return null;
+    for ($try = 0; $try < 2; $try++) {
+        $ip = publicV4($host);
+        $ch = curl_init($url);
+        $body = '';
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 9,
+            CURLOPT_RESOLVE => [$host . ':443:' . $ip],
+            CURLOPT_PROXY => '',
+            CURLOPT_WRITEFUNCTION => static function ($h, string $chunk) use (&$body): int {
+                if (strlen($body) + strlen($chunk) > 262144) return 0;
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        $ok = curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($status === 404) return null;
+        if ($ok !== false && $status >= 200 && $status <= 299) break;
+        if ($status >= 400 && $status < 500) break;
+        usleep(250000);
+    }
     if ($ok === false || $status < 200 || $status > 299) {
         reject(502, 'Não foi possível consultar o painel gestor Zyveron (' . $status . ').');
     }
