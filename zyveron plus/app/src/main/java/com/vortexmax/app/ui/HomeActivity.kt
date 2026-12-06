@@ -192,8 +192,8 @@ class HomeActivity : AppCompatActivity() {
                 "series" -> startActivity(Intent(this, VodActivity::class.java).putExtra("mode", "series"))
                 "sports" -> startActivity(Intent(this, LiveTvActivity::class.java).putExtra("filter", "sports"))
                 "novelas" -> startActivity(Intent(this, VodActivity::class.java).putExtra("mode", "novelas"))
-                "music" -> startActivity(Intent(this, LiveTvActivity::class.java).putExtra("filter", "music"))
-                "youtube" -> startActivity(Intent(this, YouTubeActivity::class.java))
+                "music" -> startActivity(Intent(this, ServicesWebActivity::class.java).putExtra("service", "music"))
+                "youtube" -> startActivity(Intent(this, ServicesWebActivity::class.java).putExtra("service", "youtube"))
                 "kids" -> startActivity(Intent(this, VodActivity::class.java).putExtra("mode", "kids"))
             }
         }
