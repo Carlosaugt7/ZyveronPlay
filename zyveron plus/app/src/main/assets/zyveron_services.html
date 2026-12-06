@@ -220,11 +220,14 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     top.appendChild(button('Voltar',back,'','ChevronLeft'));
     var tabs = add(p,'div','service-tabs'), out = add(p,'div','service-results'), foot = add(p,'div','service-foot');
     var audio, now, progress, clock, playToggle, videoPane, videoPlayer, tick, selection = 0;
-    var useVideo = true, videoActive = false, muted = false;
+    var useVideo = true, videoActive = false, muted = false, nativePlaying = false, nativeDuration = 0;
     state.playlists = state.playlists || [];
 
     function stopTrack(){
-      selection++; clearInterval(tick);
+      selection++; clearInterval(tick); nativePlaying = false; nativeDuration = 0;
+      if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.stopMusic === 'function'){
+        window.ZyveronFlixBridge.stopMusic();
+      }
       if(audio){ audio.pause(); audio.removeAttribute('src'); audio.load(); }
       if(videoPlayer){ try{ videoPlayer.destroy(); }catch(e){} videoPlayer = null; }
       if(videoPane){ clear(videoPane); videoPane.hidden = true; art.hidden = false; }
@@ -289,6 +292,10 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     }
     function watch(t){
       stopTrack(); track=null; store('history',t);
+      if(t.type==='youtube' && window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.openYouTubeVideo === 'function'){
+        window.ZyveronFlixBridge.openYouTubeVideo(String(t.id||''), String(t.title||'YouTube'));
+        return;
+      }
       modal(t.title,function(box){
         box.classList.add('service-player');
         var controls = add(box,'div','actions');
@@ -314,6 +321,11 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     }
     function preview(t){
       stopTrack(); now.textContent = 'Prévia · '+t.title+' · '+t.artist;
+      if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.playPreviewOnly === 'function'){
+        videoActive = true;
+        window.ZyveronFlixBridge.playPreviewOnly(safeURL(t.url));
+        return;
+      }
       audio.src = safeURL(t.url); audio.muted = muted;
       audio.play().catch(function(){ if(track===t && !videoActive) message('Prévia indisponível neste aparelho.'); });
     }
@@ -323,6 +335,30 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
       if(t.image) art.appendChild(picture(t.image,'',''));
       add(art,'strong','',t.title); add(art,'span','',t.artist||'');
       if(wide) revealMusic(); else expand.focus();
+      if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.playMusicTrack === 'function'){
+        var request = selection;
+        videoActive = true;
+        window.__zyvNativeAudio = function(ev, posSec, durSec, info){
+          if(request !== selection) return;
+          if(ev === 'full' && info){ now.textContent = t.title+' · '+t.artist; }
+          else if(ev === 'fallback'){ message('Áudio completo indisponível; tocando prévia.'); }
+          else if(ev === 'error'){ message(info || 'Erro ao reproduzir.'); }
+          else if(ev === 'playing'){ nativePlaying = true; revealMusic(); playToggle.lastChild.textContent = 'Ⅱ  Pausar'; }
+          else if(ev === 'paused'){ nativePlaying = false; revealMusic(); playToggle.lastChild.textContent = '▶  Ouvir'; }
+          else if(ev === 'time'){
+            nativeDuration = durSec || 0;
+            clock.textContent = time(posSec || 0);
+            duration.textContent = time(nativeDuration);
+            progress.value = nativeDuration ? (1000 * (posSec || 0) / nativeDuration) : 0;
+          }
+          else if(ev === 'ended'){
+            if(repeat) listen(t);
+            else if(shuffle || index + 1 < current.length) skip(1);
+          }
+        };
+        window.ZyveronFlixBridge.playMusicTrack(request, t.artist+' '+t.title+' oficial', safeURL(t.url));
+        return;
+      }
       if(!useVideo){ preview(t); return; }
       var request = selection;
       function fallback(){
@@ -458,6 +494,10 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     control('Anterior','',function(){ skip(-1); },'Previous');
     playToggle = control('Ouvir ou pausar','▶  Ouvir',function(){
       if(!track){ if(current.length) choose(current,0); return; }
+      if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.toggleMusicPlay === 'function'){
+        window.ZyveronFlixBridge.toggleMusicPlay();
+        return;
+      }
       if(videoActive){ if(videoPlayer && videoPlayer.getPlayerState){ if(videoPlayer.getPlayerState()===1) videoPlayer.pauseVideo(); else videoPlayer.playVideo(); } return; }
       if(audio.paused) audio.play().catch(function(){ message('Prévia indisponível.'); }); else audio.pause();
     });
@@ -481,6 +521,9 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
       muted=!muted;
       setIcon(this.firstChild, muted?'VolumeOff':'Volume2');
       audio.muted=muted;
+      if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.setMusicMuted === 'function'){
+        window.ZyveronFlixBridge.setMusicMuted(muted);
+      }
       if(videoPlayer && videoPlayer.mute){ if(muted)videoPlayer.mute(); else videoPlayer.unMute(); }
       this.setAttribute('aria-pressed',String(muted));
     },'Volume2');
@@ -489,6 +532,10 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     var duration = add(timeline,'span','','0:00');
     function time(n){ return Math.floor(n/60)+':'+('0'+Math.floor(n%60)).slice(-2); }
     progress.oninput = function(){
+      if(nativeDuration > 0 && window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.seekMusic === 'function'){
+        window.ZyveronFlixBridge.seekMusic(Math.floor(nativeDuration * progress.value / 1000));
+        return;
+      }
       if(videoActive && videoPlayer && videoPlayer.seekTo){ videoPlayer.seekTo(videoPlayer.getDuration()*progress.value/1000,true); return; }
       if(isFinite(audio.duration)) audio.currentTime = audio.duration*progress.value/1000;
     };

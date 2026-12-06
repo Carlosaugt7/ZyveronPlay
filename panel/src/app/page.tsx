@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 39,
-          versionName: "3.0.9",
+          versionCode: 40,
+          versionName: "3.0.10",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.9: Novo módulo YouTube e Música (catálogo, playlists, fila, prévias e player completo do Zyveron Flix).",
+          releaseNotes: "Versão 3.0.10: Reprodução completa de músicas no módulo Música e correção do erro 152-4 no YouTube.",
         }
       : {
           versionCode: 22,
