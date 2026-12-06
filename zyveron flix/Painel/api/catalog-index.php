@@ -190,7 +190,8 @@ final class CatalogIndex {
     }
     public function page(array $input,string $category=''): array {
         $query=trim(field($input,'query',160));
-        $offset=max(0,(int)field($input,'offset',12,'0')); $limit=max(1,min(60,(int)field($input,'limit',6,'24')));
+        $maxLimit=field($input,'categoryId',64)!==''?500:60;
+        $offset=max(0,(int)field($input,'offset',12,'0')); $limit=max(1,min($maxLimit,(int)field($input,'limit',6,'24')));
         $byName=field($input,'sort',12)==='name';
         $where='scope=?'; $params=[$this->scope];
         if ($category!=='') {
