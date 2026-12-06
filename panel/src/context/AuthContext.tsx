@@ -145,7 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== "undefined") {
         localStorage.setItem("zyveron_auth_session", JSON.stringify(adminUser));
       }
-      const existingAdmin = zyveronStore.getUsers().find((u) => u.uid === adminUser.uid);
+      const existingAdmin = store.getUsers("superadmin", adminUser.uid).find((u) => u.uid === adminUser.uid);
       if (!existingAdmin) {
         FirestoreSync.syncUserToFirestore(adminUser);
       }
