@@ -63,7 +63,7 @@
 .channel-number {color:#91d9b9;font-size:.75rem;min-width:1.4em;text-align:center;}
 .channel-list .card-copy progress {width:100%;height:.2rem;accent-color:#79dbab;}
 .channel-head .channel-bug {width:2.7rem;height:2.7rem;object-fit:contain;background:#fafafa;border-radius:.25rem;}
-.live-board .live-actions {display:flex;gap:.3rem;margin-top:auto;padding:.5rem;}
+.live-board .live-actions {display:flex;gap:.3rem;margin-top:0;padding:.35rem .2rem .5rem;flex:none;}
 .live-actions button {min-height:2rem;font-size:.78rem;padding:.35rem .5rem;}
 .mp-live .mp-heading,.mp-bar>strong,.mp-live .mp-bar>.mp-kind,.mp-live .mp-bar>span {display:none;}
 .mp-bar .mp-station strong {display:block;}
@@ -112,7 +112,8 @@
   .shell .live-board .channel-list strong {font-size:.87rem;line-height:1.2;}
   .shell .live-board .channel-list small {display:block;font-size:.7rem;line-height:1.15;}
   .live-board .live-guide {margin-top:-4.15rem;display:flex;flex-direction:column;min-height:calc(100vh - 2rem);max-height:calc(100vh - 2rem);background:#202329;border:0;padding:.6rem;border-radius:.65rem;overflow:hidden;}
-  .live-board .channel-head {display:flex;align-items:center;gap:.65rem;padding:.2rem;border:0;}
+  .live-board .live-preview-box {width:100%;flex:none;aspect-ratio:16/9;max-height:38vh;min-height:11rem;margin:0 0 .45rem;}
+  .live-board .channel-head {display:flex;align-items:center;gap:.65rem;padding:.2rem;border:0;flex:none;}
   .live-board .channel-head h2 {font-size:1rem;margin:0;}
   .live-board .guide-body {min-height:0;flex:1;overflow:auto;padding:.25rem;}
   .live-board .channel-schedule {max-height:none;}

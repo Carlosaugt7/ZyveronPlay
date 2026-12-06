@@ -34,7 +34,7 @@ if (is_file($entry) && is_readable($entry) && filesize($entry)>0) {
   <link rel="icon" href="api/launch.php?image=icon">
   <link rel="stylesheet" href="ui/app.css?v=45">
   <link rel="stylesheet" href="player/player.css?v=18">
-  <link rel="stylesheet" href="ui/cinema.css?v=30.3">
+  <link rel="stylesheet" href="ui/cinema.css?v=30.4">
   <link rel="stylesheet" href="ui/services.css?v=33.0">
 </head>
 <body>
@@ -43,6 +43,6 @@ if (is_file($entry) && is_readable($entry) && filesize($entry)>0) {
   <noscript>Ative o JavaScript no navegador para acessar o Zyveron Flix.</noscript>
   <script src="player/player.js?v=46.0"></script>
   <script src="ui/qrcode.js"></script>
-  <script src="ui/app.js?v=48.0"></script>
+  <script src="ui/app.js?v=49.0"></script>
 </body>
 </html>

@@ -712,10 +712,10 @@
       if(row===selected)return;
       if(selected)selected.setAttribute('aria-pressed','false');
       selected=row;selectedItem=item;okConfirmed=false;row.setAttribute('aria-pressed','true');clear(guide);
-      var head=add(guide,'div','channel-head');
-      var previewBox=add(head,'div','live-preview-box');
+      var previewBox=add(guide,'div','live-preview-box');
       var previewVid=add(previewBox,'video'); previewVid.setAttribute('playsinline','');
       var previewStatus=add(previewBox,'div','live-preview-status','Carregando prévia…');
+      var head=add(guide,'div','channel-head');
       if(safeURL(item.image))head.appendChild(picture(item.image,'channel-bug',''));
       add(head,'h2','',item.name);
       var options={muted:muted,items:items,programs:[],restore:function(channel){
@@ -724,7 +724,7 @@
       }};
       previewBox.onclick=function(){openFullscreen(item,options);};
       startPreview(previewVid,previewStatus,item);
-      var actions=add(head,'div','actions live-actions');
+      var actions=add(guide,'div','actions live-actions');
       playButton=button('Tela cheia',function(){openFullscreen(item,options);},'primary','Fullscreen');
       actions.appendChild(playButton);
       actions.appendChild(button('Guia',function(){modal('Guia · '+item.name,function(box){channelSchedule(add(box,'div'),item);box.appendChild(button('Voltar',dismiss,'','ChevronLeft'));});},'','ListFilter'));
