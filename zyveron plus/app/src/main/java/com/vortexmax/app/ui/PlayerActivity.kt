@@ -12,6 +12,7 @@ import android.widget.SeekBar
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -56,6 +57,7 @@ class PlayerActivity : AppCompatActivity() {
     private var youtubeVideoId: String = ""
     private var usedFallback: Boolean = false
     private var isSeekingByUser: Boolean = false
+    private var subtitlesEnabled: Boolean = false
     private var lastProgressSaveAt: Long = 0L
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -99,6 +101,10 @@ class PlayerActivity : AppCompatActivity() {
         youtubeVideoId = intent.getStringExtra("youtube_video_id").orEmpty()
 
         val exo = ExoPlayer.Builder(this).build()
+        exo.trackSelectionParameters = exo.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+            .build()
         player = exo
         binding.playerView.player = exo
         exo.addListener(object : Player.Listener {
@@ -278,6 +284,7 @@ class PlayerActivity : AppCompatActivity() {
         TvUiHelpers.applyActionButtonFocus(binding.btnPlayPause, "#0284C7", "#0EA5E9", "#7DD3FC")
         TvUiHelpers.applyActionButtonFocus(binding.btnForward10, "#1E293B", "#0EA5E9", "#38BDF8")
         TvUiHelpers.applyActionButtonFocus(binding.btnNextEpisode, "#15803D", "#22C55E", "#4ADE80")
+        TvUiHelpers.applyActionButtonFocus(binding.btnSubtitlesCc, "#1E293B", "#0EA5E9", "#38BDF8")
         TvUiHelpers.applyActionButtonFocus(binding.btnVodPlayerBack, "#331B24", "#EF4444", "#FCA5A5")
 
         binding.playerHint.visibility = View.VISIBLE
@@ -312,6 +319,23 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnForward10.setOnClickListener { seekRelative(10_000L) }
         binding.btnPlayPause.setOnClickListener {
             player?.let { if (it.isPlaying) it.pause() else it.play() }
+            showOsdBriefly()
+        }
+        binding.btnSubtitlesCc.setOnClickListener {
+            subtitlesEnabled = !subtitlesEnabled
+            player?.let { exo ->
+                exo.trackSelectionParameters = exo.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
+                    .build()
+            }
+            binding.btnSubtitlesCc.text = if (subtitlesEnabled) "CC: ON" else "CC: OFF"
+            binding.btnSubtitlesCc.setTextColor(if (subtitlesEnabled) 0xFF4ADE80.toInt() else 0xFF94A3B8.toInt())
+            Toast.makeText(
+                this,
+                if (subtitlesEnabled) "Legendas (CC) ativadas" else "Legendas (CC) desativadas",
+                Toast.LENGTH_SHORT
+            ).show()
             showOsdBriefly()
         }
         binding.btnVodPlayerBack.setOnClickListener { finish() }

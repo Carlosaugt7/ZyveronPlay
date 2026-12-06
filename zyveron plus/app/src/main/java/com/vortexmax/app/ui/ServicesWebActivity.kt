@@ -30,8 +30,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
@@ -76,6 +79,8 @@ class ServicesWebActivity : AppCompatActivity() {
 
     private val vrUserAgent =
         "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    private val webUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private val adUrlTokens = listOf(
         "doubleclick.net",
@@ -174,7 +179,7 @@ class ServicesWebActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun startNativeMusicStream(url: String, useVrUa: Boolean) {
+    private fun startNativeMusicStream(url: String, customUa: String) {
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             uiHandler.removeCallbacks(progressTicker)
@@ -195,7 +200,7 @@ class ServicesWebActivity : AppCompatActivity() {
                         if (!triedPreviewFallback && currentPreviewFallback.isNotBlank()) {
                             triedPreviewFallback = true
                             emitMusicEvent("fallback")
-                            startNativeMusicStream(currentPreviewFallback, false)
+                            startNativeMusicStream(currentPreviewFallback, webUserAgent)
                         } else {
                             emitMusicEvent("error", 0, 0, "Não foi possível reproduzir esta música.")
                         }
@@ -203,11 +208,16 @@ class ServicesWebActivity : AppCompatActivity() {
                 })
             }
 
-            val ua = if (useVrUa) vrUserAgent else "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+            val ua = customUa.ifBlank { webUserAgent }
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setUserAgent(ua)
                 .setAllowCrossProtocolRedirects(true)
-            val mediaSrc = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+            val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest", ignoreCase = true)
+            val mediaSrc = if (isHls) {
+                DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+            } else {
+                ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+            }
             exo.volume = if (isMusicMuted) 0f else 1f
             exo.setMediaSource(mediaSrc)
             exo.prepare()
@@ -247,15 +257,20 @@ class ServicesWebActivity : AppCompatActivity() {
             val vid = videoId.trim()
             if (vid.isBlank()) return
             lifecycleScope.launch(Dispatchers.IO) {
-                val direct = extractViaAndroidVr(vid, audioOnlyPreferred = false)
+                val np = extractViaNewPipe(vid, audioOnlyPreferred = false)
+                val vr = extractViaAndroidVr(vid, audioOnlyPreferred = false)
+                val primary = np ?: vr?.let { it to vrUserAgent }
+                val fallback = if (np != null && vr != null && vr != np.first) (vr to vrUserAgent) else null
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (direct != null && direct.isNotBlank()) {
+                    if (primary != null && primary.first.isNotBlank()) {
                         startActivity(
                             Intent(this@ServicesWebActivity, PlayerActivity::class.java)
-                                .putExtra("url", direct)
+                                .putExtra("url", primary.first)
                                 .putExtra("audio_url", "")
-                                .putExtra("custom_ua", vrUserAgent)
+                                .putExtra("custom_ua", primary.second)
+                                .putExtra("fallback_url", fallback?.first.orEmpty())
+                                .putExtra("fallback_ua", fallback?.second.orEmpty())
                                 .putExtra("youtube_video_id", vid)
                                 .putExtra("title", title.ifBlank { "YouTube" })
                                 .putExtra("mode", "vod")
@@ -277,27 +292,33 @@ class ServicesWebActivity : AppCompatActivity() {
             currentPreviewFallback = previewUrl.trim()
             triedPreviewFallback = false
             lifecycleScope.launch(Dispatchers.IO) {
-                var fullUrl: String? = null
+                var resolved: Pair<String, String>? = null
                 var matchedTitle = ""
                 runCatching {
                     val results = fetchYouTube(query)
-                    if (results.length() > 0) {
-                        val first = results.getJSONObject(0)
-                        val vid = first.optString("id", "")
-                        matchedTitle = first.optString("title", "")
-                        if (vid.isNotBlank()) {
-                            fullUrl = extractViaAndroidVr(vid, audioOnlyPreferred = true)
+                    val limit = minOf(results.length(), 3)
+                    for (idx in 0 until limit) {
+                        if (activeMusicReqId != reqId) return@launch
+                        val item = results.getJSONObject(idx)
+                        val vid = item.optString("id", "")
+                        if (vid.isBlank()) continue
+                        val cand = extractViaNewPipe(vid, audioOnlyPreferred = true)
+                            ?: extractViaAndroidVr(vid, audioOnlyPreferred = true)?.let { it to vrUserAgent }
+                        if (cand != null && cand.first.isNotBlank()) {
+                            resolved = cand
+                            matchedTitle = item.optString("title", "")
+                            break
                         }
                     }
                 }
                 if (activeMusicReqId != reqId) return@launch
-                if (!fullUrl.isNullOrBlank()) {
+                if (resolved != null) {
                     emitMusicEvent("full", 0, 0, matchedTitle)
-                    startNativeMusicStream(fullUrl!!, true)
+                    startNativeMusicStream(resolved!!.first, resolved!!.second)
                 } else if (currentPreviewFallback.isNotBlank()) {
                     triedPreviewFallback = true
                     emitMusicEvent("fallback")
-                    startNativeMusicStream(currentPreviewFallback, false)
+                    startNativeMusicStream(currentPreviewFallback, webUserAgent)
                 } else {
                     emitMusicEvent("error", 0, 0, "Áudio indisponível.")
                 }
@@ -310,7 +331,7 @@ class ServicesWebActivity : AppCompatActivity() {
             if (url.isBlank()) return
             currentPreviewFallback = url
             triedPreviewFallback = true
-            startNativeMusicStream(url, false)
+            startNativeMusicStream(url, webUserAgent)
         }
 
         @JavascriptInterface
@@ -352,6 +373,27 @@ class ServicesWebActivity : AppCompatActivity() {
                 if (!isFinishing && !isDestroyed) finish()
             }
         }
+    }
+
+    private fun extractViaNewPipe(videoId: String, audioOnlyPreferred: Boolean): Pair<String, String>? {
+        return runCatching {
+            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+            if (audioOnlyPreferred) {
+                val audio = info.audioStreams
+                    .filter { !it.content.isNullOrBlank() }
+                    .maxByOrNull { it.averageBitrate }
+                    ?.content
+                if (!audio.isNullOrBlank()) return@runCatching audio to webUserAgent
+            }
+            val muxed = info.videoStreams
+                .filter { !it.isVideoOnly && !it.content.isNullOrBlank() }
+                .maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }
+                ?.content
+            if (!muxed.isNullOrBlank()) return@runCatching muxed to webUserAgent
+            val hls = info.hlsUrl
+            if (!hls.isNullOrBlank()) return@runCatching hls to webUserAgent
+            null
+        }.getOrNull()
     }
 
     private fun extractViaAndroidVr(videoId: String, audioOnlyPreferred: Boolean): String? {
