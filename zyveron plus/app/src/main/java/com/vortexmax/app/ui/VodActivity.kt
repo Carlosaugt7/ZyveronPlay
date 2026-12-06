@@ -384,7 +384,7 @@ class VodActivity : AppCompatActivity() {
                     strictCats.ifEmpty { XtreamApi.vodCategories.filter { !adultCatIds.contains(it.category_id) && XtreamApi.isKidsCategory(it.category_name) } }
                 }
                 "novelas" -> XtreamApi.vodCategories.filter { !adultCatIds.contains(it.category_id) && XtreamApi.isNovelaMatch(it.category_name) }
-                else -> XtreamApi.sortCategoriesAdultLast(XtreamApi.vodCategories)
+                else -> XtreamApi.sortVodCategoriesCustomOrder(XtreamApi.vodCategories)
             }
 
             val favIds = FavoritesManager.getIds(this@VodActivity, FavoritesManager.TYPE_VOD)
@@ -534,7 +534,7 @@ class VodActivity : AppCompatActivity() {
                     strictCats.ifEmpty { XtreamApi.seriesCategories.filter { !adultCatIds.contains(it.category_id) && XtreamApi.isKidsCategory(it.category_name) } }
                 }
                 "novelas" -> XtreamApi.seriesCategories.filter { !adultCatIds.contains(it.category_id) && XtreamApi.isNovelaMatch(it.category_name) }
-                else -> XtreamApi.sortCategoriesAdultLast(XtreamApi.seriesCategories)
+                else -> XtreamApi.sortSeriesCategoriesCustomOrder(XtreamApi.seriesCategories)
             }
 
             val favIds = FavoritesManager.getIds(this@VodActivity, FavoritesManager.TYPE_SERIES)
