@@ -57,33 +57,7 @@ object AppUpdateManager {
         val currentName = BuildConfig.VERSION_NAME
         var bestRemote: AppUpdateInfo? = null
 
-        // 1. Consulta Cloud Firestore
-        try {
-            val firestore = FirebaseFirestore.getInstance()
-            val doc = firestore.collection("system_config").document("app_update").get().await()
-
-            if (doc.exists()) {
-                val remoteVersionCode = doc.getLong("versionCode")?.toInt() ?: 0
-                val remoteVersionName = doc.getString("versionName")?.trim() ?: ""
-                val apkUrl = doc.getString("apkUrl")?.trim()?.ifBlank { DEFAULT_FALLBACK_APK_URL } ?: DEFAULT_FALLBACK_APK_URL
-                val releaseNotes = doc.getString("releaseNotes")?.trim() ?: "Melhorias gerais e correções de estabilidade."
-                val isMandatory = doc.getBoolean("isMandatory") ?: false
-
-                if (remoteVersionCode > 0 && apkUrl.isNotBlank()) {
-                    bestRemote = AppUpdateInfo(
-                        versionCode = remoteVersionCode,
-                        versionName = remoteVersionName.ifBlank { "Nova Versão" },
-                        apkUrl = apkUrl,
-                        releaseNotes = releaseNotes,
-                        isMandatory = isMandatory
-                    )
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Consulta via Firestore falhou (${e.message}). Seguindo com JSON direto...", e)
-        }
-
-        // 2. Consulta também o JSON direto no GitHub para garantir a versão mais alta
+        // 1. Consulta primeiro o JSON direto no GitHub (0 leituras no Firestore)
         try {
             val fallbackUrls = listOf(
                 "https://raw.githubusercontent.com/Carlosaugt7/ZyveronPlay/main/app-update.json"
@@ -102,7 +76,7 @@ object AppUpdateManager {
                                 val notes = json.optString("releaseNotes", "Melhorias gerais e estabilidade.")
                                 val mandatory = json.optBoolean("isMandatory", false)
 
-                                if (remoteCode > (bestRemote?.versionCode ?: 0) && apkUrl.isNotBlank()) {
+                                if (remoteCode > 0 && apkUrl.isNotBlank()) {
                                     bestRemote = AppUpdateInfo(
                                         versionCode = remoteCode,
                                         versionName = remoteName.ifBlank { "Nova Versão" },
@@ -115,13 +89,42 @@ object AppUpdateManager {
                         }
                     }
                 } catch (httpEx: Exception) {
-                    Log.w(TAG, "Falha no fallback HTTP $url: ${httpEx.message}")
+                    Log.w(TAG, "Falha no JSON OTA $url: ${httpEx.message}")
                 }
+                if (bestRemote != null) break
             }
         } catch (e: Exception) {
             Log.e(TAG, "Erro ao verificar atualizações HTTP", e)
-            if (bestRemote == null) {
-                return@withContext UpdateCheckResult.Error("Não foi possível verificar atualizações: ${e.localizedMessage ?: "Falha de conexão"}")
+        }
+
+        // 2. Fallback para Cloud Firestore apenas se o manifesto GitHub não responder
+        if (bestRemote == null) {
+            try {
+                val firestore = FirebaseFirestore.getInstance()
+                val doc = firestore.collection("system_config").document("app_update").get().await()
+
+                if (doc.exists()) {
+                    val remoteVersionCode = doc.getLong("versionCode")?.toInt() ?: 0
+                    val remoteVersionName = doc.getString("versionName")?.trim() ?: ""
+                    val apkUrl = doc.getString("apkUrl")?.trim()?.ifBlank { DEFAULT_FALLBACK_APK_URL } ?: DEFAULT_FALLBACK_APK_URL
+                    val releaseNotes = doc.getString("releaseNotes")?.trim() ?: "Melhorias gerais e correções de estabilidade."
+                    val isMandatory = doc.getBoolean("isMandatory") ?: false
+
+                    if (remoteVersionCode > 0 && apkUrl.isNotBlank()) {
+                        bestRemote = AppUpdateInfo(
+                            versionCode = remoteVersionCode,
+                            versionName = remoteVersionName.ifBlank { "Nova Versão" },
+                            apkUrl = apkUrl,
+                            releaseNotes = releaseNotes,
+                            isMandatory = isMandatory
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Consulta via Firestore falhou (${e.message}).", e)
+                if (bestRemote == null) {
+                    return@withContext UpdateCheckResult.Error("Não foi possível verificar atualizações: ${e.localizedMessage ?: "Falha de conexão"}")
+                }
             }
         }
 

@@ -145,7 +145,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== "undefined") {
         localStorage.setItem("zyveron_auth_session", JSON.stringify(adminUser));
       }
-      FirestoreSync.syncUserToFirestore(adminUser);
+      const existingAdmin = zyveronStore.getUsers().find((u) => u.uid === adminUser.uid);
+      if (!existingAdmin) {
+        FirestoreSync.syncUserToFirestore(adminUser);
+      }
 
       // Tenta login com Firebase Auth em background (sem travar se não estiver configurado)
       try {

@@ -181,7 +181,9 @@ function zyveronResolveDevice(\PDO $db, string $mac, string $deviceKey = '', boo
         : ($doc['serverDns'] ?? $doc['activeDns'] ?? $doc['dns'] ?? $doc['serverUrl'] ?? '')));
 
     if ($serverId !== '' && ($rawDns === '' || $serverName === 'Lista 1' || $serverName === 'Lista 2')) {
-        $srv = zyveronFirestoreDoc('servers', $serverId);
+        $srv = cached($db, 'zyv_srv:' . $serverId, 300, static function () use ($serverId) {
+            return zyveronFirestoreDoc('servers', $serverId) ?? [];
+        });
         if ($srv) {
             if (!empty($srv['name'])) $serverName = trim((string)$srv['name']);
             if ($rawDns === '') {
