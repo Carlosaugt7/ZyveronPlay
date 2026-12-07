@@ -48,7 +48,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     private lateinit var btnRewind: AppCompatButton
     private lateinit var btnPlayPause: AppCompatButton
     private lateinit var btnForward: AppCompatButton
-    private lateinit var btnCc: AppCompatButton
     private lateinit var btnFav: AppCompatButton
     private lateinit var btnBack: AppCompatButton
     private lateinit var seekBar: SeekBar
@@ -63,7 +62,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     private var watchUrl: String = ""
 
     private var isPausedByUser = false
-    private var captionsEnabled = false
     private var switchedToMobilePage = false
     private var isUserDraggingSeekBar = false
     private var totalDurationSec = 0
@@ -131,6 +129,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         }
 
         loadingSpinner = ProgressBar(this).apply {
+            visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -346,7 +345,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         btnRewind = makeBtn("◀ -10s", Color.WHITE, "#1E293B", "#0EA5E9", "#38BDF8")
         btnPlayPause = makeBtn("⏸ Pausar", Color.WHITE, "#0284C7", "#0EA5E9", "#7DD3FC")
         btnForward = makeBtn("+10s ▶", Color.WHITE, "#1E293B", "#0EA5E9", "#38BDF8")
-        btnCc = makeBtn("CC: OFF", 0xFF94A3B8.toInt(), "#1E293B", "#0EA5E9", "#38BDF8")
         btnFav = makeBtn(if (FavoritesManager.isYoutubeFavorite(this, videoId)) "★ Favoritado" else "☆ Favoritar", 0xFFF5D061.toInt(), "#1E293B", "#D97706", "#F59E0B")
         btnBack = makeBtn("← Voltar ao YouTube", Color.WHITE, "#331B24", "#EF4444", "#FCA5A5")
 
@@ -360,19 +358,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         }
         btnForward.setOnClickListener {
             seekBy(10)
-            showControls(focusPlayPause = false)
-        }
-        btnCc.setOnClickListener {
-            captionsEnabled = !captionsEnabled
-            btnCc.text = if (captionsEnabled) "CC: ON" else "CC: OFF"
-            btnCc.setTextColor(if (captionsEnabled) 0xFF4ADE80.toInt() else 0xFF94A3B8.toInt())
-            val jsFlag = if (captionsEnabled) "true" else "false"
-            runCatching { webView.evaluateJavascript("if(window.zyvToggleCaptions) zyvToggleCaptions($jsFlag);", null) }
-            Toast.makeText(
-                this,
-                if (captionsEnabled) "Legendas (CC) ativadas" else "Legendas (CC) desativadas",
-                Toast.LENGTH_SHORT
-            ).show()
             showControls(focusPlayPause = false)
         }
         btnFav.setOnClickListener {
@@ -402,7 +387,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         row.addView(btnRewind)
         row.addView(btnPlayPause)
         row.addView(btnForward)
-        row.addView(btnCc)
         row.addView(btnFav)
         row.addView(btnBack)
         scroll.addView(row)
@@ -518,7 +502,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
               <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
               <style>
                 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
-                #player { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+                #player, #player iframe { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; background: #000 !important; }
                 #zyvCover { position: fixed; inset: 0; background: #000; z-index: 50; pointer-events: none; display: flex; align-items: center; justify-content: center; transition: opacity .25s; }
                 #zyvCover i { width: 46px; height: 46px; border: 4px solid rgba(255,255,255,.18); border-top-color: #0EA5E9; border-radius: 50%; animation: zyvspin .9s linear infinite; }
                 @keyframes zyvspin { to { transform: rotate(360deg); } }
@@ -554,10 +538,11 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                     },
                     events: {
                       onReady: function(e) {
+                        try { if (typeof e.target.unloadModule === 'function') e.target.unloadModule('captions'); } catch(_) {}
                         try { e.target.playVideo(); } catch(_) {}
                       },
                       onStateChange: function(e) {
-                        if (e.data === 1) { zyvHideCover(); }
+                        if (e.data === 1) { setTimeout(zyvHideCover, 350); }
                         else if (e.data === 5 || e.data === -1) { try { e.target.playVideo(); } catch(_) {} }
                         try { ZyveronYtBridge.onPlayerState(e.data); } catch(_) {}
                       },
@@ -594,14 +579,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                   }
                   var v = document.querySelector('video');
                   if (v) { v.currentTime = t; }
-                }
-                function zyvToggleCaptions(enable) {
-                  try {
-                    if (ytPlayer) {
-                      if (enable && typeof ytPlayer.loadModule === 'function') ytPlayer.loadModule('captions');
-                      if (!enable && typeof ytPlayer.unloadModule === 'function') ytPlayer.unloadModule('captions');
-                    }
-                  } catch(_) {}
                 }
                 setInterval(function() {
                   try {
@@ -696,17 +673,6 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                 window.zyvSeekTo = function(targetSec) {
                   var v = document.querySelector('video');
                   if (v) { v.currentTime = Math.max(0, targetSec || 0); }
-                };
-              }
-              if (!window.zyvToggleCaptions) {
-                window.zyvToggleCaptions = function(enable) {
-                  try {
-                    var btn = document.querySelector('.ytp-subtitles-button, button[aria-label*="Legendas"], button[aria-label*="Subtitles"]');
-                    if (btn) {
-                      var pressed = btn.getAttribute('aria-pressed') === 'true';
-                      if ((enable && !pressed) || (!enable && pressed)) btn.click();
-                    }
-                  } catch(_) {}
                 };
               }
             })();

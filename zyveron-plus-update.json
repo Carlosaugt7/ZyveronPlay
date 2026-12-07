@@ -1,7 +1,7 @@
 {
-  "versionCode": 44,
-  "versionName": "3.0.14",
+  "versionCode": 45,
+  "versionName": "3.0.15",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.14: Música toca completa com vídeo (igual ao Flix) e YouTube sem tela de play ao iniciar.",
+  "releaseNotes": "Versão 3.0.15: Capa preta no player de Música sem tela branca/play inicial e remoção do botão CC no YouTube.",
   "isMandatory": false
 }

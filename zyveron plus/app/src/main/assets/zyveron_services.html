@@ -62,7 +62,11 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
 
 .music-body{display:flex;flex:1;min-height:0;gap:1rem}
 .music-stage{width:36%;min-width:210px;overflow:auto}
-.music-video iframe{width:100%;height:auto;aspect-ratio:16/9;min-height:190px;border:0}
+.music-video{position:relative;background:#000;min-height:190px;overflow:hidden}
+.music-video iframe{width:100%;height:auto;aspect-ratio:16/9;min-height:190px;border:0;background:#000!important}
+.music-cover{position:absolute;inset:0;z-index:5;background:#000;display:flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .25s}
+.music-cover i{width:38px;height:38px;border:3px solid rgba(255,255,255,.18);border-top-color:#1db954;border-radius:50%;animation:zyvspin .9s linear infinite}
+@keyframes zyvspin{to{transform:rotate(360deg)}}
 @media(max-width:720px){.music-body{flex-direction:column-reverse}.music-stage{width:100%;max-height:42vh}}
 .transport button.with-icon{width:2.5rem;height:2.35rem;display:grid;place-items:center;padding:0}.transport button.with-icon span:empty{display:none}.transport button.with-icon .icon{margin:0;width:1.2rem;height:1.2rem}
 .music-stage[hidden],.music-stage [hidden],.music-page:not(.music-wide) .music-reduce{display:none!important}
@@ -370,17 +374,26 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
           if(videoPlayer){ try{ videoPlayer.destroy(); }catch(e){} videoPlayer = null; }
           clearInterval(tick); clear(videoPane);
           videoPane.hidden = false; art.hidden = true; videoActive = true; nativeMode = false;
-          var mount = add(videoPane,'div'); add(videoPane,'small','muted',items[i].title);
-          var failed = false, started = false;
+          var mount = add(videoPane,'div');
+          var cover = add(videoPane,'div','music-cover'); cover.innerHTML = '<i></i>';
+          add(videoPane,'small','muted',items[i].title);
+          var failed = false, started = false, coverHidden = false;
+          function hideCover(){
+            if(coverHidden) return; coverHidden = true;
+            cover.style.opacity = '0';
+            setTimeout(function(){ if(cover.parentNode) cover.parentNode.removeChild(cover); }, 280);
+          }
           function next(){ if(failed || started || request !== selection) return; failed = true; tryEmbed(items, i+1); }
           var guard = setTimeout(next, 14000);
-          videoPlayer = new YT.Player(mount,{videoId:items[i].id,host:'https://www.youtube-nocookie.com',playerVars:{autoplay:1,playsinline:1,rel:0,origin:location.origin},
+          var coverGuard = setTimeout(hideCover, 15000);
+          videoPlayer = new YT.Player(mount,{videoId:items[i].id,host:'https://www.youtube-nocookie.com',playerVars:{autoplay:1,controls:0,modestbranding:1,iv_load_policy:3,cc_load_policy:0,playsinline:1,rel:0,origin:location.origin},
             events:{
-              onReady:function(e){ if(request===selection){ e.target.getIframe().tabIndex=-1; if(muted)e.target.mute(); e.target.playVideo(); } },
-              onError:function(){ clearTimeout(guard); next(); },
+              onReady:function(e){ if(request===selection){ try{ e.target.getIframe().style.background='#000'; }catch(_){} e.target.getIframe().tabIndex=-1; if(muted)e.target.mute(); e.target.playVideo(); } },
+              onError:function(){ clearTimeout(guard); clearTimeout(coverGuard); next(); },
               onStateChange:function(e){
                 if(request!==selection) return;
-                if(e.data===1){ started = true; clearTimeout(guard); }
+                if(e.data===1){ started = true; clearTimeout(guard); clearTimeout(coverGuard); setTimeout(hideCover, 350); }
+                else if(!started && (e.data===5 || e.data===-1)){ try{ e.target.playVideo(); }catch(_){} }
                 revealMusic(); playToggle.lastChild.textContent = e.data===1 ? 'Ⅱ  Pausar' : '▶  Ouvir';
                 if(e.data===0){ if(repeat)e.target.playVideo(); else if(shuffle||index+1<current.length)skip(1); }
               }
