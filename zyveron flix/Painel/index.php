@@ -32,7 +32,7 @@ if (is_file($entry) && is_readable($entry) && filesize($entry)>0) {
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Zyveron Flix</title>
   <link rel="icon" href="api/launch.php?image=icon">
-  <link rel="stylesheet" href="ui/app.css?v=45">
+  <link rel="stylesheet" href="ui/app.css?v=46">
   <link rel="stylesheet" href="player/player.css?v=18">
   <link rel="stylesheet" href="ui/cinema.css?v=30.4">
   <link rel="stylesheet" href="ui/services.css?v=33.0">
