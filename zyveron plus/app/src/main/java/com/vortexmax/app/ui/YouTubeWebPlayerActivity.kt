@@ -49,6 +49,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
     private lateinit var btnPlayPause: AppCompatButton
     private lateinit var btnForward: AppCompatButton
     private lateinit var btnFav: AppCompatButton
+    private lateinit var btnWatchLater: AppCompatButton
     private lateinit var btnBack: AppCompatButton
     private lateinit var seekBar: SeekBar
     private lateinit var txtCurrentTime: TextView
@@ -168,7 +169,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         })
         webView.setOnTouchListener { _, event ->
             tapDetector.onTouchEvent(event)
-            false
+            true
         }
 
         root.addView(webView)
@@ -204,9 +205,11 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val url = request?.url?.toString()?.lowercase().orEmpty()
-                if (adUrlTokens.any { url.contains(it) }) {
-                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                if (switchedToMobilePage) {
+                    val url = request?.url?.toString()?.lowercase().orEmpty()
+                    if (adUrlTokens.any { url.contains(it) }) {
+                        return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -214,7 +217,9 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (isFinishing || isDestroyed) return
                 loadingSpinner.visibility = View.GONE
-                injectAdSkipAndCleanUi()
+                if (switchedToMobilePage) {
+                    injectAdSkipAndCleanUi()
+                }
                 super.onPageFinished(view, url)
             }
 
@@ -346,6 +351,8 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         btnPlayPause = makeBtn("⏸ Pausar", Color.WHITE, "#0284C7", "#0EA5E9", "#7DD3FC")
         btnForward = makeBtn("+10s ▶", Color.WHITE, "#1E293B", "#0EA5E9", "#38BDF8")
         btnFav = makeBtn(if (FavoritesManager.isYoutubeFavorite(this, videoId)) "★ Favoritado" else "☆ Favoritar", 0xFFF5D061.toInt(), "#1E293B", "#D97706", "#F59E0B")
+        val initLater = FavoritesManager.isYoutubeWatchLater(this, videoId)
+        btnWatchLater = makeBtn(if (initLater) "✓ Assistir mais tarde" else "⏰ Assistir mais tarde", if (initLater) 0xFF4ADE80.toInt() else Color.WHITE, "#1E293B", "#0D9488", "#2DD4BF")
         btnBack = makeBtn("← Voltar ao YouTube", Color.WHITE, "#331B24", "#EF4444", "#FCA5A5")
 
         btnRewind.setOnClickListener {
@@ -380,6 +387,27 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
             ).show()
             showControls(focusPlayPause = false)
         }
+        btnWatchLater.setOnClickListener {
+            val nowSaved = FavoritesManager.toggleYoutubeWatchLater(
+                this,
+                YtFavVideo(
+                    videoId = videoId,
+                    title = videoTitle,
+                    channel = videoChannel,
+                    thumbUrl = thumbUrl,
+                    durationText = durationText,
+                    watchUrl = watchUrl
+                )
+            )
+            btnWatchLater.text = if (nowSaved) "✓ Assistir mais tarde" else "⏰ Assistir mais tarde"
+            btnWatchLater.setTextColor(if (nowSaved) 0xFF4ADE80.toInt() else Color.WHITE)
+            Toast.makeText(
+                this,
+                if (nowSaved) "⏰ Salvo em Assistir mais tarde!" else "Removido de Assistir mais tarde.",
+                Toast.LENGTH_SHORT
+            ).show()
+            showControls(focusPlayPause = false)
+        }
         btnBack.setOnClickListener {
             finish()
         }
@@ -388,6 +416,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         row.addView(btnPlayPause)
         row.addView(btnForward)
         row.addView(btnFav)
+        row.addView(btnWatchLater)
         row.addView(btnBack)
         scroll.addView(row)
         bar.addView(hint)
@@ -524,26 +553,30 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                     width: '100%',
                     height: '100%',
                     videoId: '$videoId',
-                    host: 'https://www.youtube-nocookie.com',
                     playerVars: {
                       autoplay: 1,
-                      controls: 1,
+                      controls: 0,
                       rel: 0,
                       modestbranding: 1,
                       iv_load_policy: 3,
                       playsinline: 1,
-                      fs: 1,
+                      fs: 0,
+                      disablekb: 1,
                       cc_load_policy: 0,
+                      origin: 'https://flix.loja-am.top',
                       start: $initialStartSec
                     },
                     events: {
                       onReady: function(e) {
                         try { if (typeof e.target.unloadModule === 'function') e.target.unloadModule('captions'); } catch(_) {}
-                        try { e.target.playVideo(); } catch(_) {}
+                        try {
+                          var st = (typeof e.target.getPlayerState === 'function') ? e.target.getPlayerState() : -1;
+                          if (st !== 1 && st !== 3) e.target.playVideo();
+                        } catch(_) {}
                       },
                       onStateChange: function(e) {
                         if (e.data === 1) { setTimeout(zyvHideCover, 350); }
-                        else if (e.data === 5 || e.data === -1) { try { e.target.playVideo(); } catch(_) {} }
+                        else if (e.data === 5) { try { e.target.playVideo(); } catch(_) {} }
                         try { ZyveronYtBridge.onPlayerState(e.data); } catch(_) {}
                       },
                       onError: function(e) {
@@ -595,7 +628,7 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
         """.trimIndent()
 
         webView.loadDataWithBaseURL(
-            "https://www.youtube-nocookie.com",
+            "https://flix.loja-am.top",
             html,
             "text/html",
             "utf-8",

@@ -33,6 +33,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.vortexmax.app.data.FavoritesManager
+import com.vortexmax.app.data.YtFavVideo
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlinx.coroutines.Dispatchers
@@ -129,14 +131,6 @@ class ServicesWebActivity : AppCompatActivity() {
         webView.addJavascriptInterface(ServicesBridge(), "ZyveronFlixBridge")
         webView.webChromeClient = WebChromeClient()
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val url = request?.url?.toString()?.lowercase().orEmpty()
-                if (adUrlTokens.any { url.contains(it) }) {
-                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
-                }
-                return super.shouldInterceptRequest(view, request)
-            }
-
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 runCatching {
                     (webView.parent as? ViewGroup)?.removeView(webView)
@@ -160,7 +154,7 @@ class ServicesWebActivity : AppCompatActivity() {
             "<script>window.__ZYV_SERVICE = \"$serviceMode\";</script><script>"
         )
         webView.loadDataWithBaseURL(
-            "https://www.youtube-nocookie.com",
+            "https://flix.loja-am.top",
             injectedHtml,
             "text/html",
             "utf-8",
@@ -254,34 +248,75 @@ class ServicesWebActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openYouTubeVideo(videoId: String, title: String) {
+            openYouTubeVideoFull(videoId, title, "YouTube", "", "")
+        }
+
+        @JavascriptInterface
+        fun openYouTubeVideoFull(videoId: String, title: String, channel: String, duration: String, thumbUrl: String) {
             val vid = videoId.trim()
             if (vid.isBlank()) return
-            lifecycleScope.launch(Dispatchers.IO) {
-                val np = extractViaNewPipe(vid, audioOnlyPreferred = false)
-                val vr = extractViaAndroidVr(vid, audioOnlyPreferred = false)
-                val primary = np ?: vr?.let { it to vrUserAgent }
-                val fallback = if (np != null && vr != null && vr != np.first) (vr to vrUserAgent) else null
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (primary != null && primary.first.isNotBlank()) {
-                        startActivity(
-                            Intent(this@ServicesWebActivity, PlayerActivity::class.java)
-                                .putExtra("url", primary.first)
-                                .putExtra("audio_url", "")
-                                .putExtra("custom_ua", primary.second)
-                                .putExtra("fallback_url", fallback?.first.orEmpty())
-                                .putExtra("fallback_ua", fallback?.second.orEmpty())
-                                .putExtra("youtube_video_id", vid)
-                                .putExtra("title", title.ifBlank { "YouTube" })
-                                .putExtra("mode", "vod")
+            val safeThumb = thumbUrl.trim().ifBlank { "https://i.ytimg.com/vi/$vid/hqdefault.jpg" }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                startActivity(
+                    Intent(this@ServicesWebActivity, YouTubeWebPlayerActivity::class.java)
+                        .putExtra("video_id", vid)
+                        .putExtra("title", title.ifBlank { "YouTube" })
+                        .putExtra("channel", channel.ifBlank { "YouTube" })
+                        .putExtra("duration_text", duration)
+                        .putExtra("thumb_url", safeThumb)
+                        .putExtra("watch_url", "https://www.youtube.com/watch?v=$vid")
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun getYoutubeListsJson(): String {
+            val root = JSONObject()
+            fun mapList(list: List<YtFavVideo>): JSONArray {
+                val arr = JSONArray()
+                for (v in list) {
+                    if (v.videoId.isBlank()) continue
+                    arr.put(JSONObject().apply {
+                        put("id", v.videoId)
+                        put("type", "youtube")
+                        put("title", v.title.ifBlank { "YouTube" })
+                        put("artist", v.channel)
+                        put("duration", v.durationText)
+                        put("image", v.thumbUrl.ifBlank { "https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg" })
+                    })
+                }
+                return arr
+            }
+            root.put("favorites", mapList(FavoritesManager.getYoutubeFavorites(this@ServicesWebActivity)))
+            root.put("later", mapList(FavoritesManager.getYoutubeWatchLater(this@ServicesWebActivity)))
+            return root.toString()
+        }
+
+        @JavascriptInterface
+        fun syncYoutubeList(bucket: String, itemsJson: String) {
+            runCatching {
+                val arr = JSONArray(itemsJson)
+                val parsed = mutableListOf<YtFavVideo>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id", "").trim()
+                    if (id.isBlank()) continue
+                    parsed.add(
+                        YtFavVideo(
+                            videoId = id,
+                            title = o.optString("title", "YouTube"),
+                            channel = o.optString("artist", "YouTube"),
+                            thumbUrl = o.optString("image", "https://i.ytimg.com/vi/$id/mqdefault.jpg"),
+                            durationText = o.optString("duration", ""),
+                            watchUrl = "https://www.youtube.com/watch?v=$id"
                         )
-                    } else {
-                        startActivity(
-                            Intent(this@ServicesWebActivity, YouTubeWebPlayerActivity::class.java)
-                                .putExtra("video_id", vid)
-                                .putExtra("title", title.ifBlank { "YouTube" })
-                        )
-                    }
+                    )
+                }
+                if (bucket == "favorites") {
+                    FavoritesManager.setYoutubeFavorites(this@ServicesWebActivity, parsed)
+                } else if (bucket == "later") {
+                    FavoritesManager.setYoutubeWatchLater(this@ServicesWebActivity, parsed)
                 }
             }
         }
@@ -564,6 +599,11 @@ class ServicesWebActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { webView.onResume() }
+        if (serviceMode == "youtube") {
+            runCatching {
+                webView.evaluateJavascript("if(window.__zyvSyncYtLists){window.__zyvSyncYtLists();}", null)
+            }
+        }
     }
 
     override fun onDestroy() {

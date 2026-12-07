@@ -16,6 +16,7 @@ data class YtFavVideo(
 object FavoritesManager {
     private const val PREF = "zyveron_plus_favorites"
     private const val KEY_YT_VIDEOS = "fav_youtube_videos"
+    private const val KEY_YT_WATCH_LATER = "later_youtube_videos"
     private val gson = Gson()
 
     const val TYPE_LIVE = "fav_live"
@@ -79,5 +80,51 @@ object FavoritesManager {
             .putString(KEY_YT_VIDEOS, gson.toJson(current))
             .apply()
         return nowFav
+    }
+
+    fun getYoutubeWatchLater(context: Context): List<YtFavVideo> {
+        val raw = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getString(KEY_YT_WATCH_LATER, null) ?: return emptyList()
+        return runCatching {
+            val type = TypeToken.getParameterized(List::class.java, YtFavVideo::class.java).type
+            gson.fromJson<List<YtFavVideo>>(raw, type) ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    fun isYoutubeWatchLater(context: Context, videoId: String): Boolean {
+        if (videoId.isBlank()) return false
+        return getYoutubeWatchLater(context).any { it.videoId == videoId }
+    }
+
+    fun toggleYoutubeWatchLater(context: Context, video: YtFavVideo): Boolean {
+        if (video.videoId.isBlank()) return false
+        val current = getYoutubeWatchLater(context).toMutableList()
+        val existingIdx = current.indexOfFirst { it.videoId == video.videoId }
+        val nowSaved = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(0, video)
+            true
+        }
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_YT_WATCH_LATER, gson.toJson(current))
+            .apply()
+        return nowSaved
+    }
+
+    fun setYoutubeFavorites(context: Context, list: List<YtFavVideo>) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_YT_VIDEOS, gson.toJson(list))
+            .apply()
+    }
+
+    fun setYoutubeWatchLater(context: Context, list: List<YtFavVideo>) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_YT_WATCH_LATER, gson.toJson(list))
+            .apply()
     }
 }
