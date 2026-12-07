@@ -519,13 +519,22 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
               <style>
                 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
                 #player { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+                #zyvCover { position: fixed; inset: 0; background: #000; z-index: 50; pointer-events: none; display: flex; align-items: center; justify-content: center; transition: opacity .25s; }
+                #zyvCover i { width: 46px; height: 46px; border: 4px solid rgba(255,255,255,.18); border-top-color: #0EA5E9; border-radius: 50%; animation: zyvspin .9s linear infinite; }
+                @keyframes zyvspin { to { transform: rotate(360deg); } }
               </style>
             </head>
             <body>
               <div id="player"></div>
+              <div id="zyvCover"><i></i></div>
               <script src="https://www.youtube.com/iframe_api"></script>
               <script>
                 var ytPlayer = null;
+                function zyvHideCover() {
+                  var c = document.getElementById('zyvCover');
+                  if (c) { c.style.opacity = '0'; setTimeout(function() { if (c.parentNode) c.parentNode.removeChild(c); }, 300); }
+                }
+                setTimeout(zyvHideCover, 15000);
                 function onYouTubeIframeAPIReady() {
                   ytPlayer = new YT.Player('player', {
                     width: '100%',
@@ -548,9 +557,12 @@ class YouTubeWebPlayerActivity : AppCompatActivity() {
                         try { e.target.playVideo(); } catch(_) {}
                       },
                       onStateChange: function(e) {
+                        if (e.data === 1) { zyvHideCover(); }
+                        else if (e.data === 5 || e.data === -1) { try { e.target.playVideo(); } catch(_) {} }
                         try { ZyveronYtBridge.onPlayerState(e.data); } catch(_) {}
                       },
                       onError: function(e) {
+                        zyvHideCover();
                         try { ZyveronYtBridge.onEmbedError(e.data || 150); } catch(_) {}
                       }
                     }

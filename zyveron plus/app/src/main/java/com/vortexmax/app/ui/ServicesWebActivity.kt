@@ -160,7 +160,7 @@ class ServicesWebActivity : AppCompatActivity() {
             "<script>window.__ZYV_SERVICE = \"$serviceMode\";</script><script>"
         )
         webView.loadDataWithBaseURL(
-            "https://www.youtube.com",
+            "https://www.youtube-nocookie.com",
             injectedHtml,
             "text/html",
             "utf-8",
