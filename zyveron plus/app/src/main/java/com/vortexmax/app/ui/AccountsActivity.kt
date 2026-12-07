@@ -1,8 +1,11 @@
 package com.vortexmax.app.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -31,6 +34,7 @@ class AccountsActivity : AppCompatActivity() {
         }
 
         binding.btnSyncAccounts.setOnClickListener { syncAllContent() }
+        applyResponsiveLayout()
 
         renderAccountInfo()
         lifecycleScope.launch {
@@ -38,6 +42,27 @@ class AccountsActivity : AppCompatActivity() {
             renderAccountInfo()
         }
         binding.btnBackAccounts.requestFocus()
+    }
+
+    private fun applyResponsiveLayout() {
+        val narrow = resources.configuration.screenWidthDp < 600
+        val d = resources.displayMetrics.density
+        val row = binding.accInfoRow
+        row.orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        for (i in 0 until row.childCount) {
+            row.getChildAt(i).layoutParams = LinearLayout.LayoutParams(
+                if (narrow) ViewGroup.LayoutParams.MATCH_PARENT else 0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                if (narrow) 0f else 1f
+            ).apply {
+                if (narrow && i < row.childCount - 1) bottomMargin = (10 * d).toInt()
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyResponsiveLayout()
     }
 
     private fun syncAllContent() {

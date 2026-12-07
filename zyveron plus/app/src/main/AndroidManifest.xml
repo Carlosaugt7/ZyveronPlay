@@ -16,6 +16,8 @@
     <application
         android:name=".VortexApp"
         android:allowBackup="true"
+        android:largeHeap="true"
+        android:hardwareAccelerated="true"
         android:banner="@drawable/vortex_logo"
         android:icon="@drawable/vortex_logo"
         android:label="Zyveron Plus"

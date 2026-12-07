@@ -630,16 +630,24 @@ object XtreamApi {
     }
 
     private inline fun <reified T> fetchList(url: String): List<T> {
-        return runCatching {
+        return try {
             val req = Request.Builder().url(url).build()
             PanelApi.client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
-                val body = resp.body?.string().orEmpty().trim()
-                if (!body.startsWith("[")) return emptyList()
+                val body = resp.body ?: return emptyList()
                 val type = TypeToken.getParameterized(List::class.java, T::class.java).type
-                gson.fromJson<List<T>>(body, type) ?: emptyList()
+                // Leitura em streaming: evita carregar listas gigantes inteiras na memória (TV Box com pouca RAM)
+                body.charStream().buffered().use { reader ->
+                    val jr = com.google.gson.stream.JsonReader(reader)
+                    if (jr.peek() != com.google.gson.stream.JsonToken.BEGIN_ARRAY) return emptyList()
+                    gson.fromJson<List<T>>(jr, type) ?: emptyList()
+                }
             }
-        }.getOrDefault(emptyList())
+        } catch (_: Exception) {
+            emptyList()
+        } catch (_: OutOfMemoryError) {
+            emptyList()
+        }
     }
 
     suspend fun authenticate(server: String, user: String, pass: String): Result<Pair<String, String>> = withContext(Dispatchers.IO) {

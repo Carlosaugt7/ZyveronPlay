@@ -174,10 +174,16 @@
                 android:textSize="12.5sp" />
         </LinearLayout>
 
-        <LinearLayout
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:fillViewport="true"
+            android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -280,5 +286,6 @@
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
+        </HorizontalScrollView>
     </LinearLayout>
 </FrameLayout>

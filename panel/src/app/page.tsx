@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 46,
-          versionName: "3.0.16",
+          versionCode: 47,
+          versionName: "3.0.17",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.16: Reprodução contínua sem recarregar e autoplay na Música; Favoritos, Assistir mais tarde e Limpar histórico no YouTube.",
+          releaseNotes: "Versão 3.0.17: Ativação automática mais estável, menos uso de memória em TVs e layout adaptado para celulares.",
         }
       : {
           versionCode: 22,
@@ -615,4 +615,5 @@ export default function DashboardPage() {
     </>
   );
 }
+
 

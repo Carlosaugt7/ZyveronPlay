@@ -68,6 +68,7 @@
 
             <!-- Card Principal de Ativação exclusiva via MAC e Key -->
             <LinearLayout
+                android:id="@+id/loginCard"
                 android:layout_width="540dp"
                 android:layout_height="wrap_content"
                 android:background="@drawable/card_focus_bg"
@@ -96,12 +97,14 @@
 
                 <!-- Credenciais MAC + KEY lado a lado -->
                 <LinearLayout
+                    android:id="@+id/loginCredsRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
+                        android:id="@+id/loginMacBox"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -131,6 +134,7 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/loginKeyBox"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"

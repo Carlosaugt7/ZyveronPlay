@@ -34,6 +34,7 @@ import com.vortexmax.app.data.WeatherService
 import com.vortexmax.app.data.WifiMonitor
 import com.vortexmax.app.data.XtreamApi
 import com.vortexmax.app.databinding.ActivityHomeBinding
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -45,6 +46,9 @@ import java.util.Locale
 class HomeActivity : AppCompatActivity() {
     private lateinit var binding: ActivityHomeBinding
     private var currentFeaturedMatch: SportMatch? = null
+    private val safeHandler = CoroutineExceptionHandler { _, e ->
+        android.util.Log.w("HomeActivity", "Falha não fatal ao carregar dados da Home: ${e.message}")
+    }
 
     data class Highlight(val title: String, val poster: String, val isSeries: Boolean, val id: Int, val ext: String)
 
@@ -285,7 +289,7 @@ class HomeActivity : AppCompatActivity() {
     private var sportsTickerJob: kotlinx.coroutines.Job? = null
 
     private fun loadWeather(forceRefresh: Boolean = false) {
-        lifecycleScope.launch {
+        lifecycleScope.launch(safeHandler) {
             val info = WeatherService.fetchCurrentWeather(this@HomeActivity, forceRefresh)
             if (info != null) {
                 binding.weatherEmoji.text = info.iconEmoji
@@ -303,7 +307,7 @@ class HomeActivity : AppCompatActivity() {
         val user = SessionStore.username(this)
         val pass = SessionStore.password(this)
 
-        lifecycleScope.launch {
+        lifecycleScope.launch(safeHandler) {
             XtreamApi.loadVod(server, user, pass)
             XtreamApi.loadSeries(server, user, pass)
 
@@ -359,7 +363,7 @@ class HomeActivity : AppCompatActivity() {
         }
 
         sportsTickerJob?.cancel()
-        sportsTickerJob = lifecycleScope.launch {
+        sportsTickerJob = lifecycleScope.launch(safeHandler) {
             val cfg = SessionStore.cachedConfig
             val all = PanelApi.fetchSports(cfg.sports_api_url)
             if (all.isEmpty()) {

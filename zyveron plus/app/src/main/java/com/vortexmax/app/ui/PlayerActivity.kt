@@ -1,11 +1,14 @@
 package com.vortexmax.app.ui
 
 import android.content.Intent
+import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.SeekBar
@@ -81,6 +84,13 @@ class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        // Painel lateral de canais não pode ultrapassar a largura da tela (celulares)
+        val dm = resources.displayMetrics
+        binding.quickChannelPanel.layoutParams = binding.quickChannelPanel.layoutParams.apply {
+            width = minOf((560 * dm.density).toInt(), (dm.widthPixels * 0.92f).toInt())
+        }
+        setupTouchGestures()
 
         mode = intent.getStringExtra("mode") ?: "vod"
         channelIndex = intent.getIntExtra("channel_index", -1)
@@ -466,6 +476,42 @@ class PlayerActivity : AppCompatActivity() {
             binding.vodControlBar.visibility = View.VISIBLE
         }
         uiHandler.postDelayed(hideOsdRunnable, 6000)
+    }
+
+    /**
+     * Gestos para celular/tablet: toque abre/fecha controles (filmes/séries) ou lista de canais (TV ao vivo);
+     * deslizar para cima/baixo troca de canal ao vivo.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupTouchGestures() {
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (mode == "live") {
+                    toggleQuickDrawer(binding.quickChannelPanel.visibility != View.VISIBLE)
+                } else if (binding.vodControlBar.visibility == View.VISIBLE) {
+                    uiHandler.removeCallbacks(hideOsdRunnable)
+                    binding.vodControlBar.visibility = View.GONE
+                    binding.playerOsdBanner.visibility = View.GONE
+                } else {
+                    showOsdBriefly()
+                }
+                return true
+            }
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (mode != "live" || channels.isEmpty() || e1 == null) return false
+                val dy = e2.y - e1.y
+                val dx = e2.x - e1.x
+                if (kotlin.math.abs(dy) > kotlin.math.abs(dx) && kotlin.math.abs(dy) > 120f) {
+                    if (dy < 0) playLiveChannelAt(channelIndex + 1) else playLiveChannelAt(channelIndex - 1)
+                    return true
+                }
+                return false
+            }
+        })
+        binding.playerView.setOnTouchListener { _, ev -> detector.onTouchEvent(ev) }
     }
 
     private fun toggleQuickDrawer(show: Boolean) {

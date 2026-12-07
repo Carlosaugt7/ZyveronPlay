@@ -56,6 +56,8 @@ object FirebaseDeviceService {
     private var listeningServerId: String = ""
     private var lastSnapshotSignature: String = ""
     private var latestDeviceSnap: DocumentSnapshot? = null
+    @Volatile private var listenerFailed: Boolean = false
+    private val resolvedServerDns = java.util.concurrent.ConcurrentHashMap<String, String>()
     private const val HEARTBEAT_PREF = "zyveron_plus_hb"
     private const val HEARTBEAT_INTERVAL_MS = 12L * 60L * 60L * 1000L // 12 horas
 
@@ -158,18 +160,36 @@ object FirebaseDeviceService {
         val mac = DeviceIdentityHelper.getVirtualMac(context)
         val key = DeviceIdentityHelper.getDeviceKey(context)
 
-        if (deviceListener != null && listeningMac == mac) {
+        if (deviceListener != null && listeningMac == mac && !listenerFailed) {
             return
         }
         listeningMac = mac
+        listenerFailed = false
         deviceListener?.remove()
         deviceListener = firestore.collection("devices").document(mac)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.e("FirebaseDeviceService", "Erro listener MAC: ${err.message}")
+                    listenerFailed = true
+                    // Sem resposta do servidor (ex.: cota/rede): mostra MAC e chave em vez de ficar travado em "Consultando..."
+                    if (_authState.value is PlusAuthState.Loading) {
+                        _authState.value = PlusAuthState.Unregistered(mac, key)
+                    }
                     return@addSnapshotListener
                 }
+                listenerFailed = false
                 if (snap == null || !snap.exists()) {
+                    // Snapshot vindo apenas do cache local pode estar vazio: aguarda a confirmação do servidor
+                    // (evita expulsar o cliente para o login e voltar "entrando e saindo" do app)
+                    if (snap != null && snap.metadata.isFromCache) {
+                        if (_authState.value is PlusAuthState.Loading && SessionStore.serverUrl(context).isBlank()) {
+                            _authState.value = PlusAuthState.Unregistered(mac, key)
+                        }
+                        return@addSnapshotListener
+                    }
+                    // Servidor confirmou que o aparelho não está (mais) cadastrado
+                    lastSnapshotSignature = ""
+                    SessionStore.clearSession(context)
                     _authState.value = PlusAuthState.Unregistered(mac, key)
                     return@addSnapshotListener
                 }
@@ -254,7 +274,7 @@ object FirebaseDeviceService {
         val signature = buildString {
             append(status).append('|').append(idx).append('|')
             playlists.forEach { p ->
-                append(p.serverId).append(':').append(p.serverDns).append(':').append(p.username).append(':').append(p.expirationDate).append('|')
+                append(p.serverId).append(':').append(p.serverDns).append(':').append(p.username).append(':').append(p.password).append(':').append(p.expirationDate).append('|')
             }
         }
         // Ignora snapshots disparados apenas por metadados/lastSeen para evitar loops e recargas
@@ -268,7 +288,11 @@ object FirebaseDeviceService {
             return
         }
 
-        val validPlaylists = playlists.filter { it.serverDns.isNotBlank() || it.serverId.isNotBlank() }
+        val validPlaylists = playlists
+            .filter { it.serverDns.isNotBlank() || it.serverId.isNotBlank() }
+            .map { p ->
+                if (p.serverDns.isBlank() && p.serverId.isNotBlank()) p.copy(serverDns = resolvedServerDns[p.serverId].orEmpty()) else p
+            }
         if (validPlaylists.isEmpty()) {
             _authState.value = PlusAuthState.Unregistered(mac, key)
             return
@@ -276,6 +300,20 @@ object FirebaseDeviceService {
 
         val safeIdx = idx.let { if (it in validPlaylists.indices) it else 0 }
         val activePl = validPlaylists[safeIdx]
+
+        // Painel gravou apenas o serverId: resolve o DNS no cadastro do servidor antes de liberar o acesso
+        if (activePl.serverDns.isBlank() && activePl.serverId.isNotBlank()) {
+            lastSnapshotSignature = ""
+            firestore.collection("servers").document(activePl.serverId).get()
+                .addOnSuccessListener { srv ->
+                    val dns = extractDns(srv, "activeDns", "serverDns", "dns", "url")
+                    if (dns.isNotBlank()) {
+                        resolvedServerDns[activePl.serverId] = dns
+                        processRealtimeSnapshot(context, snap, mac, key)
+                    }
+                }
+            return
+        }
 
         if (isExpired(activePl.expirationDate)) {
             _authState.value = PlusAuthState.Expired(mac, activePl.expirationDate)
@@ -422,6 +460,7 @@ object FirebaseDeviceService {
         listeningMac = ""
         listeningServerId = ""
         lastSnapshotSignature = ""
+        listenerFailed = false
     }
 
     private fun isExpired(dateStr: String): Boolean {
