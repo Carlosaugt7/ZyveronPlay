@@ -3,7 +3,22 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/vortex_bg">
+    android:background="#050811">
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.28"
+        android:scaleType="centerCrop"
+        android:src="@drawable/zyveron_plus_bg" />
+
+    <View
+        android:id="@+id/splashGlow"
+        android:layout_width="320dp"
+        android:layout_height="320dp"
+        android:layout_gravity="center"
+        android:alpha="0"
+        android:background="@drawable/bg_blue_cta" />
 
     <androidx.media3.ui.PlayerView
         android:id="@+id/introPlayerView"
@@ -23,8 +38,8 @@
 
         <ImageView
             android:id="@+id/splashLogo"
-            android:layout_width="260dp"
-            android:layout_height="110dp"
+            android:layout_width="220dp"
+            android:layout_height="125dp"
             android:scaleType="fitCenter"
             android:src="@drawable/vortex_logo" />
 
@@ -32,29 +47,45 @@
             android:id="@+id/splashTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
+            android:letterSpacing="0.14"
+            android:shadowColor="#0EA5E9"
+            android:shadowDx="0"
+            android:shadowDy="0"
+            android:shadowRadius="18"
             android:text="ZYVERON PLUS"
-            android:textColor="@color/vortex_accent"
-            android:textSize="22sp"
+            android:textColor="#FFFFFF"
+            android:textSize="32sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/splashTagline"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:letterSpacing="0.22"
+            android:text="ENTRETENIMENTO DIGITAL PREMIUM"
+            android:textColor="#38BDF8"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/splashProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="250dp"
+            android:layout_height="5dp"
+            android:layout_marginTop="26dp"
+            android:indeterminate="true"
+            android:indeterminateTint="#38BDF8" />
 
         <TextView
             android:id="@+id/splashSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Preparando seu catálogo..."
+            android:layout_marginTop="12dp"
+            android:text="Iniciando..."
             android:textColor="@color/vortex_muted"
-            android:textSize="14sp" />
-
-        <ProgressBar
-            android:id="@+id/splashProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="240dp"
-            android:layout_height="6dp"
-            android:layout_marginTop="22dp"
-            android:indeterminate="true"
-            android:indeterminateTint="@color/vortex_primary" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <TextView
@@ -66,8 +97,8 @@
         android:background="#80000000"
         android:paddingHorizontal="14dp"
         android:paddingVertical="8dp"
-        android:text="Pressione OK para pular"
+        android:text="Pressione OK para avançar"
         android:textColor="@color/vortex_text"
-        android:textSize="13sp"
+        android:textSize="12sp"
         android:visibility="gone" />
 </FrameLayout>

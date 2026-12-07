@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 42,
-          versionName: "3.0.12",
+          versionCode: 43,
+          versionName: "3.0.13",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.12: Áudio completo no módulo Música (via NewPipe), YouTube sem ícone de mudo/play inicial e botão CC para legendas.",
+          releaseNotes: "Versão 3.0.13: Nova vinheta animada exclusiva Zyveron Plus e redução de tamanho do APK.",
         }
       : {
           versionCode: 22,
