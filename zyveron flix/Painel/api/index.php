@@ -87,6 +87,31 @@ try {
         return httpJson($url,$post,$bearer,$max,$cfg['http_metadata_origins'] ?? [],$cfg['metadata_redirects'] ?? [],0,$sink);
     };
     $portal=new Portal($cfg,$db,$transport);
+    if ($action==='sync_catalog') {
+        $a=$_SESSION['account']??[];
+        if (($a['deadline']??0)<=time() || (!empty($a['expiry']) && $a['expiry']<=time())) reject(401,'Sessão expirada.');
+        if (!empty($_SESSION['zyveron_mac']) && !empty($_SESSION['zyveron_key'])) {
+            $resolved = zyveronResolveDevice($db, (string)$_SESSION['zyveron_mac'], (string)$_SESSION['zyveron_key'], false, 0);
+            $cfg = installationSettings($cfg, $db);
+            $portal = new Portal($cfg, $db, $transport);
+            $portal->dispatch([
+                'action' => 'login',
+                'username' => $resolved['username'],
+                'password' => $resolved['password'],
+                'serverId' => $resolved['serverId'],
+                'remember' => true,
+            ]);
+        }
+        if ($db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_scopes'")->fetchColumn()) {
+            $db->exec('UPDATE catalog_scopes SET expires = 0');
+        }
+        if ($db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cache'")->fetchColumn()) {
+            $db->exec("DELETE FROM cache WHERE id LIKE '%:categories:%' OR id LIKE '%:catalog:%' OR id LIKE '%:list:%'");
+        }
+        session_write_close();
+        echo json_encode(['ok'=>true,'data'=>['synced'=>true]],JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        exit;
+    }
     if ($action==='diagnostic') {
         $a=$_SESSION['account']??[];
         if (($a['deadline']??0)<=time() || (!empty($a['expiry']) && $a['expiry']<=time())) reject(401,'Sessão expirada.');

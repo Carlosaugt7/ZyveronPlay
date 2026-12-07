@@ -1649,6 +1649,33 @@
     var actions=add(diag,'div','actions');actions.appendChild(button('Verificar conexão',function(){
       api('check',{}).then(function(d){if(d.authenticated){accept(d);message('Conexão com o painel confirmada.');}else expired('Entre novamente para continuar.');}).catch(function(e){message(e.message);});
     },'','RefreshCw'));
+    var syncBtn=button('Sincronizar',function(){
+      if(syncBtn.disabled)return;
+      syncBtn.disabled=true;
+      var label=syncBtn.lastChild;
+      if(label)label.textContent='Sincronizando...';
+      catalogReads=[];catalogWarm={};
+      api('sync_catalog',{}).then(function(){
+        return Promise.all([
+          categoriesFor('live').catch(function(){}),
+          categoriesFor('movie').catch(function(){}),
+          categoriesFor('series').catch(function(){}),
+          catalogRequest('live','','',0,60,'default').catch(function(){}),
+          catalogRequest('movie','','',0,24,'recent').catch(function(){}),
+          catalogRequest('series','','',0,24,'recent').catch(function(){})
+        ]);
+      }).then(function(){
+        message('Lista e conteúdos sincronizados com sucesso!');
+      }).catch(function(e){
+        message((e && e.message) || 'Falha ao sincronizar lista.');
+      }).then(function(){
+        if(app.contains(syncBtn)){
+          syncBtn.disabled=false;
+          if(label)label.textContent='Sincronizar';
+        }
+      });
+    },'','RefreshCw');
+    actions.appendChild(syncBtn);
     var help=add(panels,'section','panel');add(help,'h2','','Acesso e suporte');var helpActions=add(help,'div','actions');helpActions.appendChild(button('Atendimento',support,'','CircleHelp'));
     actions.appendChild(button('Limpar dados',function(){
       modal('Limpar dados deste aparelho?',function(box){
