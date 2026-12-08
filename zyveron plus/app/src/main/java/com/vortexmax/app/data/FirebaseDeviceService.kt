@@ -194,7 +194,11 @@ object FirebaseDeviceService {
                     return@addSnapshotListener
                 }
                 latestDeviceSnap = snap
-                processRealtimeSnapshot(context, snap, mac, key)
+                try {
+                    processRealtimeSnapshot(context, snap, mac, key)
+                } catch (t: Throwable) {
+                    Log.e("FirebaseDeviceService", "Erro ao processar snapshot: ${t.message}", t)
+                }
             }
     }
 

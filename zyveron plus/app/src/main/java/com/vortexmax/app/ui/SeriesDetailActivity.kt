@@ -105,10 +105,10 @@ class SeriesDetailActivity : AppCompatActivity() {
             if (detail.cover.isNotBlank()) seriesCover = detail.cover
             binding.seriesTitle.text = seriesTitle
             if (seriesCover.isNotBlank()) {
-                Glide.with(this@SeriesDetailActivity).load(seriesCover).placeholder(R.drawable.vortex_logo).into(binding.seriesPoster)
+                runCatching { Glide.with(this@SeriesDetailActivity).load(seriesCover).placeholder(R.drawable.vortex_logo).into(binding.seriesPoster) }
             }
             if (detail.backdrop.isNotBlank()) {
-                Glide.with(this@SeriesDetailActivity).load(detail.backdrop).into(binding.seriesBackdrop)
+                runCatching { Glide.with(this@SeriesDetailActivity).load(detail.backdrop).into(binding.seriesBackdrop) }
             }
 
             val metaParts = mutableListOf<String>()

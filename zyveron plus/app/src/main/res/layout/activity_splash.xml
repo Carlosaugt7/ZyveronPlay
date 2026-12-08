@@ -20,13 +20,11 @@
         android:alpha="0"
         android:background="@drawable/bg_blue_cta" />
 
-    <androidx.media3.ui.PlayerView
+    <View
         android:id="@+id/introPlayerView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone"
-        app:resize_mode="zoom"
-        app:use_controller="false" />
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/splashOverlay"

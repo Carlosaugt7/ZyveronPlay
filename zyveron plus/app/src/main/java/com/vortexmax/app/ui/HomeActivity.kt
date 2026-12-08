@@ -403,8 +403,8 @@ class HomeActivity : AppCompatActivity() {
         binding.featuredTeamHome.text = homeName.uppercase()
         binding.featuredTeamAway.text = awayName.uppercase()
 
-        Glide.with(this).load(match.escudo_casa ?: match.logo_casa ?: match.home_logo).into(binding.featuredLogoHome)
-        Glide.with(this).load(match.escudo_fora ?: match.logo_fora ?: match.away_logo).into(binding.featuredLogoAway)
+        runCatching { Glide.with(this).load(match.escudo_casa ?: match.logo_casa ?: match.home_logo).into(binding.featuredLogoHome) }
+        runCatching { Glide.with(this).load(match.escudo_fora ?: match.logo_fora ?: match.away_logo).into(binding.featuredLogoAway) }
 
         val parts = horario.split("•").map { it.trim() }
         val isLiveNow = horario.contains("AO VIVO", ignoreCase = true)

@@ -82,10 +82,10 @@ class MovieDetailActivity : AppCompatActivity() {
             if (detail.cover.isNotBlank()) movieCover = detail.cover
             binding.movieTitle.text = movieTitle
             if (movieCover.isNotBlank()) {
-                Glide.with(this@MovieDetailActivity).load(movieCover).placeholder(R.drawable.vortex_logo).into(binding.moviePoster)
+                runCatching { Glide.with(this@MovieDetailActivity).load(movieCover).placeholder(R.drawable.vortex_logo).into(binding.moviePoster) }
             }
             if (detail.backdrop.isNotBlank()) {
-                Glide.with(this@MovieDetailActivity).load(detail.backdrop).into(binding.movieBackdrop)
+                runCatching { Glide.with(this@MovieDetailActivity).load(detail.backdrop).into(binding.movieBackdrop) }
             }
 
             val metaParts = mutableListOf<String>()

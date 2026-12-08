@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 48,
-          versionName: "3.0.18",
+          versionCode: 49,
+          versionName: "3.0.19",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.18: Blindagem completa contra fechamento inesperado em celulares Android (Samsung/One UI e Android 8-15) e Smart TVs.",
+          releaseNotes: "Versão 3.0.19: Abertura leve sem PlayerView na Splash, ProGuard reforçado e tela de recuperação segura contra falhas em celulares Android.",
         }
       : {
           versionCode: 22,

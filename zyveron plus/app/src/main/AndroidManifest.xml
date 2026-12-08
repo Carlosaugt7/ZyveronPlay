@@ -60,6 +60,11 @@
         <activity android:name=".ui.ServicesWebActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" android:windowSoftInputMode="stateAlwaysHidden" />
         <activity android:name=".ui.YouTubeWebPlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified" />
         <activity android:name=".ui.PlayerActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="sensorLandscape" />
+        <activity
+            android:name=".ui.CrashActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:screenOrientation="unspecified" />
     </application>
 
 </manifest>
