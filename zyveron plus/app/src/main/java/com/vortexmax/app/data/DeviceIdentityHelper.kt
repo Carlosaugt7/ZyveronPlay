@@ -64,7 +64,7 @@ object DeviceIdentityHelper {
                 mediaDrm.release()
             }
             uniqueIdBytes.joinToString("") { "%02x".format(it) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }

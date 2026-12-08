@@ -11,12 +11,20 @@ import org.schabi.newpipe.extractor.localization.Localization
 class VortexApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        initFirebase()
-        NewPipe.init(
-            NewPipeDownloaderImpl(),
-            Localization("pt", "BR"),
-            ContentCountry("BR")
-        )
+        try {
+            initFirebase()
+        } catch (t: Throwable) {
+            android.util.Log.e("VortexApp", "Erro ao iniciar Firebase: ${t.message}", t)
+        }
+        try {
+            NewPipe.init(
+                NewPipeDownloaderImpl(),
+                Localization("pt", "BR"),
+                ContentCountry("BR")
+            )
+        } catch (t: Throwable) {
+            android.util.Log.e("VortexApp", "Erro ao iniciar NewPipe: ${t.message}", t)
+        }
     }
 
     private fun initFirebase() {

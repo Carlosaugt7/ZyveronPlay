@@ -100,6 +100,7 @@ class SeriesDetailActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val detail = XtreamApi.loadSeriesDetail(server, user, pass, seriesId, seriesTitle, seriesCover, initialPlot)
+            if (isFinishing || isDestroyed) return@launch
             seriesTitle = detail.title.ifBlank { seriesTitle }
             if (detail.cover.isNotBlank()) seriesCover = detail.cover
             binding.seriesTitle.text = seriesTitle

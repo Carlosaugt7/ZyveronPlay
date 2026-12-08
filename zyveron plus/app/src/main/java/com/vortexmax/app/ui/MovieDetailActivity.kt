@@ -77,6 +77,7 @@ class MovieDetailActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val detail = XtreamApi.loadVodDetail(server, user, pass, vodId, movieTitle, movieCover)
+            if (isFinishing || isDestroyed) return@launch
             movieTitle = detail.title.ifBlank { movieTitle }
             if (detail.cover.isNotBlank()) movieCover = detail.cover
             binding.movieTitle.text = movieTitle

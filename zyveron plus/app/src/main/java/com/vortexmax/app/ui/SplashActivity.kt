@@ -24,6 +24,7 @@ class SplashActivity : AppCompatActivity() {
     private var navigated = false
     private var bootstrapDone = false
     private var nextTarget: Class<*> = LoginActivity::class.java
+    private var pulseAnimator: ObjectAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,25 +41,29 @@ class SplashActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val startTime = System.currentTimeMillis()
-            val hasCachedSession = SessionStore.serverUrl(this@SplashActivity).isNotBlank() &&
-                SessionStore.username(this@SplashActivity).isNotBlank() &&
-                SessionStore.password(this@SplashActivity).isNotBlank()
+            try {
+                val hasCachedSession = SessionStore.serverUrl(this@SplashActivity).isNotBlank() &&
+                    SessionStore.username(this@SplashActivity).isNotBlank() &&
+                    SessionStore.password(this@SplashActivity).isNotBlank()
 
-            if (hasCachedSession) {
-                XtreamApi.activeFallbackDns = SessionStore.fallbackDns(this@SplashActivity)
-                XtreamApi.resolvedServerOverride = null
-                binding.splashSubtitle.text = "Conectado: ${SessionStore.serverName(this@SplashActivity)}"
-                nextTarget = HomeActivity::class.java
-            } else {
-                val authState = FirebaseDeviceService.checkDeviceOnce(this@SplashActivity)
-                if (authState is PlusAuthState.Active) {
-                    XtreamApi.activeFallbackDns = authState.fallbackDns
+                if (hasCachedSession) {
+                    XtreamApi.activeFallbackDns = SessionStore.fallbackDns(this@SplashActivity)
                     XtreamApi.resolvedServerOverride = null
-                    binding.splashSubtitle.text = "Conectado: ${authState.serverName}"
+                    binding.splashSubtitle.text = "Conectado: ${SessionStore.serverName(this@SplashActivity)}"
                     nextTarget = HomeActivity::class.java
                 } else {
-                    nextTarget = LoginActivity::class.java
+                    val authState = FirebaseDeviceService.checkDeviceOnce(this@SplashActivity)
+                    if (authState is PlusAuthState.Active) {
+                        XtreamApi.activeFallbackDns = authState.fallbackDns
+                        XtreamApi.resolvedServerOverride = null
+                        binding.splashSubtitle.text = "Conectado: ${authState.serverName}"
+                        nextTarget = HomeActivity::class.java
+                    } else {
+                        nextTarget = LoginActivity::class.java
+                    }
                 }
+            } catch (_: Throwable) {
+                nextTarget = LoginActivity::class.java
             }
 
             runCatching { PanelApi.bootstrapPanel(this@SplashActivity) }
@@ -97,6 +102,7 @@ class SplashActivity : AppCompatActivity() {
             .setDuration(800)
             .setInterpolator(DecelerateInterpolator())
             .withEndAction {
+                if (isFinishing || isDestroyed) return@withEndAction
                 val pulse = ObjectAnimator.ofPropertyValuesHolder(
                     binding.splashLogo,
                     PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.05f, 1f),
@@ -105,6 +111,7 @@ class SplashActivity : AppCompatActivity() {
                 pulse.duration = 1500
                 pulse.repeatCount = ObjectAnimator.INFINITE
                 pulse.interpolator = AccelerateDecelerateInterpolator()
+                pulseAnimator = pulse
                 pulse.start()
             }
             .start()
@@ -153,5 +160,11 @@ class SplashActivity : AppCompatActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        super.onDestroy()
     }
 }

@@ -12,3 +12,9 @@
 -dontwarn com.google.protobuf.**
 -keep class com.google.protobuf.** { *; }
 -dontwarn javax.script.**
+-keep class com.google.firebase.** { *; }
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

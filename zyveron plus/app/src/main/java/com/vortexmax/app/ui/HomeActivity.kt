@@ -271,7 +271,7 @@ class HomeActivity : AppCompatActivity() {
     private fun startClockAndWifiLoop() {
         val timeFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
         val dateFmt = SimpleDateFormat("E, dd MMM", Locale("pt", "BR"))
-        lifecycleScope.launch {
+        lifecycleScope.launch(safeHandler) {
             while (isActive) {
                 val now = Date()
                 binding.homeClock.text = timeFmt.format(now)
@@ -381,6 +381,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun bindFeaturedMatch(match: SportMatch?, pos: Int, total: Int) {
+        if (isFinishing || isDestroyed) return
         currentFeaturedMatch = match
         if (match == null) {
             binding.featuredLeague.text = "⚽ Agenda de Jogos"

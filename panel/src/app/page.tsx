@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 47,
-          versionName: "3.0.17",
+          versionCode: 48,
+          versionName: "3.0.18",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.17: Ativação automática mais estável, menos uso de memória em TVs e layout adaptado para celulares.",
+          releaseNotes: "Versão 3.0.18: Blindagem completa contra fechamento inesperado em celulares Android (Samsung/One UI e Android 8-15) e Smart TVs.",
         }
       : {
           versionCode: 22,
