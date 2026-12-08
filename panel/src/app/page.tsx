@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 49,
-          versionName: "3.0.19",
+          versionCode: 50,
+          versionName: "3.0.20",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.19: Abertura leve sem PlayerView na Splash, ProGuard reforçado e tela de recuperação segura contra falhas em celulares Android.",
+          releaseNotes: "Versão 3.0.20: Correção definitiva de NullPointerException ao abrir Filmes/Séries com campo container_extension nulo no servidor.",
         }
       : {
           versionCode: 22,

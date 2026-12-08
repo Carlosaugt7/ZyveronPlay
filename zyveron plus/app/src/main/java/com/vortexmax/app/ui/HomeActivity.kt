@@ -320,7 +320,15 @@ class HomeActivity : AppCompatActivity() {
                     !XtreamApi.isAdultCategory(cName) && !XtreamApi.isAdultCategory(item.name)
                 }
                 .take(4)
-                .map { Highlight(it.name, it.stream_icon, false, it.stream_id, it.container_extension) }
+                .map {
+                    Highlight(
+                        title = (it.name as String?) ?: "Filme",
+                        poster = (it.stream_icon as String?) ?: "",
+                        isSeries = false,
+                        id = it.stream_id,
+                        ext = ((it.container_extension as String?) ?: "mp4").ifBlank { "mp4" }
+                    )
+                }
 
             val series = XtreamApi.seriesItems
                 .filter { item ->
@@ -328,7 +336,15 @@ class HomeActivity : AppCompatActivity() {
                     !XtreamApi.isAdultCategory(cName) && !XtreamApi.isAdultCategory(item.name)
                 }
                 .take(4)
-                .map { Highlight(it.name, it.cover, true, it.series_id, "mp4") }
+                .map {
+                    Highlight(
+                        title = (it.name as String?) ?: "Série",
+                        poster = (it.cover as String?) ?: "",
+                        isSeries = true,
+                        id = it.series_id,
+                        ext = "mp4"
+                    )
+                }
 
             val highlights = (movies.take(2) + series.take(2) + movies.drop(2) + series.drop(2)).take(6)
             binding.recyclerHighlights.adapter = HighlightAdapter(

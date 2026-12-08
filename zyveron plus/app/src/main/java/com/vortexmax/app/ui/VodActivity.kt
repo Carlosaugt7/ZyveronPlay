@@ -473,7 +473,10 @@ class VodActivity : AppCompatActivity() {
         val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_VOD)
         val items = movies.map {
             val prefix = if (favIds.contains(it.stream_id)) "★ " else ""
-            HomeActivity.Highlight("$prefix${it.name}", it.stream_icon, false, it.stream_id, it.container_extension)
+            val safeName: String = (it.name as String?) ?: "Filme"
+            val safePoster: String = (it.stream_icon as String?) ?: ""
+            val safeExt: String = ((it.container_extension as String?) ?: "mp4").ifBlank { "mp4" }
+            HomeActivity.Highlight("$prefix$safeName", safePoster, false, it.stream_id, safeExt)
         }
         binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(
             items = items,
@@ -623,9 +626,11 @@ class VodActivity : AppCompatActivity() {
         val favIds = FavoritesManager.getIds(this, FavoritesManager.TYPE_SERIES)
         val items = series.map {
             val prefix = if (favIds.contains(it.series_id)) "★ " else ""
-            HomeActivity.Highlight("$prefix${it.name}", it.cover, true, it.series_id, "mp4")
+            val safeName: String = (it.name as String?) ?: "Série"
+            val safeCover: String = (it.cover as String?) ?: ""
+            HomeActivity.Highlight("$prefix$safeName", safeCover, true, it.series_id, "mp4")
         }
-        val plotById = series.associate { it.series_id to it.plot }
+        val plotById = series.associate { it.series_id to ((it.plot as String?) ?: "") }
         binding.recyclerVodGrid.adapter = HomeActivity.HighlightAdapter(
             items = items,
             onLongPress = { item ->

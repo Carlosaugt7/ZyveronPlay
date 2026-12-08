@@ -407,30 +407,57 @@ object XtreamApi {
         return list
     }
 
+    private fun safeStr(v: String?, fallback: String = ""): String {
+        @Suppress("USELESS_ELVIS")
+        return (v ?: fallback).ifBlank { fallback }
+    }
+
     suspend fun loadLive(server: String, user: String, pass: String) = withContext(Dispatchers.IO) {
         if (liveCategories.isEmpty()) {
-            liveCategories = fetchListWithFailover(server, user, pass, "get_live_categories")
+            liveCategories = fetchListWithFailover<XtreamCategory>(server, user, pass, "get_live_categories")
+                .map { it.copy(category_id = safeStr(it.category_id), category_name = safeStr(it.category_name, "Geral")) }
         }
         if (liveChannels.isEmpty()) {
-            liveChannels = fetchListWithFailover(server, user, pass, "get_live_streams")
+            liveChannels = fetchListWithFailover<LiveChannel>(server, user, pass, "get_live_streams")
+                .map { it.copy(name = safeStr(it.name, "Canal"), stream_icon = safeStr(it.stream_icon), category_id = safeStr(it.category_id, "0")) }
         }
     }
 
     suspend fun loadVod(server: String, user: String, pass: String) = withContext(Dispatchers.IO) {
         if (vodCategories.isEmpty()) {
-            vodCategories = fetchListWithFailover(server, user, pass, "get_vod_categories")
+            vodCategories = fetchListWithFailover<XtreamCategory>(server, user, pass, "get_vod_categories")
+                .map { it.copy(category_id = safeStr(it.category_id), category_name = safeStr(it.category_name, "Geral")) }
         }
         if (vodItems.isEmpty()) {
-            vodItems = fetchListWithFailover(server, user, pass, "get_vod_streams")
+            vodItems = fetchListWithFailover<VodItem>(server, user, pass, "get_vod_streams")
+                .map {
+                    it.copy(
+                        name = safeStr(it.name, "Filme"),
+                        stream_icon = safeStr(it.stream_icon),
+                        category_id = safeStr(it.category_id, "0"),
+                        rating = safeStr(it.rating),
+                        container_extension = safeStr(it.container_extension, "mp4")
+                    )
+                }
         }
     }
 
     suspend fun loadSeries(server: String, user: String, pass: String) = withContext(Dispatchers.IO) {
         if (seriesCategories.isEmpty()) {
-            seriesCategories = fetchListWithFailover(server, user, pass, "get_series_categories")
+            seriesCategories = fetchListWithFailover<XtreamCategory>(server, user, pass, "get_series_categories")
+                .map { it.copy(category_id = safeStr(it.category_id), category_name = safeStr(it.category_name, "Geral")) }
         }
         if (seriesItems.isEmpty()) {
-            seriesItems = fetchListWithFailover(server, user, pass, "get_series")
+            seriesItems = fetchListWithFailover<SeriesItem>(server, user, pass, "get_series")
+                .map {
+                    it.copy(
+                        name = safeStr(it.name, "Série"),
+                        cover = safeStr(it.cover),
+                        category_id = safeStr(it.category_id, "0"),
+                        rating = safeStr(it.rating),
+                        plot = safeStr(it.plot)
+                    )
+                }
         }
     }
 
