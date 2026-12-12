@@ -159,6 +159,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::deviceManager.isInitialized) {
+            deviceManager.ensureListening()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         deviceManager.stopListening()

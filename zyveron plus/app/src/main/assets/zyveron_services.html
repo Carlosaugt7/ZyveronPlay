@@ -2,6 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Zyveron Plus</title>
 <style>
@@ -224,11 +225,11 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     top.appendChild(button('Voltar',back,'','ChevronLeft'));
     var tabs = add(p,'div','service-tabs'), out = add(p,'div','service-results'), foot = add(p,'div','service-foot');
     var audio, now, progress, clock, playToggle, videoPane, videoPlayer, tick, selection = 0;
-    var useVideo = true, videoActive = false, muted = false, nativePlaying = false, nativeDuration = 0, nativeMode = false;
+    var useVideo = true, videoActive = false, muted = false, nativePlaying = false, nativeDuration = 0, nativeMode = false, userPaused = false;
     state.playlists = state.playlists || [];
 
     function stopTrack(){
-      selection++; clearInterval(tick); nativePlaying = false; nativeDuration = 0; nativeMode = false;
+      selection++; clearInterval(tick); nativePlaying = false; nativeDuration = 0; nativeMode = false; userPaused = false;
       if(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.stopMusic === 'function'){
         window.ZyveronFlixBridge.stopMusic();
       }
@@ -399,16 +400,16 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
       }
     }
     function listen(t, isAuto){
-      stopTrack(); track=t; store('history',t); now.textContent = t.title+' · '+t.artist;
+      stopTrack(); track=t; userPaused=false; store('history',t); now.textContent = t.title+' · '+t.artist;
       stage.hidden=false; clear(art);
       if(t.image) art.appendChild(picture(t.image,'',''));
       add(art,'strong','',t.title); add(art,'span','',t.artist||'');
       if(wide) revealMusic(); else if(!isAuto) expand.focus();
       var request = selection;
-      function nativeFallback(){
+      function nativeFallback(resumeSec, prefVid){
         if(request !== selection) return;
         if(!(window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.playMusicTrack === 'function')){ message('Vídeo indisponível. Tocando a prévia de áudio.'); preview(t); return; }
-        nativeMode = true; videoActive = true;
+        nativeMode = true; videoActive = true; userPaused = false;
         if(videoPlayer){ try{ videoPlayer.destroy(); }catch(e){} videoPlayer = null; }
         clearInterval(tick); if(videoPane){ clear(videoPane); videoPane.hidden = true; } art.hidden = false;
         window.__zyvNativeAudio = function(ev, posSec, durSec, info){
@@ -428,11 +429,16 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
             setTimeout(advanceNextTrack, 100);
           }
         };
-        window.ZyveronFlixBridge.playMusicTrack(request, t.artist+' '+t.title+' oficial', safeURL(t.url));
+        var qFull = t.artist+' '+t.title+' oficial';
+        if(typeof window.ZyveronFlixBridge.playMusicTrackFrom === 'function'){
+          window.ZyveronFlixBridge.playMusicTrackFrom(request, qFull, safeURL(t.url), Math.max(0, Math.floor(resumeSec || 0)), String(prefVid || ''));
+        } else {
+          window.ZyveronFlixBridge.playMusicTrack(request, qFull, safeURL(t.url));
+        }
       }
       function tryEmbed(items, i){
         if(request !== selection) return;
-        if(i >= items.length || i >= 4){ nativeFallback(); return; }
+        if(i >= items.length || i >= 4){ nativeFallback(0, ''); return; }
         loadYouTube().then(function(){
           if(request !== selection) return;
           if(videoPlayer){ try{ videoPlayer.destroy(); }catch(e){} videoPlayer = null; }
@@ -441,7 +447,7 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
           var mount = add(videoPane,'div');
           var cover = add(videoPane,'div','music-cover'); cover.innerHTML = '<i></i>';
           add(videoPane,'small','muted',items[i].title);
-          var failed = false, started = false, coverHidden = false;
+          var failed = false, started = false, coverHidden = false, autoResumeTries = 0, lastTickPos = -1, stallTicks = 0;
           function hideCover(){
             if(coverHidden) return; coverHidden = true;
             cover.style.opacity = '0';
@@ -450,41 +456,114 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
           function next(){ if(failed || started || request !== selection) return; failed = true; tryEmbed(items, i+1); }
           var guard = setTimeout(next, 14000);
           var coverGuard = setTimeout(hideCover, 15000);
-          videoPlayer = new YT.Player(mount,{videoId:items[i].id,playerVars:{autoplay:1,controls:0,modestbranding:1,iv_load_policy:3,cc_load_policy:0,playsinline:1,rel:0,origin:'https://flix.loja-am.top'},
+          videoPlayer = new YT.Player(mount,{videoId:items[i].id,playerVars:{autoplay:1,controls:0,modestbranding:1,iv_load_policy:3,cc_load_policy:0,playsinline:1,rel:0,enablejsapi:1,origin:'https://flix.loja-am.top'},
             events:{
               onReady:function(e){
                 if(request===selection){
-                  try{ e.target.getIframe().style.background='#000'; }catch(_){}
-                  e.target.getIframe().tabIndex=-1;
-                  if(muted) e.target.mute();
                   try{
-                    var st = (typeof e.target.getPlayerState === 'function') ? e.target.getPlayerState() : -1;
-                    if(st !== 1 && st !== 3) e.target.playVideo();
+                    var ifr = e.target.getIframe();
+                    if(ifr){
+                      ifr.style.background = '#000';
+                      ifr.tabIndex = -1;
+                      ifr.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture');
+                      ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+                    }
                   }catch(_){}
+                  try{ if(typeof e.target.unloadModule === 'function') e.target.unloadModule('captions'); }catch(_){}
+                  try{
+                    if(muted) e.target.mute(); else { e.target.unMute(); e.target.setVolume(100); }
+                  }catch(_){}
+                  setTimeout(function(){
+                    if(request===selection && !started && !userPaused && videoPlayer && typeof videoPlayer.getPlayerState === 'function'){
+                      try{
+                        var st = videoPlayer.getPlayerState();
+                        if(st !== 1 && st !== 3){
+                          if(!muted){ videoPlayer.unMute(); videoPlayer.setVolume(100); }
+                          videoPlayer.playVideo();
+                        }
+                      }catch(_){}
+                    }
+                  }, 1300);
                 }
               },
-              onError:function(){ clearTimeout(guard); clearTimeout(coverGuard); next(); },
+              onError:function(){ clearTimeout(guard); clearTimeout(coverGuard); if(started){ nativeFallback(Math.max(0, lastTickPos), items[i].id); } else { next(); } },
               onStateChange:function(e){
                 if(request!==selection) return;
-                if(e.data===1){ started = true; clearTimeout(guard); clearTimeout(coverGuard); setTimeout(hideCover, 350); }
-                else if(!started && e.data===5){ try{ e.target.playVideo(); }catch(_){} }
-                revealMusic(); playToggle.lastChild.textContent = e.data===1 ? 'Ⅱ  Pausar' : '▶  Ouvir';
+                if(e.data===1){
+                  started = true; autoResumeTries = 0; stallTicks = 0;
+                  clearTimeout(guard); clearTimeout(coverGuard); setTimeout(hideCover, 320);
+                  try{ if(!muted){ e.target.unMute(); e.target.setVolume(100); } }catch(_){}
+                  revealMusic(); playToggle.lastChild.textContent = 'Ⅱ  Pausar';
+                  return;
+                }
+                if(!started && e.data===5 && !userPaused){
+                  setTimeout(function(){ if(request===selection && !userPaused){ try{ e.target.playVideo(); }catch(_){} } }, 250);
+                  return;
+                }
+                if(e.data===2){
+                  if(userPaused){
+                    revealMusic(); playToggle.lastChild.textContent = '▶  Ouvir';
+                    return;
+                  }
+                  var curT = 0, totT = 0;
+                  try{ curT = e.target.getCurrentTime() || 0; totT = e.target.getDuration() || 0; }catch(_){}
+                  if(totT > 0 && curT >= totT - 1.5){
+                    setTimeout(advanceNextTrack, 100);
+                    return;
+                  }
+                  if(autoResumeTries < 5){
+                    autoResumeTries++;
+                    setTimeout(function(){
+                      if(request===selection && !userPaused && videoPlayer && typeof videoPlayer.playVideo === 'function'){
+                        try{
+                          if(!muted && videoPlayer.unMute) videoPlayer.unMute();
+                          videoPlayer.playVideo();
+                        }catch(_){}
+                      }
+                    }, 260);
+                  } else {
+                    clearInterval(tick);
+                    nativeFallback(curT, items[i].id);
+                  }
+                  return;
+                }
                 if(e.data===0){ setTimeout(advanceNextTrack, 100); }
               }
             }
           });
           tick = setInterval(function(){
-            if(!videoPlayer || !videoPlayer.getDuration) return;
+            if(request !== selection || !videoPlayer || !videoPlayer.getDuration) return;
             var total = videoPlayer.getDuration()||0, pos = videoPlayer.getCurrentTime()||0;
             clock.textContent = time(pos); duration.textContent = time(total); progress.value = total ? 1000*pos/total : 0;
+            if(started && !userPaused){
+              if(total > 0 && pos >= total - 0.8){
+                clearInterval(tick);
+                setTimeout(advanceNextTrack, 100);
+                return;
+              }
+              if(pos > lastTickPos + 0.12){
+                lastTickPos = pos;
+                stallTicks = 0;
+              } else {
+                stallTicks++;
+                if(stallTicks === 5){
+                  try{ if(!muted && videoPlayer.unMute) videoPlayer.unMute(); videoPlayer.playVideo(); }catch(_){}
+                } else if(stallTicks === 10){
+                  try{ videoPlayer.seekTo(pos + 0.5, true); videoPlayer.playVideo(); }catch(_){}
+                } else if(stallTicks >= 18){
+                  clearInterval(tick);
+                  nativeFallback(pos, items[i].id);
+                }
+              }
+            }
           }, 500);
-        }).catch(nativeFallback);
+        }).catch(function(){ nativeFallback(0, ''); });
       }
       api('discover',{service:'youtube',query:t.artist+' '+t.title+' oficial'}).then(function(items){
         if(request!==selection) return;
-        if(!items.length){ nativeFallback(); return; }
+        if(!items.length){ nativeFallback(0, ''); return; }
         tryEmbed(items, 0);
-      }).catch(nativeFallback);
+      }).catch(function(){ nativeFallback(0, ''); });
     }
     function choose(items, i, isAuto){ current=items; index=i; var t=items[i]; if(!t) return; if(t.type==='preview') listen(t, isAuto); else watch(t); }
     function skip(step, isAuto){ if(!current.length) return; choose(current, shuffle ? Math.floor(Math.random()*current.length) : (index+step+current.length)%current.length, isAuto); }
@@ -631,11 +710,27 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
     playToggle = control('Ouvir ou pausar','▶  Ouvir',function(){
       if(!track){ if(current.length) choose(current,0); return; }
       if(nativeMode && window.ZyveronFlixBridge && typeof window.ZyveronFlixBridge.toggleMusicPlay === 'function'){
+        userPaused = nativePlaying;
         window.ZyveronFlixBridge.toggleMusicPlay();
         return;
       }
-      if(videoActive){ if(videoPlayer && videoPlayer.getPlayerState){ if(videoPlayer.getPlayerState()===1) videoPlayer.pauseVideo(); else videoPlayer.playVideo(); } return; }
-      if(audio.paused) audio.play().catch(function(){ message('Prévia indisponível.'); }); else audio.pause();
+      if(videoActive){
+        if(videoPlayer && videoPlayer.getPlayerState){
+          if(!userPaused && videoPlayer.getPlayerState()===1){
+            userPaused = true;
+            videoPlayer.pauseVideo();
+            playToggle.lastChild.textContent = '▶  Ouvir';
+          } else {
+            userPaused = false;
+            try{ if(!muted && videoPlayer.unMute){ videoPlayer.unMute(); videoPlayer.setVolume(100); } }catch(_){}
+            videoPlayer.playVideo();
+            playToggle.lastChild.textContent = 'Ⅱ  Pausar';
+          }
+        }
+        return;
+      }
+      if(audio.paused){ userPaused = false; audio.play().catch(function(){ message('Prévia indisponível.'); }); }
+      else { userPaused = true; audio.pause(); }
     });
     control('Próxima','',function(){ skip(1); },'Next');
     control('Repetir','',function(){ repeat=!repeat; audio.loop=repeat; this.setAttribute('aria-pressed',String(repeat)); },'Repeat');

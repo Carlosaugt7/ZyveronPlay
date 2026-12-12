@@ -64,6 +64,17 @@ fun ActivationScreen(
         }
     }
 
+    // Rede de segurança automática para Mi Stick TV / Smart TVs Android:
+    // Verifica periodicamente caso o stream gRPC em tempo real seja filtrado pela rede local
+    LaunchedEffect(mac) {
+        var attempts = 0
+        while (attempts < 45) {
+            delay(20_000L)
+            attempts++
+            onRetry()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()

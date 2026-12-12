@@ -28,7 +28,7 @@ object DeviceIdentityHelper {
      */
     fun getVirtualMac(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val cachedMac = prefs.getString(KEY_VIRTUAL_MAC, null)
+        val cachedMac = prefs.getString(KEY_VIRTUAL_MAC, null)?.trim()?.uppercase(Locale.US)
         if (!cachedMac.isNullOrEmpty()) {
             return cachedMac
         }

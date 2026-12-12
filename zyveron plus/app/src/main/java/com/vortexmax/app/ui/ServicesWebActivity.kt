@@ -1,9 +1,14 @@
 package com.vortexmax.app.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -58,6 +63,7 @@ class ServicesWebActivity : AppCompatActivity() {
     private var currentPreviewFallback: String = ""
     private var triedPreviewFallback: Boolean = false
     private var isMusicMuted: Boolean = false
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val progressTicker = object : Runnable {
@@ -124,8 +130,16 @@ class ServicesWebActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             javaScriptCanOpenWindowsAutomatically = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString =
-                "Mozilla/5.0 (Linux; Android 13; TV Box) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            val rawUa = runCatching { WebSettings.getDefaultUserAgent(this@ServicesWebActivity) }.getOrNull().orEmpty()
+            userAgentString = if (rawUa.isNotBlank()) {
+                rawUa.replace("; wv)", ")").replace("Version/4.0 ", "")
+            } else {
+                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            }
+        }
+
+        if (serviceMode == "music") {
+            requestMusicAudioFocus()
         }
 
         webView.addJavascriptInterface(ServicesBridge(), "ZyveronFlixBridge")
@@ -172,8 +186,43 @@ class ServicesWebActivity : AppCompatActivity() {
         }
     }
 
+    private fun requestMusicAudioFocus() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener { /* Mantém música ativa sem auto-pausa espúria na TV */ }
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        }
+    }
+
+    private fun abandonMusicAudioFocus() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
+            }
+            audioFocusRequest = null
+        }
+    }
+
     @OptIn(UnstableApi::class)
-    private fun startNativeMusicStream(url: String, customUa: String) {
+    private fun startNativeMusicStream(url: String, customUa: String, startSec: Int = 0) {
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             uiHandler.removeCallbacks(progressTicker)
@@ -194,7 +243,7 @@ class ServicesWebActivity : AppCompatActivity() {
                         if (!triedPreviewFallback && currentPreviewFallback.isNotBlank()) {
                             triedPreviewFallback = true
                             emitMusicEvent("fallback")
-                            startNativeMusicStream(currentPreviewFallback, webUserAgent)
+                            startNativeMusicStream(currentPreviewFallback, webUserAgent, 0)
                         } else {
                             emitMusicEvent("error", 0, 0, "Não foi possível reproduzir esta música.")
                         }
@@ -215,6 +264,9 @@ class ServicesWebActivity : AppCompatActivity() {
             exo.volume = if (isMusicMuted) 0f else 1f
             exo.setMediaSource(mediaSrc)
             exo.prepare()
+            if (startSec > 0) {
+                exo.seekTo(startSec.toLong() * 1000L)
+            }
             exo.play()
             uiHandler.post(progressTicker)
         }
@@ -323,37 +375,54 @@ class ServicesWebActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun playMusicTrack(reqId: Int, query: String, previewUrl: String) {
+            playMusicTrackFrom(reqId, query, previewUrl, 0, "")
+        }
+
+        @JavascriptInterface
+        fun playMusicTrackFrom(reqId: Int, query: String, previewUrl: String, startSec: Int, preferredVideoId: String) {
             activeMusicReqId = reqId
             currentPreviewFallback = previewUrl.trim()
             triedPreviewFallback = false
+            val safeStart = startSec.coerceAtLeast(0)
+            val prefVid = preferredVideoId.trim()
             lifecycleScope.launch(Dispatchers.IO) {
                 var resolved: Pair<String, String>? = null
                 var matchedTitle = ""
                 runCatching {
-                    val results = fetchYouTube(query)
-                    val limit = minOf(results.length(), 3)
-                    for (idx in 0 until limit) {
-                        if (activeMusicReqId != reqId) return@launch
-                        val item = results.getJSONObject(idx)
-                        val vid = item.optString("id", "")
-                        if (vid.isBlank()) continue
-                        val cand = extractViaNewPipe(vid, audioOnlyPreferred = true)
-                            ?: extractViaAndroidVr(vid, audioOnlyPreferred = true)?.let { it to vrUserAgent }
-                        if (cand != null && cand.first.isNotBlank()) {
-                            resolved = cand
-                            matchedTitle = item.optString("title", "")
-                            break
+                    if (prefVid.isNotBlank()) {
+                        val directCand = extractViaNewPipe(prefVid, audioOnlyPreferred = true)
+                            ?: extractViaAndroidVr(prefVid, audioOnlyPreferred = true)?.let { it to vrUserAgent }
+                        if (directCand != null && directCand.first.isNotBlank()) {
+                            resolved = directCand
+                            matchedTitle = query
+                        }
+                    }
+                    if (resolved == null) {
+                        val results = fetchYouTube(query)
+                        val limit = minOf(results.length(), 3)
+                        for (idx in 0 until limit) {
+                            if (activeMusicReqId != reqId) return@launch
+                            val item = results.getJSONObject(idx)
+                            val vid = item.optString("id", "")
+                            if (vid.isBlank()) continue
+                            val cand = extractViaNewPipe(vid, audioOnlyPreferred = true)
+                                ?: extractViaAndroidVr(vid, audioOnlyPreferred = true)?.let { it to vrUserAgent }
+                            if (cand != null && cand.first.isNotBlank()) {
+                                resolved = cand
+                                matchedTitle = item.optString("title", "")
+                                break
+                            }
                         }
                     }
                 }
                 if (activeMusicReqId != reqId) return@launch
                 if (resolved != null) {
-                    emitMusicEvent("full", 0, 0, matchedTitle)
-                    startNativeMusicStream(resolved!!.first, resolved!!.second)
+                    emitMusicEvent("full", safeStart, 0, matchedTitle)
+                    startNativeMusicStream(resolved!!.first, resolved!!.second, safeStart)
                 } else if (currentPreviewFallback.isNotBlank()) {
                     triedPreviewFallback = true
                     emitMusicEvent("fallback")
-                    startNativeMusicStream(currentPreviewFallback, webUserAgent)
+                    startNativeMusicStream(currentPreviewFallback, webUserAgent, 0)
                 } else {
                     emitMusicEvent("error", 0, 0, "Áudio indisponível.")
                 }
@@ -592,14 +661,22 @@ class ServicesWebActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        runCatching { webView.onPause() }
+        // No modo Música, evita suspender o WebView caso seja apenas um overlay do sistema Android TV
+        if (serviceMode != "music" || isFinishing) {
+            runCatching { webView.onPause() }
+        }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        runCatching { webView.onResume() }
-        if (serviceMode == "youtube") {
+        runCatching {
+            webView.onResume()
+            webView.resumeTimers()
+        }
+        if (serviceMode == "music") {
+            requestMusicAudioFocus()
+        } else if (serviceMode == "youtube") {
             runCatching {
                 webView.evaluateJavascript("if(window.__zyvSyncYtLists){window.__zyvSyncYtLists();}", null)
             }
@@ -608,6 +685,7 @@ class ServicesWebActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(progressTicker)
+        abandonMusicAudioFocus()
         runCatching {
             musicExo?.release()
             musicExo = null

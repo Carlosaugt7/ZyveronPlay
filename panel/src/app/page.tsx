@@ -80,16 +80,16 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 50,
-          versionName: "3.0.20",
+          versionCode: 51,
+          versionName: "3.0.21",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.20: Correção definitiva de NullPointerException ao abrir Filmes/Séries com campo container_extension nulo no servidor.",
+          releaseNotes: "Versão 3.0.21: Correção no YouTube (fim do reinício e ícone de mudo) e reprodução contínua sem pausa aos 30-40s no módulo Música.",
         }
       : {
-          versionCode: 22,
-          versionName: "2.9.7",
+          versionCode: 23,
+          versionName: "2.9.8",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-          releaseNotes: "Versão 2.9.7: Sinopse real em Filmes e Séries, checagem OTA dupla e failover automático de DNS.",
+          releaseNotes: "Versão 2.9.8: Correção definitiva de liberação automática em Mi Stick TV e Smart TVs Android (resolução automática de DNS + contingência HTTPS).",
         };
 
     FirestoreSync.fetchAppUpdate(target).then((info) => {

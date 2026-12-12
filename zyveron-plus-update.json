@@ -1,7 +1,7 @@
 {
-  "versionCode": 50,
-  "versionName": "3.0.20",
+  "versionCode": 51,
+  "versionName": "3.0.21",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.20: Correção definitiva de NullPointerException ao abrir Filmes/Séries com campo container_extension nulo no servidor.",
+  "releaseNotes": "Versão 3.0.21: Correção no YouTube (fim do reinício e ícone de mudo) e reprodução contínua sem pausa aos 30-40s no módulo Música.",
   "isMandatory": false
 }

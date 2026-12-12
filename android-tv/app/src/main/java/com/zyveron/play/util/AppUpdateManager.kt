@@ -40,12 +40,10 @@ object AppUpdateManager {
     private const val DEFAULT_FALLBACK_APK_URL = "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk"
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
+        NetworkSecurityHelper.createUnsafeOkHttpClient(
+            connectTimeoutSec = 25,
+            readTimeoutSec = 60
+        )
     }
 
     /**
