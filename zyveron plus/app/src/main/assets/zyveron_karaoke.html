@@ -240,11 +240,11 @@ body.stage-fullscreen .scenery-dim {
 }
 .stage-mini-overlay {
   position: absolute; inset: 0; z-index: 2;
-  background: radial-gradient(circle at center, rgba(4,11,26,0.34) 0%, rgba(4,11,26,0.78) 100%);
+  background: radial-gradient(circle at center, rgba(4,11,26,0.16) 0%, rgba(4,11,26,0.52) 100%);
 }
 body.stage-fullscreen .stage-mini-scenery { opacity: 0; }
 body.stage-fullscreen .stage-mini-overlay {
-  background: radial-gradient(circle at center, rgba(4,11,26,0.18) 0%, rgba(4,11,26,0.62) 100%);
+  background: radial-gradient(circle at center, rgba(4,11,26,0.12) 0%, rgba(4,11,26,0.44) 100%);
 }
 
 /* Container do Vídeo YouTube (oculto 1x1 no Modo Paisagem ou visível no Modo Vídeo) */
@@ -264,10 +264,11 @@ body.stage-fullscreen .stage-mini-overlay {
 }
 .video-cover {
   position: absolute; inset: 0; z-index: 4;
-  background: #040B1A;
+  background: rgba(4, 11, 26, 0.72);
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: .6rem; transition: opacity .25s; pointer-events: none;
 }
+.video-cover[hidden] { display: none !important; }
 .video-cover i {
   width: 40px; height: 40px;
   border: 3.5px solid rgba(255,255,255,.16);
@@ -519,10 +520,12 @@ body.stage-fullscreen.stage-idle .sync-Controls {
           <div id="lyricNext" class="lyric-next">Cante com amigos e família sem anúncios</div>
           <div id="lyricNext2" class="lyric-next2">Adicione próximas músicas na Fila do Karaokê</div>
           <div id="syncControls" class="sync-Controls" hidden>
-            <span>Sincronia da letra:</span>
+            <span>Sincronia:</span>
+            <button type="button" id="btnSyncMinus2">-2s</button>
             <button type="button" id="btnSyncMinus">-0.5s</button>
             <span id="syncOffsetLabel">0.0s</span>
             <button type="button" id="btnSyncPlus">+0.5s</button>
+            <button type="button" id="btnSyncPlus2">+2s</button>
           </div>
         </div>
       </div>
@@ -723,11 +726,14 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       if(window.ZyveronKaraokeBridge && typeof window.ZyveronKaraokeBridge.prepareKaraokeSession === 'function'){
         var id = ++reqCounter;
         pending[id] = { resolve: resolve, reject: reject };
+        var durParts = String(track.duration || '').split(':');
+        var durSec = durParts.length === 2 ? ((parseInt(durParts[0], 10) || 0) * 60 + (parseInt(durParts[1], 10) || 0)) : 0;
         window.ZyveronKaraokeBridge.prepareKaraokeSession(
           id,
           String(track.title || ''),
           String(track.artist || ''),
-          String(track.videoId || '')
+          String(track.videoId || ''),
+          durSec
         );
       } else {
         reject(new Error('Bridge indisponível.'));
@@ -1029,8 +1035,8 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     stopPlayback();
     var mySeq = sessionSeq;
     currentTrack = track;
-    lyricOffsetSec = 0;
-    syncOffsetLabel.textContent = '0.0s';
+    lyricOffsetSec = getSavedSyncOffset(track);
+    syncOffsetLabel.textContent = (lyricOffsetSec >= 0 ? '+' : '') + lyricOffsetSec.toFixed(1) + 's';
     parsedLyrics = [];
     plainLyricsLines = [];
 
@@ -1453,16 +1459,32 @@ body.stage-fullscreen.stage-idle .sync-Controls {
   btnFullscreenStage.onclick = function(){ setStageFullscreen(true); };
   btnExitFull.onclick = function(){ setStageFullscreen(false); };
 
-  document.getElementById('btnSyncMinus').onclick = function(){
-    lyricOffsetSec = Math.round((lyricOffsetSec - 0.5) * 10) / 10;
+  function getSavedSyncOffset(track){
+    try {
+      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v1') || '{}') || {};
+      var key = (track.title || '') + '|' + (track.artist || '');
+      return typeof map[key] === 'number' ? map[key] : 0;
+    } catch(_){ return 0; }
+  }
+  function saveSyncOffset(track, offset){
+    if(!track) return;
+    try {
+      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v1') || '{}') || {};
+      var key = (track.title || '') + '|' + (track.artist || '');
+      map[key] = offset;
+      localStorage.setItem('zyv_karaoke_sync_v1', JSON.stringify(map));
+    } catch(_){}
+  }
+  function adjustSync(delta){
+    lyricOffsetSec = Math.round((lyricOffsetSec + delta) * 10) / 10;
     syncOffsetLabel.textContent = (lyricOffsetSec >= 0 ? '+' : '') + lyricOffsetSec.toFixed(1) + 's';
+    saveSyncOffset(currentTrack, lyricOffsetSec);
     renderLyricsAt(currentPosSec);
-  };
-  document.getElementById('btnSyncPlus').onclick = function(){
-    lyricOffsetSec = Math.round((lyricOffsetSec + 0.5) * 10) / 10;
-    syncOffsetLabel.textContent = (lyricOffsetSec >= 0 ? '+' : '') + lyricOffsetSec.toFixed(1) + 's';
-    renderLyricsAt(currentPosSec);
-  };
+  }
+  document.getElementById('btnSyncMinus2').onclick = function(){ adjustSync(-2.0); };
+  document.getElementById('btnSyncMinus').onclick = function(){ adjustSync(-0.5); };
+  document.getElementById('btnSyncPlus').onclick = function(){ adjustSync(0.5); };
+  document.getElementById('btnSyncPlus2').onclick = function(){ adjustSync(2.0); };
 
   btnPlayPause.onclick = function(){
     if(!currentTrack){

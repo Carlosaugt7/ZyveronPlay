@@ -192,7 +192,7 @@ class ZyveronPlayerManager(private val context: Context) {
 
     private fun generateStreamCandidates(rawUrl: String): List<String> {
         val candidates = mutableListOf<String>()
-        val primary = UrlHelper.normalizeUrl(rawUrl)
+        val primary = UrlHelper.normalizeStreamUrl(rawUrl)
         if (primary.isBlank()) return candidates
         candidates.add(primary)
 
@@ -289,7 +289,7 @@ class ZyveronPlayerManager(private val context: Context) {
             streamCandidates = generateStreamCandidates(url)
             currentCandidateIndex = 0
 
-            val targetUrl = streamCandidates.getOrElse(0) { UrlHelper.normalizeUrl(url) }
+            val targetUrl = streamCandidates.getOrElse(0) { UrlHelper.normalizeStreamUrl(url) }
             if (targetUrl.isBlank()) {
                 Log.w("ZyveronPlayer", "URL vazia ou não configurada para stream.")
                 _playbackState.value = PlaybackState.Error(
@@ -327,7 +327,7 @@ class ZyveronPlayerManager(private val context: Context) {
             val rawUrl = currentStreamUrl ?: return
             streamCandidates = generateStreamCandidates(rawUrl)
             currentCandidateIndex = 0
-            val url = streamCandidates.firstOrNull() ?: UrlHelper.normalizeUrl(rawUrl)
+            val url = streamCandidates.firstOrNull() ?: UrlHelper.normalizeStreamUrl(rawUrl)
             if (url.isBlank()) return
             _playbackState.value = PlaybackState.Buffering
             val player = getPlayer()

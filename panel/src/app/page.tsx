@@ -80,16 +80,16 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 52,
-          versionName: "3.0.22",
+          versionCode: 53,
+          versionName: "3.0.23",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.22: Novo módulo Karaokê sem anúncios com paisagens leves aleatórias, letras sincronizadas, fila de músicas e pontuação Videokê.",
+          releaseNotes: "Versão 3.0.23: Música com capa do álbum e autoplay contínuo; Karaokê com paisagens visíveis, remoção do spinner travado e filtro estrito sem voz.",
         }
       : {
-          versionCode: 23,
-          versionName: "2.9.8",
+          versionCode: 24,
+          versionName: "2.9.9",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-          releaseNotes: "Versão 2.9.8: Correção definitiva de liberação automática em Mi Stick TV e Smart TVs Android (resolução automática de DNS + contingência HTTPS).",
+          releaseNotes: "Versão 2.9.9: Correção definitiva de reprodução em Canais Ao Vivo, Filmes e Séries.",
         };
 
     FirestoreSync.fetchAppUpdate(target).then((info) => {

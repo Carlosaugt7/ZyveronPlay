@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "2.9.8",
+  "versionCode": 24,
+  "versionName": "2.9.9",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-  "releaseNotes": "Versão 2.9.8: Correção definitiva de liberação automática em Mi Stick TV e Smart TVs Android (resolução automática de DNS do servidor + contingência HTTPS HTTP/1.1).",
+  "releaseNotes": "Versão 2.9.9: Correção definitiva de reprodução em Canais Ao Vivo, Filmes e Séries (preservação da URL completa do stream).",
   "isMandatory": false
 }

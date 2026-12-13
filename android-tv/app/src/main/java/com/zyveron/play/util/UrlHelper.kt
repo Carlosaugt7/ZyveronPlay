@@ -40,6 +40,17 @@ object UrlHelper {
         }
     }
 
+    fun normalizeStreamUrl(rawUrl: String?): String {
+        if (rawUrl.isNullOrBlank()) return ""
+        var trimmed = rawUrl.trim().replace("\"", "").replace("'", "")
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed = "http://$trimmed"
+        }
+        return trimmed
+    }
+
     fun buildLiveStreamUrl(serverDns: String, username: String, password: String, streamId: Int, protocol: String = "ts"): String {
         val cleanDns = normalizeUrl(serverDns)
         val ext = if (protocol.equals("hls", ignoreCase = true)) "m3u8" else "ts"

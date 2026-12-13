@@ -257,29 +257,27 @@ class KaraokeActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun prepareKaraokeSession(reqId: Int, title: String, artist: String, directVideoId: String) {
+        fun prepareKaraokeSession(reqId: Int, title: String, artist: String, directVideoId: String, targetDurationSec: Int) {
             lifecycleScope.launch(Dispatchers.IO) {
                 val payload = JSONObject()
                 try {
                     coroutineScope {
                         val lyricsDeferred = async { fetchSyncedLyrics(title, artist) }
                         val videosDeferred = async {
+                            val fetched = fetchKaraokeYoutubeCandidates(title, artist, targetDurationSec)
                             if (directVideoId.isNotBlank()) {
                                 val arr = JSONArray()
                                 arr.put(JSONObject().apply {
                                     put("id", directVideoId)
                                     put("title", "$title - $artist (Karaokê)")
                                 })
-                                val extra = runCatching { fetchKaraokeYoutubeCandidates(title, artist) }.getOrNull()
-                                if (extra != null) {
-                                    for (i in 0 until extra.length()) {
-                                        val item = extra.optJSONObject(i) ?: continue
-                                        if (item.optString("id") != directVideoId) arr.put(item)
-                                    }
+                                for (i in 0 until fetched.length()) {
+                                    val item = fetched.optJSONObject(i) ?: continue
+                                    if (item.optString("id") != directVideoId) arr.put(item)
                                 }
                                 arr
                             } else {
-                                fetchKaraokeYoutubeCandidates(title, artist)
+                                fetched
                             }
                         }
 
@@ -430,12 +428,13 @@ class KaraokeActivity : AppCompatActivity() {
 
         if (out.length() >= 6) return out
 
-        // 2) Complementa com resultados diretos de Karaokê do YouTube caso seja música regional/ao vivo
+        // 2) Complementa com resultados estritamente de Karaokê/Playback do YouTube caso seja música regional
         runCatching {
-            val ytItems = fetchYouTubeSearch("$cleanQuery karaoke")
-            for (i in 0 until ytItems.length()) {
+            val ytItems = fetchYouTubeSearch("$cleanQuery karaoke instrumental")
+            val filtered = filterAndRankKaraokeVideos(ytItems, cleanQuery, "", 0)
+            for (i in 0 until filtered.length()) {
                 if (out.length() >= 20) break
-                val item = ytItems.optJSONObject(i) ?: continue
+                val item = filtered.optJSONObject(i) ?: continue
                 val vid = item.optString("id", "")
                 if (vid.isBlank()) continue
                 val rawTitle = item.optString("title", "")
@@ -459,18 +458,85 @@ class KaraokeActivity : AppCompatActivity() {
         return out
     }
 
-    private fun fetchKaraokeYoutubeCandidates(title: String, artist: String): JSONArray {
+    private fun parseDurationSec(durStr: String): Int {
+        val parts = durStr.trim().split(":").mapNotNull { it.toIntOrNull() }
+        return when (parts.size) {
+            2 -> parts[0] * 60 + parts[1]
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            else -> 0
+        }
+    }
+
+    private fun filterAndRankKaraokeVideos(raw: JSONArray, title: String, artist: String, targetDurationSec: Int): JSONArray {
+        data class Scored(val obj: JSONObject, val score: Int)
+        val positiveTokens = listOf("karaoke", "karaokê", "videoke", "videokê", "playback", "instrumental", "sem voz", "backing track", "off vocal")
+        val negativeTokens = listOf("clipe oficial", "official video", "official music video", "ao vivo", "dvd ", "cover", "acústico", "acustico", "show completo", "pot-pourri", "medley", "react")
+        val list = mutableListOf<Scored>()
+
+        for (i in 0 until raw.length()) {
+            val item = raw.optJSONObject(i) ?: continue
+            val tLow = item.optString("title", "").lowercase()
+            val cLow = item.optString("artist", "").lowercase()
+            val combined = "$tLow $cLow"
+
+            val hasPositive = positiveTokens.any { combined.contains(it) }
+            // Descarta músicas normais cantadas que não têm indicação de karaokê/playback/instrumental
+            if (!hasPositive) continue
+            if (negativeTokens.any { tLow.contains(it) } && !tLow.contains("karaok") && !tLow.contains("playback")) continue
+
+            var score = 0
+            if (tLow.contains("karaoke") || tLow.contains("karaokê")) score += 50
+            if (tLow.contains("playback") || tLow.contains("instrumental")) score += 35
+            if (tLow.contains("sem voz") || tLow.contains("backing track")) score += 30
+            if (cLow.contains("karaoke") || cLow.contains("karaokê") || cLow.contains("playback")) score += 20
+            if (tLow.contains("com voz") || tLow.contains("guia vocal") || tLow.contains("c/ voz")) score -= 45
+
+            val candDur = parseDurationSec(item.optString("duration", ""))
+            if (targetDurationSec > 30 && candDur > 30) {
+                val diff = kotlin.math.abs(candDur - targetDurationSec)
+                score += when {
+                    diff <= 4 -> 30
+                    diff <= 10 -> 15
+                    diff <= 20 -> 5
+                    else -> -25
+                }
+            }
+            list.add(Scored(item, score))
+        }
+
+        val sorted = list.sortedByDescending { it.score }
+        val out = JSONArray()
+        sorted.forEach { out.put(it.obj) }
+        return out
+    }
+
+    private fun fetchKaraokeYoutubeCandidates(title: String, artist: String, targetDurationSec: Int = 0): JSONArray {
         val cleanTitle = title
             .replace(Regex("\\(feat\\..*?\\)", RegexOption.IGNORE_CASE), "")
             .replace(Regex("\\(ao vivo\\)", RegexOption.IGNORE_CASE), "")
             .trim()
         val cleanArtist = if (artist.equals("Karaokê", ignoreCase = true)) "" else artist.trim()
-        val primaryQuery = listOf(cleanArtist, cleanTitle, "karaoke").filter { it.isNotBlank() }.joinToString(" ")
-        val primaryResults = runCatching { fetchYouTubeSearch(primaryQuery) }.getOrNull() ?: JSONArray()
-        if (primaryResults.length() > 0) return primaryResults
 
-        val fallbackQuery = "$cleanTitle $cleanArtist playback instrumental".trim()
-        return runCatching { fetchYouTubeSearch(fallbackQuery) }.getOrNull() ?: JSONArray()
+        val queries = listOf(
+            listOf(cleanTitle, cleanArtist, "karaokê").filter { it.isNotBlank() }.joinToString(" "),
+            listOf(cleanTitle, cleanArtist, "playback instrumental").filter { it.isNotBlank() }.joinToString(" ")
+        )
+
+        val merged = JSONArray()
+        val seenIds = HashSet<String>()
+        for (q in queries) {
+            val raw = runCatching { fetchYouTubeSearch(q) }.getOrNull() ?: continue
+            val ranked = filterAndRankKaraokeVideos(raw, cleanTitle, cleanArtist, targetDurationSec)
+            for (i in 0 until ranked.length()) {
+                val obj = ranked.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                if (id.isNotBlank() && seenIds.add(id)) {
+                    merged.put(obj)
+                }
+            }
+            if (merged.length() >= 4) break
+        }
+        return merged
     }
 
     /**
