@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 51,
-          versionName: "3.0.21",
+          versionCode: 52,
+          versionName: "3.0.22",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.21: Correção no YouTube (fim do reinício e ícone de mudo) e reprodução contínua sem pausa aos 30-40s no módulo Música.",
+          releaseNotes: "Versão 3.0.22: Novo módulo Karaokê sem anúncios com paisagens leves aleatórias, letras sincronizadas, fila de músicas e pontuação Videokê.",
         }
       : {
           versionCode: 23,

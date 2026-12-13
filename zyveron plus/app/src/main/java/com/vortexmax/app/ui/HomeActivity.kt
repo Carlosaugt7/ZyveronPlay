@@ -225,19 +225,20 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, SportsActivity::class.java))
         }
         binding.btnTodayGames.setOnClickListener {
-            startActivity(Intent(this, LiveTvActivity::class.java).putExtra("filter", "today_games"))
+            startActivity(Intent(this, KaraokeActivity::class.java))
         }
         binding.featuredMatchCard.setOnClickListener {
             startActivity(Intent(this, SportsActivity::class.java))
         }
         TvUiHelpers.applyActionButtonFocus(binding.btnAgenda, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 8f)
-        TvUiHelpers.applyActionButtonFocus(binding.btnTodayGames, "#0284C7", "#0EA5E9", "#38BDF8", radiusDp = 10f)
+        TvUiHelpers.applyActionButtonFocus(binding.btnTodayGames, "#0D9488", "#14B8A6", "#FDE047", radiusDp = 10f)
         attachFocusScale(
             binding.btnNavLeft,
             binding.btnNavRight,
             binding.btnSeeMoreHighlights,
             binding.btnSeeAllAgenda,
-            binding.featuredMatchCard
+            binding.featuredMatchCard,
+            binding.btnTodayGames
         )
     }
 
