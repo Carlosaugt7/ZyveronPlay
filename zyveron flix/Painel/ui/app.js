@@ -279,7 +279,7 @@
   }
   var routes=[
     ['home','Início','Home'],['live','Ao vivo','TvMinimalPlay'],['sports','Jogos em Destaque','Tv'],['movie','Filmes','Film'],['series','Séries','Layers'],
-    ['search','Pesquisar','Search'],['favorites','Favoritos','Heart'],['history','Histórico','History'],['settings','Configurações','Settings'],['youtube','YouTube','Youtube'],['music','Spotify','Music']
+    ['search','Pesquisar','Search'],['favorites','Favoritos','Heart'],['history','Histórico','History'],['settings','Configurações','Settings'],['youtube','YouTube','Youtube'],['music','Spotify','Music'],['karaoke','Karaokê','Music']
   ];
   function shell() {
     reset(); var outer=add(app,'div','shell'); wallpaper(outer,(boot.branding||{}).homeBackground);
@@ -299,7 +299,7 @@
   function renderView(v, restored) {
     clear(area); view=v; area.appendChild(v.node); area.scrollTop=v.scroll||0;
     var outerShell=header && header.parentNode && header.parentNode.parentNode;
-    var isHomeRoot=!stack.length && v.nav==='home';
+    var isHomeRoot=!stack.length && (v.nav==='home' || v.nav==='karaoke');
     if(outerShell && outerShell.classList)outerShell.classList.toggle('home-clean',isHomeRoot);
     header.classList.toggle('side-rail',!stack.length);
     header.classList.toggle('catalog-mode',!stack.length && /^(live|sports|movie|series)$/.test(v.nav));
@@ -308,7 +308,7 @@
       if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
     });
     if(restored) firstFocus(v.node,v.focus || navButtons[v.nav]);
-    else if(isHomeRoot) firstFocus(v.node,v.node.querySelector('.zv-btn-watch,.zv-cat-card'));
+    else if(isHomeRoot) firstFocus(v.node,v.node.querySelector('.zv-btn-watch,.zv-cat-card,.zk-btn'));
     else firstFocus(v.node,navButtons[v.nav]);
   }
   function route(key,category) {
@@ -316,6 +316,7 @@
     var v={nav:key,node:el('section','page page-'+key)};
     renderView(v,false);
     if(key==='youtube'||key==='music')servicesPage(v.node,key);
+    else if(key==='karaoke') karaokePage(v.node);
     else if(key==='sports') sportsPage(v.node);
     else if(key==='home') homePage(v.node);
     else if(key==='search') searchPage(v.node,typeof category==='string'?category:'');
@@ -499,6 +500,322 @@
       }
     },function(){route('search',fallbackQuery);});
   }
+  function karaokePage(p) {
+    var SCENERIES = [
+      { url: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#063954,#0e7490,#1e3a5f)' },
+      { url: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#0f2027,#203a43,#2c5364)' },
+      { url: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#134e5e,#2b5876,#0b2239)' },
+      { url: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#093028,#1b4d3e,#071a2c)' },
+      { url: 'https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#0b3954,#087e8b,#041527)' },
+      { url: 'https://images.unsplash.com/photo-1433086966358-54859d0ed716?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#0a3622,#14532d,#051923)' },
+      { url: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#091e3a,#1f4068,#040b1a)' },
+      { url: 'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1280&q=68&fm=webp', grad: 'linear-gradient(160deg,#133b5c,#1e5f74,#071324)' }
+    ];
+    var CATEGORIES = [
+      { label: '🔥 Populares', query: 'Evidências Chitãozinho Boate Azul Sertanejo Clássicos' },
+      { label: '🤠 Sertanejo', query: 'sertanejo apaixonado clássicos Brasil' },
+      { label: '🎶 Pagode & Samba', query: 'pagode anos 90 clássicos Brasil' },
+      { label: '🎸 MPB & Pop Rock', query: 'pop rock nacional clássicos Brasil' },
+      { label: '🙌 Gospel', query: 'louvores gospel mais tocados Brasil' },
+      { label: '💃 Forró & Arrocha', query: 'forró romântico sucessos Brasil' },
+      { label: '🌎 Internacional', query: 'classic pop love songs hits' }
+    ];
+    var STARTERS = [
+      { id: 'st_1', videoId: '', title: 'Evidências', artist: 'Chitãozinho & Xororó', duration: '4:39', image: '' },
+      { id: 'st_2', videoId: '', title: 'Boate Azul', artist: 'Bruno & Marrone', duration: '3:19', image: '' },
+      { id: 'st_3', videoId: '', title: 'Dormi na Praça', artist: 'Bruno & Marrone', duration: '3:32', image: '' },
+      { id: 'st_4', videoId: '', title: 'Cheia de Manias', artist: 'Raça Negra', duration: '3:42', image: '' },
+      { id: 'st_5', videoId: '', title: 'Fio de Cabelo', artist: 'Chitãozinho & Xororó', duration: '2:48', image: '' },
+      { id: 'st_6', videoId: '', title: 'Garçom', artist: 'Reginaldo Rossi', duration: '4:05', image: '' },
+      { id: 'st_7', videoId: '', title: 'Infiel', artist: 'Marília Mendonça', duration: '3:25', image: '' },
+      { id: 'st_8', videoId: '', title: 'Tempo Perdido', artist: 'Legião Urbana', duration: '5:02', image: '' }
+    ];
+
+    var kState = stored(account + ':karaoke_v1') || { favorites: [], queue: [] };
+    var favorites = Array.isArray(kState.favorites) ? kState.favorites : [];
+    var queue = Array.isArray(kState.queue) ? kState.queue : [];
+    function saveK() { persist(account + ':karaoke_v1', { favorites: favorites, queue: queue }); qBtnBadge.textContent = '📋 Fila (' + queue.length + ')'; }
+
+    var backdrop = add(p, 'div', 'zk-backdrop');
+    var bgA = add(backdrop, 'div', 'zk-scenery-layer visible'), bgB = add(backdrop, 'div', 'zk-scenery-layer');
+    add(backdrop, 'div', 'zk-scenery-dim');
+    var shellBox = add(p, 'div', 'zk-shell');
+
+    // Topbar
+    var topbar = add(shellBox, 'header', 'zk-topbar');
+    var br = add(topbar, 'div', 'zk-brand'); br.innerHTML = '🎤 Zyveron <b>Karaokê</b>';
+    var sForm = add(topbar, 'form', 'zk-search'), sIn = add(sForm, 'input');
+    sIn.type = 'search'; sIn.placeholder = 'Buscar música ou artista para cantar...'; sIn.maxLength = 140;
+    var sBtn = add(sForm, 'button', 'zk-btn gold', '🔍 Buscar'); sBtn.type = 'submit';
+    var btnBg = add(topbar, 'button', 'zk-btn', '🏞️ Paisagem'); btnBg.type = 'button';
+    var btnExit = add(topbar, 'button', 'zk-btn', '← Início'); btnExit.type = 'button';
+
+    var tabs = add(shellBox, 'nav', 'zk-tabs');
+    var ws = add(shellBox, 'div', 'zk-workspace');
+    var catPane = add(ws, 'section', 'zk-catalog');
+    var catHead = add(catPane, 'div', 'zk-cat-head'), catTitle = add(catHead, 'h2', '', '🔥 Clássicos de Karaokê');
+    var catExtra = add(catHead, 'div');
+    var grid = add(catPane, 'div', 'zk-grid');
+
+    // Palco
+    var stage = add(ws, 'section', 'zk-stage');
+    var stTop = add(stage, 'div', 'zk-stage-top'), stInfo = add(stTop, 'div', 'zk-stage-info');
+    var stTitle = add(stInfo, 'strong', '', 'Escolha uma música para começar'), stArtist = add(stInfo, 'small', '', 'Paisagens leves aleatórias • Sem anúncios');
+    var btnMode = add(stTop, 'button', 'zk-btn', '🎬 Vídeo Karaokê'); btnMode.type = 'button';
+    var btnFull = add(stTop, 'button', 'zk-btn gold', '⛶ Tela Cheia'); btnFull.type = 'button';
+
+    var stScreen = add(stage, 'div', 'zk-stage-screen');
+    var miniBg = add(stScreen, 'div', 'zk-mini-scenery');
+    add(stScreen, 'div', 'zk-mini-overlay');
+    var ytHolder = add(stScreen, 'div', 'zk-yt-holder audio-only'), ytMount = add(ytHolder, 'div');
+    var cover = add(stScreen, 'div', 'zk-cover'); cover.hidden = true;
+    cover.innerHTML = '<span>🎤 Preparando playback sem anúncios...</span>';
+    var lyricsBox = add(stScreen, 'div', 'zk-lyrics');
+    var lCount = add(lyricsBox, 'div', 'zk-countdown'); lCount.hidden = true;
+    var lPrev = add(lyricsBox, 'div', 'zk-l-prev');
+    var lCur = add(lyricsBox, 'div', 'zk-l-cur', '🎤 Selecione uma música ao lado!');
+    var lTrack = add(lyricsBox, 'div', 'zk-l-track'), lBar = add(lTrack, 'div', 'zk-l-bar');
+    var lNext = add(lyricsBox, 'div', 'zk-l-next', 'Cante com família e amigos sem anúncios');
+    var syncBar = add(lyricsBox, 'div', 'zk-sync-bar'); syncBar.hidden = true;
+    var bPrevV = add(syncBar, 'button', 'zk-btn', '⏮ Voltar Verso'); bPrevV.type = 'button';
+    var bDelay = add(syncBar, 'button', 'zk-btn', '🐢 Atrasar'); bDelay.type = 'button';
+    var bNow = add(syncBar, 'button', 'zk-btn gold', '🎯 Cantar Agora'); bNow.type = 'button';
+    var bAdv = add(syncBar, 'button', 'zk-btn', '⚡ Adiantar'); bAdv.type = 'button';
+    var bNextV = add(syncBar, 'button', 'zk-btn', '⏭ Pular Verso'); bNextV.type = 'button';
+    var bReset = add(syncBar, 'button', 'zk-btn', '↺'); bReset.type = 'button';
+    var syncVal = add(syncBar, 'span', '', '0.0s');
+
+    // Barra inferior
+    var bot = add(shellBox, 'footer', 'zk-bottom'), trRow = add(bot, 'div', 'zk-transport');
+    var bReduce = add(trRow, 'button', 'zk-btn', '↙ Reduzir'); bReduce.type = 'button'; bReduce.hidden = true;
+    var nowLbl = add(trRow, 'div', 'zk-now', '🎤 Pronto para cantar');
+    var bPrev = add(trRow, 'button', 'zk-btn', '⏮'); bPrev.type = 'button';
+    var bPlay = add(trRow, 'button', 'zk-btn gold', '▶ Cantar'); bPlay.type = 'button';
+    var bNext = add(trRow, 'button', 'zk-btn', '⏭'); bNext.type = 'button';
+    var bFav = add(trRow, 'button', 'zk-btn', '☆ Favoritar'); bFav.type = 'button';
+    var qBtnBadge = add(trRow, 'button', 'zk-btn', '📋 Fila (' + queue.length + ')'); qBtnBadge.type = 'button';
+    var bMute = add(trRow, 'button', 'zk-btn', '🔊 Som'); bMute.type = 'button';
+    var tlRow = add(bot, 'div', 'zk-timeline'), tCur = add(tlRow, 'span', '', '0:00');
+    var tSlider = add(tlRow, 'input'); tSlider.type = 'range'; tSlider.min = 0; tSlider.max = 1000; tSlider.value = 0;
+    var tTot = add(tlRow, 'span', '', '0:00');
+
+    var scOverlay = add(p, 'div', 'zk-score-overlay'); scOverlay.hidden = true;
+    var scCard = add(scOverlay, 'div', 'zk-score-card');
+    scCard.innerHTML = '<div style="color:#38bdf8;font-weight:800;">🏆 PONTUAÇÃO VIDEOKÊ</div>';
+    var scNum = add(scCard, 'div', 'zk-score-num', '98 / 100');
+    var scBtn = add(scCard, 'button', 'zk-btn gold', '🎤 Próxima Música ›'); scBtn.type = 'button';
+
+    var seq = 0, curCat = STARTERS.slice(), curIdx = -1, curTrack = null, activeTab = 'cat_0';
+    var ytPlayer = null, ticker = null, scTimer = null, parsedLrc = [], plainLrc = [], lrcOffset = 0, visualMode = 'scenery', userPaused = false, muted = false, curPos = 0, totDur = 0;
+    var bgSlot = 'A', scIdx = Math.floor(Math.random() * SCENERIES.length);
+
+    function applyBg(idx) {
+      scIdx = ((idx % SCENERIES.length) + SCENERIES.length) % SCENERIES.length;
+      var item = SCENERIES[scIdx], nxt = bgSlot === 'A' ? bgB : bgA, cur = bgSlot === 'A' ? bgA : bgB;
+      nxt.style.backgroundImage = item.grad; miniBg.style.backgroundImage = item.grad;
+      var im = new Image();
+      im.onload = function () {
+        if (!viewExists(p)) return;
+        var bg = 'url("' + item.url + '"), ' + item.grad;
+        nxt.style.backgroundImage = bg; miniBg.style.backgroundImage = bg;
+        nxt.classList.add('visible'); cur.classList.remove('visible');
+        bgSlot = bgSlot === 'A' ? 'B' : 'A';
+      };
+      im.src = item.url;
+    }
+    applyBg(scIdx);
+    var bgTimer = setInterval(function () { if (viewExists(p)) applyBg(scIdx + 1); else clearInterval(bgTimer); }, 22000);
+
+    function fmtT(s) { var n = Math.max(0, Math.floor(s || 0)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
+    function parseLrc(txt) {
+      if (!txt) return [];
+      var out = [], rx = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+      txt.split(/\r?\n/).forEach(function (line) {
+        rx.lastIndex = 0; var stamps = [], m;
+        while ((m = rx.exec(line)) !== null) {
+          var f = m[3] || '0';
+          stamps.push((parseInt(m[1], 10) || 0) * 60 + (parseInt(m[2], 10) || 0) + parseInt(f, 10) / (f.length === 3 ? 1000 : f.length === 2 ? 100 : 10));
+        }
+        var clean = line.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, '').trim();
+        stamps.forEach(function (t) { out.push({ t: t, text: clean }); });
+      });
+      return out.sort(function (a, b) { return a.t - b.t; });
+    }
+    function setVisual(mode) {
+      visualMode = mode;
+      ytHolder.classList.toggle('audio-only', mode !== 'video');
+      lyricsBox.hidden = (mode === 'video');
+      btnMode.textContent = mode === 'video' ? '🏞️ Usar Paisagem' : '🎬 Vídeo Karaokê';
+    }
+    function findIdx(eff) { var idx = 0; for (var i = 0; i < parsedLrc.length; i++) { if (eff >= parsedLrc[i].t) idx = i; else break; } return idx; }
+    function renderLrc(pos) {
+      if (visualMode !== 'scenery') return;
+      var eff = pos - lrcOffset;
+      if (parsedLrc.length) {
+        syncBar.hidden = false;
+        if (eff < parsedLrc[0].t) {
+          var w = Math.ceil(parsedLrc[0].t - eff);
+          lCount.hidden = false; lCount.textContent = w <= 4 ? ('🎤 Entra em ' + w + '...') : ('🎵 Introdução (' + w + 's)');
+          lPrev.textContent = ''; lCur.textContent = parsedLrc[0].text || '♪ ♪ ♪';
+          lNext.textContent = parsedLrc[1] ? parsedLrc[1].text : ''; lBar.style.width = '0%'; return;
+        }
+        lCount.hidden = true;
+        var idx = findIdx(eff), c = parsedLrc[idx], n = parsedLrc[idx + 1], pr = parsedLrc[idx - 1];
+        lPrev.textContent = pr ? pr.text : ''; lCur.textContent = c.text || '♪ ♪ ♪';
+        lNext.textContent = n ? (n.text || '♪ ♪ ♪') : '🎉 Final da canção!';
+        var seg = n ? Math.max(0.5, n.t - c.t) : 4;
+        lBar.style.width = Math.max(0, Math.min(100, ((eff - c.t) / seg) * 100)).toFixed(1) + '%';
+        return;
+      }
+      syncBar.hidden = true; lCount.hidden = true;
+      if (plainLrc.length && totDur > 0) {
+        var r = Math.max(0, Math.min(0.999, pos / totDur)), li = Math.floor(r * plainLrc.length);
+        lPrev.textContent = li > 0 ? plainLrc[li - 1] : ''; lCur.textContent = plainLrc[li] || '♪ ♪ ♪'; lNext.textContent = plainLrc[li + 1] || '';
+      } else {
+        lPrev.textContent = curTrack ? curTrack.artist : '';
+        lCur.textContent = curTrack ? ('🎤 ' + curTrack.title) : '🎤 Zyveron Karaokê';
+        lNext.textContent = 'Clique em "🎬 Vídeo Karaokê" para letra embutida no vídeo';
+      }
+    }
+    function stopMedia() {
+      seq++; clearInterval(ticker); ticker = null; userPaused = false; curPos = 0; totDur = 0;
+      if (ytPlayer) { try { ytPlayer.destroy(); } catch (e) {} ytPlayer = null; }
+      clear(ytHolder); ytMount = add(ytHolder, 'div');
+    }
+    p.stopMedia = stopMedia;
+
+    function nextInLine() {
+      scOverlay.hidden = true; clearTimeout(scTimer);
+      if (queue.length) { var n = queue.shift(); saveK(); playTrack(n); return; }
+      if (curCat.length) { curIdx = (curIdx + 1) % curCat.length; playTrack(curCat[curIdx]); }
+    }
+    function celebrate() {
+      scNum.textContent = (92 + Math.floor(Math.random() * 9)) + ' / 100';
+      scOverlay.hidden = false; scBtn.focus();
+      scTimer = setTimeout(nextInLine, 4500);
+    }
+    function syncKey(t) { return (t && t.title || '') + '|' + (t && t.artist || ''); }
+    function loadSync(t) { try { var m = JSON.parse(localStorage.getItem('zyv_flix_ksync') || '{}'); return typeof m[syncKey(t)] === 'number' ? m[syncKey(t)] : 0; } catch (e) { return 0; } }
+    function saveSync(t, v) { if (!t) return; try { var m = JSON.parse(localStorage.getItem('zyv_flix_ksync') || '{}'); if (v === null) delete m[syncKey(t)]; else m[syncKey(t)] = v; localStorage.setItem('zyv_flix_ksync', JSON.stringify(m)); } catch (e) {} }
+    function setOff(v, msg) { lrcOffset = Math.round(v * 10) / 10; syncVal.textContent = (lrcOffset > 0 ? '+' : '') + lrcOffset.toFixed(1) + 's'; saveSync(curTrack, lrcOffset); renderLrc(curPos); if (msg) message(msg); }
+
+    bDelay.onclick = function () { setOff(lrcOffset + 0.5, '🐢 Legenda atrasada 0.5s'); };
+    bAdv.onclick = function () { setOff(lrcOffset - 0.5, '⚡ Legenda adiantada 0.5s'); };
+    bPrevV.onclick = function () { if (!parsedLrc.length) return; var idx = Math.max(0, findIdx(curPos - lrcOffset) - 1); setOff(curPos - parsedLrc[idx].t, '⏮ Sincronizado no verso anterior'); };
+    bNextV.onclick = function () { if (!parsedLrc.length) return; var idx = Math.min(parsedLrc.length - 1, findIdx(curPos - lrcOffset) + 1); setOff(curPos - parsedLrc[idx].t, '⏭ Sincronizado neste verso'); };
+    bNow.onclick = function () { if (!parsedLrc.length) return; var eff = curPos - lrcOffset, idx = eff < parsedLrc[0].t ? 0 : findIdx(eff); setOff(curPos - parsedLrc[idx].t, '🎯 Entrada sincronizada!'); };
+    bReset.onclick = function () { lrcOffset = 0; syncVal.textContent = '0.0s'; saveSync(curTrack, null); renderLrc(curPos); };
+
+    function playTrack(t) {
+      if (!t) return;
+      stopMedia(); var mySeq = seq; curTrack = t; lrcOffset = loadSync(t);
+      syncVal.textContent = (lrcOffset > 0 ? '+' : '') + lrcOffset.toFixed(1) + 's';
+      stTitle.textContent = '🎤 ' + t.title; stArtist.textContent = t.artist || 'Karaokê';
+      nowLbl.textContent = '🎤 ' + t.title + ' — ' + (t.artist || ''); bPlay.textContent = '⏸ Pausar';
+      bFav.textContent = favorites.some(function (x) { return x.title === t.title && x.artist === t.artist; }) ? '★ Favoritada' : '☆ Favoritar';
+      applyBg(scIdx + 1); cover.hidden = false; parsedLrc = []; plainLrc = []; lCur.textContent = '🎵 Sincronizando "' + t.title + '"...';
+
+      var dp = String(t.duration || '').split(':'), dSec = dp.length === 2 ? (parseInt(dp[0], 10) || 0) * 60 + (parseInt(dp[1], 10) || 0) : 0;
+      api('discover', { service: 'karaoke_session', query: JSON.stringify({ title: t.title, artist: t.artist, durationSec: dSec, videoId: t.videoId || '' }) }).then(function (res) {
+        if (mySeq !== seq || !viewExists(p)) return;
+        parsedLrc = parseLrc(res.syncedLyrics || '');
+        plainLrc = String(res.plainLyrics || '').split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean);
+        var vids = Array.isArray(res.videos) ? res.videos : [];
+        if (!vids.length) { cover.hidden = true; message('Nenhum playback de karaokê encontrado para esta faixa.'); return; }
+        setVisual((parsedLrc.length >= 4 && res.syncTrusted !== false) ? 'scenery' : 'video');
+        loadYouTube().then(function () {
+          if (mySeq !== seq || !viewExists(p)) return;
+          var started = false;
+          ytPlayer = new YT.Player(ytMount, {
+            videoId: vids[0].id, width: '100%', height: '100%',
+            playerVars: { autoplay: 1, controls: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, cc_load_policy: 0, playsinline: 1, origin: location.origin },
+            events: {
+              onReady: function (e) { if (muted) e.target.mute(); else e.target.unMute(); e.target.playVideo(); },
+              onError: function () { cover.hidden = true; if (vids[1]) { ytPlayer.loadVideoById(vids[1].id); } },
+              onStateChange: function (e) {
+                if (mySeq !== seq) return;
+                if (e.data === 1) { started = true; cover.hidden = true; bPlay.textContent = '⏸ Pausar'; }
+                else if (e.data === 2 && !userPaused) { try { e.target.playVideo(); } catch (err) {} }
+                else if (e.data === 0) { celebrate(); }
+              }
+            }
+          });
+          ticker = setInterval(function () {
+            if (mySeq !== seq || !ytPlayer || !ytPlayer.getDuration) return;
+            totDur = ytPlayer.getDuration() || 0; curPos = ytPlayer.getCurrentTime() || 0;
+            tCur.textContent = fmtT(curPos); tTot.textContent = fmtT(totDur);
+            tSlider.value = totDur ? Math.floor(1000 * curPos / totDur) : 0;
+            renderLrc(curPos);
+          }, 250);
+        });
+      }).catch(function (e) { if (mySeq === seq) { cover.hidden = true; message(e.message || 'Erro ao carregar playback.'); } });
+    }
+
+    function renderGrid(title, items, extraBtn) {
+      catTitle.textContent = title; clear(catExtra); if (extraBtn) catExtra.appendChild(extraBtn);
+      clear(grid);
+      if (!items || !items.length) { add(grid, 'p', 'muted', 'Nenhuma música nesta lista.'); return; }
+      items.forEach(function (it, idx) {
+        var card = add(grid, 'div', 'zk-song-card'), main = add(card, 'button', 'zk-song-main'); main.type = 'button';
+        main.onclick = function () { curCat = items; curIdx = idx; playTrack(it); };
+        if (safeURL(it.image)) { var im = picture(it.image, 'zk-thumb', ''); main.appendChild(im); } else { add(main, 'div', 'zk-thumb', '🎤'); }
+        var mt = add(main, 'div', 'zk-meta'); add(mt, 'strong', '', it.title); add(mt, 'small', '', [it.artist, it.duration].filter(Boolean).join(' • '));
+        var qb = add(card, 'button', 'zk-btn', '+ Fila'); qb.type = 'button';
+        qb.onclick = function (ev) { ev.stopPropagation(); queue.push(Object.assign({}, it)); saveK(); message('➕ Adicionada à Fila (' + queue.length + ')'); };
+      });
+    }
+    function setTab(k) { activeTab = k; Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tab') === k)); }); }
+    function loadCat(i) {
+      setTab('cat_' + i);
+      if (i === 0) renderGrid(CATEGORIES[0].label, STARTERS); else grid.innerHTML = '<p class="muted">Carregando repertório…</p>';
+      api('discover', { service: 'karaoke_search', query: CATEGORIES[i].query }).then(function (list) {
+        if (activeTab !== 'cat_' + i || !viewExists(p)) return;
+        if (list && list.length) renderGrid(CATEGORIES[i].label, i === 0 ? STARTERS.slice(0, 6).concat(list) : list);
+      }).catch(function () {});
+    }
+    CATEGORIES.forEach(function (c, i) { var b = add(tabs, 'button', 'zk-btn', c.label); b.type = 'button'; b.setAttribute('data-tab', 'cat_' + i); b.onclick = function () { loadCat(i); }; });
+    var favT = add(tabs, 'button', 'zk-btn', '⭐ Favoritos'); favT.type = 'button'; favT.setAttribute('data-tab', 'fav'); favT.onclick = function () { setTab('fav'); renderGrid('⭐ Favoritos do Karaokê', favorites); };
+    var qT = add(tabs, 'button', 'zk-btn', '📋 Fila'); qT.type = 'button'; qT.setAttribute('data-tab', 'q');
+    function openQueue() {
+      setTab('q');
+      var clr = queue.length ? button('🗑 Limpar Fila', function () { queue = []; saveK(); openQueue(); }, 'zk-btn') : null;
+      renderGrid('📋 Fila do Karaokê (' + queue.length + ')', queue, clr);
+    }
+    qT.onclick = openQueue;
+
+    sForm.onsubmit = function (e) {
+      e.preventDefault(); var qv = sIn.value.trim(); if (!qv) { sIn.focus(); return; }
+      setTab('search'); grid.innerHTML = '<p class="muted">Buscando "' + qv + '"…</p>';
+      api('discover', { service: 'karaoke_search', query: qv }).then(function (list) { if (activeTab === 'search' && viewExists(p)) renderGrid('🎤 Resultados: ' + qv, list || []); })
+        .catch(function (err) { grid.innerHTML = '<p class="error">' + err.message + '</p>'; });
+    };
+    btnBg.onclick = function () { applyBg(scIdx + 1); };
+    btnExit.onclick = function () { route('home'); };
+    btnMode.onclick = function () { setVisual(visualMode === 'scenery' ? 'video' : 'scenery'); };
+    btnFull.onclick = function () { p.classList.add('zk-full'); bReduce.hidden = false; btnFull.hidden = true; bPlay.focus(); };
+    bReduce.onclick = function () { p.classList.remove('zk-full'); bReduce.hidden = true; btnFull.hidden = false; btnFull.focus(); };
+    p.reduceMusic = function () { if (!p.classList.contains('zk-full')) return false; bReduce.click(); return true; };
+    bPlay.onclick = function () {
+      if (!curTrack) { if (curCat.length) { curIdx = 0; playTrack(curCat[0]); } return; }
+      if (ytPlayer && ytPlayer.getPlayerState) {
+        if (!userPaused && ytPlayer.getPlayerState() === 1) { userPaused = true; ytPlayer.pauseVideo(); bPlay.textContent = '▶ Cantar'; }
+        else { userPaused = false; ytPlayer.playVideo(); bPlay.textContent = '⏸ Pausar'; }
+      }
+    };
+    bPrev.onclick = function () { if (curCat.length) { curIdx = (curIdx - 1 + curCat.length) % curCat.length; playTrack(curCat[curIdx]); } };
+    bNext.onclick = nextInLine; scBtn.onclick = nextInLine;
+    qBtnBadge.onclick = function () { if (p.classList.contains('zk-full')) bReduce.click(); openQueue(); };
+    bFav.onclick = function () {
+      if (!curTrack) return;
+      var has = favorites.some(function (x) { return x.title === curTrack.title && x.artist === curTrack.artist; });
+      if (has) favorites = favorites.filter(function (x) { return !(x.title === curTrack.title && x.artist === curTrack.artist); });
+      else favorites.unshift(curTrack);
+      saveK(); bFav.textContent = !has ? '★ Favoritada' : '☆ Favoritar';
+    };
+    bMute.onclick = function () { muted = !muted; bMute.textContent = muted ? '🔇 Mudo' : '🔊 Som'; if (ytPlayer) { if (muted) ytPlayer.mute(); else ytPlayer.unMute(); } };
+    tSlider.oninput = function () { if (totDur > 0 && ytPlayer && ytPlayer.seekTo) ytPlayer.seekTo(totDur * (parseInt(tSlider.value, 10) || 0) / 1000, true); };
+    loadCat(0);
+  }
   function homePage(p) {
     p.classList.add('home-v2');
     var features=[], current=0, artRequests={}, heroTimer=null, heroFocused=false;
@@ -621,10 +938,19 @@
     cfgBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
     cluster.appendChild(cfgBtn);
 
-    // 2. Card Maior: Carrossel de Pôsteres + Sinopse + Badges + Botões
-    var heroWrap=add(p,'section','zv-hero-wrap');
+    // 2. Card Maior (Carrossel) + Card Vertical Karaokê em Destaque (Opção 1)
+    var heroRow=add(p,'div','zv-hero-row');
+    var heroWrap=add(heroRow,'section','zv-hero-wrap');
     heroWrap.addEventListener('focusin',function(){heroFocused=true;});
     heroWrap.addEventListener('focusout',function(){heroFocused=false;});
+
+    var karaokeCard=add(heroRow,'button','zv-karaoke-hero-card'); karaokeCard.type='button';
+    karaokeCard.setAttribute('aria-label','Karaokê · Cantar agora com paisagens e letras sincronizadas');
+    var kIco=add(karaokeCard,'span','zk-hero-ico','🎤');
+    add(karaokeCard,'strong','','Karaokê');
+    add(karaokeCard,'small','','Sem anúncios');
+    add(karaokeCard,'span','zk-hero-pill','Cantar ›');
+    karaokeCard.onclick=function(){route('karaoke');};
 
     function renderHeroPlaceholder(){
       clear(heroWrap);
