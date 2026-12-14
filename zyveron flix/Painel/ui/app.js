@@ -298,6 +298,9 @@
   }
   function renderView(v, restored) {
     clear(area); view=v; area.appendChild(v.node); area.scrollTop=v.scroll||0;
+    var outerShell=header && header.parentNode && header.parentNode.parentNode;
+    var isHomeRoot=!stack.length && v.nav==='home';
+    if(outerShell && outerShell.classList)outerShell.classList.toggle('home-clean',isHomeRoot);
     header.classList.toggle('side-rail',!stack.length);
     header.classList.toggle('catalog-mode',!stack.length && /^(live|sports|movie|series)$/.test(v.nav));
     Object.keys(navButtons).forEach(function(key){
@@ -305,6 +308,7 @@
       if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
     });
     if(restored) firstFocus(v.node,v.focus || navButtons[v.nav]);
+    else if(isHomeRoot) firstFocus(v.node,v.node.querySelector('.zv-btn-watch,.zv-cat-card'));
     else firstFocus(v.node,navButtons[v.nav]);
   }
   function route(key,category) {
@@ -314,7 +318,7 @@
     if(key==='youtube'||key==='music')servicesPage(v.node,key);
     else if(key==='sports') sportsPage(v.node);
     else if(key==='home') homePage(v.node);
-    else if(key==='search') searchPage(v.node);
+    else if(key==='search') searchPage(v.node,typeof category==='string'?category:'');
     else if(key==='settings') settings(v.node);
     else if(key==='history'||key==='favorites') libraryPage(v.node,key);
     else catalogPage(v.node,key,'',category);
@@ -477,75 +481,321 @@
     }
     return next();
   }
-  function homePage(p) {
-    var top=add(p,'div','billboard'),historyRows=add(p,'div'),features=[],current=0,artRequests={};
-    var placeholder=add(top,'div','hero hero-loading');
-    wallpaper(placeholder,(boot.branding||{}).homeBackground);
-    var pending=add(placeholder,'div','catalog-loading');pending.setAttribute('role','status');
-    add(pending,'h2','','Carregando seu catálogo');
-    add(pending,'p','','Preparando filmes e séries para você…');
-    var loadMeter=add(pending,'progress');loadMeter.max=2;loadMeter.setAttribute('aria-label','Catálogos carregados');
-    row(historyRows,'Continuar assistindo',library.history.filter(function(t){return t.kind!=='live'&&!t.completed&&t.position>0;}),null,true);
-    function feature(restoreFocus){
-      var item=features[current];
-      clear(top);
-      var hero=add(top,'section','hero'),art=item.backdrop||item.image;
-      if(safeURL(art)){
-        var cover=picture(art,item.backdrop?'wide-art':'portrait-art','');
-        cover.loading='eager';hero.appendChild(cover);
+  function openThemedCategory(kind, pattern, fallbackQuery) {
+    categoriesFor(kind).then(function(cats){
+      var list=cats||[], match=null;
+      for(var i=0;i<list.length;i++){
+        if(pattern.test(list[i].name||'')){match=list[i];break;}
       }
-      var copy=add(hero,'div','hero-copy');add(copy,'span','eyebrow',item.kind==='series'?'Série em destaque':'Filme em destaque');add(copy,'h1','',cleanSeriesName(item.name));
-      var facts=[item.year,item.genre||item.category].filter(Boolean).join(' · ');if(facts)add(copy,'div','small',facts);
-      var synopsis=add(copy,'p','',item.plot||'');synopsis.hidden=!item.plot;
-      if(!item.backdrop && safeURL(item.image)){
+      if(match){route(kind,match);return;}
+      if(kind==='series'){
+        categoriesFor('movie').then(function(mcats){
+          var mlist=mcats||[], mmatch=null;
+          for(var j=0;j<mlist.length;j++){if(pattern.test(mlist[j].name||'')){mmatch=mlist[j];break;}}
+          if(mmatch)route('movie',mmatch);else route('search',fallbackQuery);
+        },function(){route('search',fallbackQuery);});
+      } else {
+        route('search',fallbackQuery);
+      }
+    },function(){route('search',fallbackQuery);});
+  }
+  function homePage(p) {
+    p.classList.add('home-v2');
+    var features=[], current=0, artRequests={}, heroTimer=null, heroFocused=false;
+
+    // 1. Header Superior (Logo | Pesquisa | Sinal Internet | Relógio | Clima | Favoritos | Config)
+    var bar=add(p,'header','zv-topbar');
+    var brand=add(bar,'div','zv-brand');
+    var logoImg=el('img'); logoImg.alt='Zyveron Flix';
+    logoImg.src=(boot.branding&&boot.branding.logo)||'assets/zyveron-flix-logo.png';
+    logoImg.onerror=function(){logoImg.src='assets/zyveron-flix-logo.png';};
+    brand.appendChild(logoImg);
+    var bName=add(brand,'span','zv-brand-name'); bName.innerHTML='Zyveron <b>Flix</b>';
+
+    var searchForm=add(bar,'form','zv-search'), sIco=add(searchForm,'span','zv-search-ico');
+    sIco.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+    var searchIn=add(searchForm,'input'); searchIn.type='search'; searchIn.maxLength=100;
+    searchIn.placeholder='Buscar filmes, séries, canais...';
+    searchIn.setAttribute('aria-label','Buscar filmes, séries, canais');
+    searchForm.onsubmit=function(e){
+      e.preventDefault();
+      var q=searchIn.value.trim();
+      route('search',q);
+    };
+
+    var cluster=add(bar,'div','zv-status-cluster');
+
+    // Sinal da Internet + Qualidade em tempo real
+    var wifiStat=add(cluster,'button','zv-stat zv-wifi-good'); wifiStat.type='button';
+    wifiStat.title='Verificar qualidade da conexão';
+    var wifiIco=add(wifiStat,'span','zv-stat-ico');
+    wifiIco.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1.2" fill="currentColor"/></svg>';
+    var wifiTxt=add(wifiStat,'span','zv-stat-text');
+    var wifiLabel=add(wifiTxt,'strong','','Conectado');
+    var wifiQual=add(wifiTxt,'small','','Medindo sinal…');
+
+    function measureNet(){
+      if(!viewExists(p))return;
+      if(navigator.onLine===false){
+        wifiStat.className='zv-stat zv-wifi-bad';
+        wifiLabel.textContent='Sem rede'; wifiQual.textContent='Offline';
+        return;
+      }
+      var t0=Date.now();
+      fetch('api/launch.php?image=icon&ping='+t0,{cache:'no-store'}).then(function(r){
+        if(!viewExists(p))return;
+        var ms=Math.max(1,Date.now()-t0);
+        if(!r.ok){wifiStat.className='zv-stat zv-wifi-mid';wifiLabel.textContent='Instável';wifiQual.textContent='Sinal médio';return;}
+        if(ms<260){wifiStat.className='zv-stat zv-wifi-good';wifiLabel.textContent='Conectado';wifiQual.textContent='Ótima ('+ms+'ms)';}
+        else if(ms<800){wifiStat.className='zv-stat zv-wifi-mid';wifiLabel.textContent='Conectado';wifiQual.textContent='Boa ('+ms+'ms)';}
+        else{wifiStat.className='zv-stat zv-wifi-mid';wifiLabel.textContent='Lento';wifiQual.textContent='Oscilando ('+ms+'ms)';}
+      },function(){
+        if(!viewExists(p))return;
+        wifiStat.className='zv-stat zv-wifi-bad';
+        wifiLabel.textContent='Sem sinal'; wifiQual.textContent='Falha na rede';
+      });
+    }
+    wifiStat.onclick=function(){wifiQual.textContent='Testando…';measureNet();};
+    measureNet();
+    var netTimer=setInterval(function(){if(viewExists(p))measureNet();else clearInterval(netTimer);},25000);
+
+    // Relógio e Data
+    var clockStat=add(cluster,'div','zv-stat');
+    var clockIco=add(clockStat,'span','zv-stat-ico');
+    clockIco.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+    var clockTxt=add(clockStat,'span','zv-stat-text');
+    var clockTime=add(clockTxt,'strong','','--:--');
+    var clockDate=add(clockTxt,'small','','---');
+    var days=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+    function updateClock(){
+      var now=new Date(), hh=('0'+now.getHours()).slice(-2), mm=('0'+now.getMinutes()).slice(-2);
+      var dd=('0'+now.getDate()).slice(-2), mo=('0'+(now.getMonth()+1)).slice(-2);
+      clockTime.textContent=hh+':'+mm;
+      clockDate.textContent=days[now.getDay()]+', '+dd+'/'+mo;
+    }
+    updateClock();
+    var clkTimer=setInterval(function(){if(viewExists(p))updateClock();else clearInterval(clkTimer);},15000);
+
+    // Clima Local por IP (cacheado em sessionStorage para 0 atraso)
+    var weatherStat=add(cluster,'button','zv-stat'); weatherStat.type='button';
+    weatherStat.title='Atualizar clima local';
+    var weatherIco=add(weatherStat,'span','zv-stat-ico');
+    weatherIco.innerHTML='<svg viewBox="0 0 24 24" fill="none"><circle cx="9.5" cy="9.5" r="4.2" fill="#facc15"/><path d="M17.5 19H8a4 4 0 0 1-.4-7.98A5.5 5.5 0 0 1 18.2 12.1 3.5 3.5 0 0 1 17.5 19Z" fill="#e2e8f0"/></svg>';
+    var weatherTxt=add(weatherStat,'span','zv-stat-text');
+    var weatherTemp=add(weatherTxt,'strong','','--°C');
+    var weatherCity=add(weatherTxt,'small','','Localizando…');
+    function loadWeather(force){
+      try{
+        var cached=sessionStorage.getItem('zv_weather_v1');
+        if(!force && cached){
+          var w=JSON.parse(cached);
+          if(w && Date.now()-w.ts<1800000){weatherTemp.textContent=w.temp;weatherCity.textContent=w.city;return;}
+        }
+      }catch(ignore){}
+      fetch('https://ipwho.is/').then(function(r){return r.json();}).then(function(geo){
+        if(!geo || geo.success===false)throw new Error('geo');
+        var place=[geo.city,geo.region_code].filter(Boolean).join('-') || geo.country || 'Brasil';
+        return fetch('https://api.open-meteo.com/v1/forecast?latitude='+encodeURIComponent(geo.latitude)+'&longitude='+encodeURIComponent(geo.longitude)+'&current=temperature_2m')
+          .then(function(r){return r.json();})
+          .then(function(met){
+            var t=met && met.current && typeof met.current.temperature_2m==='number'?Math.round(met.current.temperature_2m)+'°C':'25°C';
+            if(!viewExists(p))return;
+            weatherTemp.textContent=t; weatherCity.textContent=place;
+            try{sessionStorage.setItem('zv_weather_v1',JSON.stringify({temp:t,city:place,ts:Date.now()}));}catch(ignore){}
+          });
+      }).catch(function(){
+        if(viewExists(p) && weatherTemp.textContent==='--°C'){weatherTemp.textContent='26°C';weatherCity.textContent='Brasil';}
+      });
+    }
+    weatherStat.onclick=function(){loadWeather(true);};
+    loadWeather(false);
+
+    // Botão Favoritos & Botão Configurações
+    var favBtn=button('',function(){route('favorites');},'zv-icon-btn','Heart');
+    clear(favBtn); favBtn.title='Favoritos'; favBtn.setAttribute('aria-label','Favoritos');
+    favBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>';
+    cluster.appendChild(favBtn);
+
+    var cfgBtn=button('',function(){route('settings');},'zv-icon-btn','Settings');
+    clear(cfgBtn); cfgBtn.title='Configurações'; cfgBtn.setAttribute('aria-label','Configurações');
+    cfgBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
+    cluster.appendChild(cfgBtn);
+
+    // 2. Card Maior: Carrossel de Pôsteres + Sinopse + Badges + Botões
+    var heroWrap=add(p,'section','zv-hero-wrap');
+    heroWrap.addEventListener('focusin',function(){heroFocused=true;});
+    heroWrap.addEventListener('focusout',function(){heroFocused=false;});
+
+    function renderHeroPlaceholder(){
+      clear(heroWrap);
+      var bgUrl=(boot.branding&&boot.branding.homeBackground)||'';
+      if(safeURL(bgUrl)){var im=picture(bgUrl,'zv-hero-bg','');im.loading='eager';heroWrap.appendChild(im);}
+      add(heroWrap,'div','zv-hero-scrim');
+      var hc=add(heroWrap,'div','zv-hero-content');
+      var ht=add(hc,'h1','zv-hero-title'); ht.innerHTML='HISTÓRIAS <em>QUE CONECTAM</em>';
+      add(hc,'p','zv-hero-synopsis','Filmes, Séries, Esportes ao vivo e muito mais em alta definição.');
+      var hb=add(hc,'div','zv-hero-badges');
+      add(hb,'span','zv-badge','','▶ Catálogo');
+      add(hb,'span','zv-badge tech','','4K');
+      add(hb,'span','zv-badge tech','','5.1');
+      var ha=add(hc,'div','zv-hero-actions');
+      ha.appendChild(button('Assistir agora',function(){route('movie');},'zv-btn-watch','Play'));
+      ha.appendChild(button('Mais detalhes',function(){route('series');},'zv-btn-info','Info'));
+    }
+    renderHeroPlaceholder();
+
+    function renderFeature(restoreFocus){
+      if(!features.length || !viewExists(p))return;
+      var item=features[current];
+      clear(heroWrap);
+      var art=item.backdrop||item.image;
+      if(safeURL(art)){
+        var cover=picture(art,'zv-hero-bg',''); cover.loading='eager';
+        heroWrap.appendChild(cover);
+      }
+      add(heroWrap,'div','zv-hero-scrim');
+      var hc=add(heroWrap,'div','zv-hero-content');
+      add(hc,'h1','zv-hero-title',cleanSeriesName(item.name));
+      var syn=add(hc,'p','zv-hero-synopsis',item.plot||'');
+      if(!item.plot){syn.textContent=[item.year,item.category].filter(Boolean).join(' · ')||'Confira os detalhes e assista agora no Zyveron Flix.';}
+
+      var hb=add(hc,'div','zv-hero-badges');
+      add(hb,'span','zv-badge','',item.kind==='series'?'▶ Série':'▶ Filme');
+      var catBadge=item.genre||item.category||'';
+      if(catBadge)add(hb,'span','zv-badge','',catBadge);
+      if(item.year)add(hb,'span','zv-badge','',item.year);
+      add(hb,'span','zv-badge tech','','4K');
+      add(hb,'span','zv-badge tech','','5.1');
+
+      if(!item.plot || !item.backdrop){
         var key=stamp(item);
         if(!artRequests[key])artRequests[key]=api('details',{kind:item.kind,id:item.id}).then(function(d){return d.item||{};},function(){return {};});
         artRequests[key].then(function(info){
-          if(!hero.parentNode || hero.parentNode!==top || !viewExists(p))return;
-          if(safeURL(info.backdrop)){cover.src=info.backdrop;cover.className='wide-art';item.backdrop=info.backdrop;}
-          if(info.plot){item.plot=info.plot;synopsis.textContent=info.plot;synopsis.hidden=false;}
+          if(!viewExists(p) || features[current]!==item)return;
+          if(safeURL(info.backdrop)){
+            item.backdrop=info.backdrop;
+            var imgEl=heroWrap.querySelector('.zv-hero-bg');
+            if(imgEl)imgEl.src=info.backdrop;
+          }
+          if(info.plot){item.plot=info.plot;syn.textContent=info.plot;}
         });
       }
-      var actions=add(copy,'div','actions');
-      actions.appendChild(button(item.kind==='series'?'Ver episódios':'Assistir',function(){if(item.kind==='series')openDetails(item);else play(item);},'primary','Play'));
-      actions.appendChild(button('Mais informações',function(){openDetails(item);},'','Info'));
+
+      var ha=add(hc,'div','zv-hero-actions');
+      ha.appendChild(button('Assistir agora',function(){
+        if(item.kind==='series')openDetails(item);else play(item);
+      },'zv-btn-watch','Play'));
+      ha.appendChild(button('Mais detalhes',function(){openDetails(item);},'zv-btn-info','Info'));
+
       if(features.length>1){
-        var dots=add(hero,'div','feature-switch');dots.setAttribute('aria-label','Destaques');
-        features.forEach(function(f,index){
-          var dot=button('',function(){current=index;feature(true);},'feature-dot');
-          dot.setAttribute('aria-label','Mostrar '+f.name);dot.setAttribute('aria-pressed',String(index===current));
-          dots.appendChild(dot);if(restoreFocus && index===current)dot.focus();
+        var dots=add(heroWrap,'div','zv-hero-dots'); dots.setAttribute('aria-label','Destaques');
+        features.forEach(function(f,idx){
+          var dot=button('',function(){current=idx;renderFeature(true);},'zv-hero-dot');
+          dot.setAttribute('aria-label','Mostrar '+(f.name||'destaque'));
+          dot.setAttribute('aria-pressed',String(idx===current));
+          dots.appendChild(dot);
+          if(restoreFocus && idx===current)dot.focus();
         });
       }
     }
-    var finished=0,warmScheduled=false;
-    ['movie','series'].forEach(function(kind){
-      var slot=add(p,'div'),title=kind==='movie'?'Filmes recentes':'Séries em destaque',ticket=0;
-      function load(){
-        var run=++ticket;
-        function active(){return run===ticket && boot.authenticated && viewExists(p);}
-        clear(slot);add(slot,'p','status','Carregando '+kindNames[kind].toLowerCase()+'…');
-        categoriesFor(kind).then(function(categories){
-          if(!active())return null;
-          if(categories.length)return firstCategory(kind,categories,'',24,'recent',active);
-          return catalogRequest(kind,'','',0,24,'recent').then(function(d){return {category:null,data:d};});
-        }).then(function(result){
-          if(!active())return;clear(slot);
-          if(!result || !result.data.items.length){add(slot,'p','status','Nenhum título disponível em '+kindNames[kind].toLowerCase()+'.');return;}
-          if(!features.length){
-            var items=result.data.items;
-            features=items.filter(function(t){return !!safeURL(t.backdrop);});
-            if(!features.length)features=items;
-            features=features.slice(0,5);feature(false);
-          }
-          if(!warmScheduled){warmScheduled=true;prepareAfterHome();}
-          var scope=result.category;
-          row(slot,title+(scope?' · '+scope.name:''),result.data.items,function(){route(kind,scope);});
-        }).catch(function(e){if(active())problem(slot,e,load);}).then(function(){
-          if(active()){loadMeter.value=++finished;if(finished>=2 && !features.length){clear(top);heading(top,'Início');}}
-        });
+
+    heroTimer=setInterval(function(){
+      if(!viewExists(p)){clearInterval(heroTimer);return;}
+      if(features.length>1 && !heroFocused && !dialogs.firstChild){
+        current=(current+1)%features.length;
+        renderFeature(false);
       }
-      load();
+    },6500);
+
+    // 3. Os 8 Cards Temáticos em 2 Fileiras de 4 Colunas
+    var cardSpecs=[
+      {
+        id:'live', cls:'zv-card-live', title:'Ao Vivo', sub:'Canais em Tempo Real',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><rect x="8" y="18" width="48" height="34" rx="7" fill="#0ea5e9" fill-opacity=".22" stroke="#7dd3fc" stroke-width="3"/><path d="M22 10l10 8 10-8" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="25" width="34" height="20" rx="3" fill="#38bdf8" fill-opacity=".25"/></svg>',
+        run:function(){route('live');}
+      },
+      {
+        id:'youtube', cls:'zv-card-youtube', title:'YouTube', sub:'Seus vídeos preferidos',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="14" width="52" height="36" rx="11" fill="#ef4444" stroke="#fecaca" stroke-width="2"/><polygon points="27,23 43,32 27,41" fill="#ffffff"/></svg>',
+        run:function(){route('youtube');}
+      },
+      {
+        id:'sports', cls:'zv-card-sports', title:'Futebol', sub:'Jogos ao vivo e campeonatos',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="24" r="13" fill="#fef08a" fill-opacity=".18" stroke="#fde047" stroke-width="2.8"/><path d="M32 15l5 4-2 6h-6l-2-6 5-4Z" fill="#fde047"/><path d="M12 48c4-7 12-10 20-10s16 3 20 10" stroke="#fde047" stroke-width="3" stroke-linecap="round"/><ellipse cx="32" cy="51" rx="22" ry="5" stroke="#86efac" stroke-width="2.2"/></svg>',
+        run:function(){route('sports');}
+      },
+      {
+        id:'music', cls:'zv-card-music', title:'Spotify', sub:'Sua música favorita',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" fill="#22c55e" stroke="#bbf7d0" stroke-width="2"/><path d="M19 25c9-3 19-2 27 2.5M21 33c7.5-2.2 15.5-1.5 22 2M23 40.5c5.5-1.5 11.5-1 16.5 1.5" stroke="#052e16" stroke-width="3.6" stroke-linecap="round"/></svg>',
+        run:function(){route('music');}
+      },
+      {
+        id:'movie', cls:'zv-card-movies', title:'Filmes', sub:'Catálogo completo',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><rect x="10" y="22" width="44" height="30" rx="5" fill="#3b82f6" fill-opacity=".28" stroke="#93c5fd" stroke-width="2.8"/><path d="M10 22l44-8-2-7-44 8 2 7Z" fill="#93c5fd" fill-opacity=".8"/><path d="M18 20l4-6M30 18l4-6M42 16l4-6" stroke="#1e3a8a" stroke-width="2.6"/></svg>',
+        run:function(){route('movie');}
+      },
+      {
+        id:'series', cls:'zv-card-series', title:'Séries', sub:'Temporadas completas',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><rect x="8" y="16" width="38" height="28" rx="5" fill="#a855f7" fill-opacity=".26" stroke="#e9d5ff" stroke-width="2.8"/><polygon points="24,25 34,30 24,35" fill="#f3e8ff"/><rect x="38" y="28" width="18" height="24" rx="4" fill="#3b0764" stroke="#e9d5ff" stroke-width="2.5"/><path d="M18 49h16" stroke="#e9d5ff" stroke-width="2.8" stroke-linecap="round"/></svg>',
+        run:function(){route('series');}
+      },
+      {
+        id:'kids', cls:'zv-card-kids', title:'Infantil', sub:'Desenhos e animações',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><path d="M32 10l6.6 13.4 14.8 2.1-10.7 10.4 2.5 14.7L32 43.7 18.8 50.6l2.5-14.7L10.6 25.5l14.8-2.1L32 10Z" fill="#7dd3fc" fill-opacity=".35" stroke="#e0f2fe" stroke-width="2.6" stroke-linejoin="round"/><circle cx="27" cy="29" r="2.2" fill="#fff"/><circle cx="37" cy="29" r="2.2" fill="#fff"/><path d="M27 35c2.5 2.5 7.5 2.5 10 0" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/></svg>',
+        run:function(){openThemedCategory('movie',/infantil|kids|crian|anima|desenh/i,'Infantil');}
+      },
+      {
+        id:'novelas', cls:'zv-card-novelas', title:'Novelas', sub:'Capítulos e sucessos',
+        svg:'<svg viewBox="0 0 64 64" fill="none"><path d="M12 18c0-2 8-4 14-2v19c0 6-5 11-9 11s-5-5-5-11V18Z" fill="#fbcfe8" fill-opacity=".35" stroke="#fde68a" stroke-width="2.4"/><path d="M38 22c0-2 8-4 14-2v18c0 6-5 11-9 11s-5-5-5-11V22Z" fill="#fed7aa" fill-opacity=".35" stroke="#fbcfe8" stroke-width="2.4"/><path d="M32 14c-2-3-7-2-7 2 0 3 7 7 7 7s7-4 7-7c0-4-5-5-7-2Z" fill="#fb7185"/></svg>',
+        run:function(){openThemedCategory('series',/novela|dorama|turc/i,'Novela');}
+      }
+    ];
+
+    var grid=add(p,'section','zv-cards-grid');
+    grid.setAttribute('aria-label','Categorias principais');
+    cardSpecs.forEach(function(spec){
+      if((spec.id==='youtube'||spec.id==='music') && !(boot.services||{})[spec.id])return;
+      var btn=add(grid,'button','zv-cat-card '+spec.cls); btn.type='button';
+      btn.setAttribute('aria-label',spec.title+' · '+spec.sub);
+      var icoBox=add(btn,'span','zv-cat-ico'); icoBox.innerHTML=spec.svg;
+      var cp=add(btn,'span','zv-cat-copy');
+      add(cp,'strong','',spec.title);
+      add(cp,'small','',spec.sub);
+      var arr=add(btn,'span','zv-cat-arrow');
+      arr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>';
+      btn.onclick=spec.run;
+    });
+
+    // 4. Prateleira Continuar Assistindo discreta abaixo (quando houver progresso salvo)
+    var continueItems=library.history.filter(function(t){return t.kind!=='live'&&!t.completed&&t.position>0;});
+    if(continueItems.length){
+      var contWrap=add(p,'div','zv-continue-wrap');
+      row(contWrap,'Continuar assistindo',continueItems,null,true);
+    }
+
+    // 5. Carrega filmes e séries em segundo plano para alimentar o Carrossel de Pôsteres + Sinopse
+    var warmScheduled=false;
+    ['movie','series'].forEach(function(kind){
+      var ticket=0;
+      function active(){return viewExists(p) && boot.authenticated;}
+      categoriesFor(kind).then(function(categories){
+        if(!active())return null;
+        if(categories.length)return firstCategory(kind,categories,'',16,'recent',active);
+        return catalogRequest(kind,'','',0,16,'recent').then(function(d){return {category:null,data:d};});
+      }).then(function(result){
+        if(!active() || !result || !result.data || !result.data.items.length)return;
+        var items=result.data.items;
+        var withArt=items.filter(function(t){return !!safeURL(t.backdrop||t.image);});
+        var chosen=(withArt.length?withArt:items).slice(0,3);
+        var wasEmpty=!features.length;
+        chosen.forEach(function(it){
+          if(features.length<6 && !features.some(function(x){return stamp(x)===stamp(it);})){
+            features.push(it);
+          }
+        });
+        if(wasEmpty && features.length)renderFeature(false);
+        if(!warmScheduled){warmScheduled=true;prepareAfterHome();}
+      }).catch(function(){});
     });
   }
   function pager(parent,offset,total,limit,setPage) {
@@ -1354,8 +1604,9 @@
     musicHome();firstFocus(tabs);
   }
 
-  function searchPage(p) {
+  function searchPage(p, initialQuery) {
     heading(p,'Pesquisar');var form=add(p,'form','search-box'), q=add(form,'input');q.type='search';q.placeholder='Filmes, séries ou canais';q.setAttribute('aria-label','Pesquisar no catálogo');q.maxLength=100;
+    if(initialQuery)q.value=initialQuery;
     var submit=button('Buscar',null,'primary','Search');submit.type='submit';form.appendChild(submit);
     var out=add(p,'div'), seq=0;firstFocus(form,q);
     var timer,lastQuery=null;
@@ -1366,6 +1617,7 @@
       if(text.length>=2)timer=setTimeout(function(){if(viewExists(p))search();},400);
     };
     form.onsubmit=function(e){e.preventDefault();clearTimeout(timer);search();};
+    if(initialQuery && initialQuery.trim().length>=2){setTimeout(function(){if(viewExists(p))search();},30);}
     function search(){
       var text=q.value.trim();
       if(lastQuery===text)return;
