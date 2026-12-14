@@ -278,7 +278,7 @@
       .catch(function(e){if(boot.authenticated)message(e.message);}).then(function(){checking=false;});
   }
   var routes=[
-    ['home','Início','Home'],['live','Ao vivo','TvMinimalPlay'],['sports','Jogos em Destaque','Tv'],['movie','Filmes','Film'],['series','Séries','Layers'],
+    ['home','Início','Home'],['live','Tv ao Vivo','TvMinimalPlay'],['sports','Jogos em Destaque','Tv'],['movie','Filmes','Film'],['series','Séries','Layers'],
     ['search','Pesquisar','Search'],['favorites','Favoritos','Heart'],['history','Histórico','History'],['settings','Configurações','Settings'],['youtube','YouTube','Youtube'],['music','Spotify','Music'],['karaoke','Karaokê','Music']
   ];
   function shell() {
@@ -307,8 +307,8 @@
       var n=navButtons[key], active=v.nav===key; n.classList.toggle('active',active);
       if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');
     });
-    if(restored) firstFocus(v.node,v.focus || navButtons[v.nav]);
-    else if(isHomeRoot) firstFocus(v.node,v.node.querySelector('.zv-btn-watch,.zv-cat-card,.zk-btn'));
+    if(restored) firstFocus(v.node,v.focus || (v.nav==='home'?v.node.querySelector('.zv-card-live,.zv-cat-card'):navButtons[v.nav]));
+    else if(isHomeRoot) firstFocus(v.node,v.node.querySelector('.zv-card-live,.zv-cat-card,.zv-btn-watch,.zk-btn'));
     else firstFocus(v.node,navButtons[v.nav]);
   }
   function route(key,category) {
@@ -1036,7 +1036,7 @@
     // 3. Os 8 Cards Temáticos em 2 Fileiras de 4 Colunas
     var cardSpecs=[
       {
-        id:'live', cls:'zv-card-live', title:'Ao Vivo', sub:'Canais em Tempo Real',
+        id:'live', cls:'zv-card-live', title:'Tv ao Vivo', sub:'Canais em Tempo Real',
         svg:'<svg viewBox="0 0 64 64" fill="none"><rect x="8" y="18" width="48" height="34" rx="7" fill="#0ea5e9" fill-opacity=".22" stroke="#7dd3fc" stroke-width="3"/><path d="M22 10l10 8 10-8" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><rect x="15" y="25" width="34" height="20" rx="3" fill="#38bdf8" fill-opacity=".25"/></svg>',
         run:function(){route('live');}
       },
@@ -1097,6 +1097,9 @@
     if(continueItems.length){
       var contWrap=add(p,'div','zv-continue-wrap');
       row(contWrap,'Continuar assistindo',continueItems,null,true);
+    }
+    if(!dialogs.firstChild){
+      firstFocus(p,grid.querySelector('.zv-card-live')||grid.querySelector('.zv-cat-card'));
     }
 
     // 5. Carrega filmes e séries em segundo plano para alimentar o Carrossel de Pôsteres + Sinopse

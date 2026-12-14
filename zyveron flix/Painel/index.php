@@ -44,6 +44,6 @@ if (is_file($entry) && is_readable($entry) && filesize($entry)>0) {
   <noscript>Ative o JavaScript no navegador para acessar o Zyveron Flix.</noscript>
   <script src="player/player.js?v=46.0"></script>
   <script src="ui/qrcode.js"></script>
-  <script src="ui/app.js?v=51.0"></script>
+  <script src="ui/app.js?v=52.0"></script>
 </body>
 </html>
