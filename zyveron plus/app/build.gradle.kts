@@ -11,8 +11,8 @@ android {
         applicationId = "com.zyveron.plus"
         minSdk = 23
         targetSdk = 35
-        versionCode = 53
-        versionName = "3.0.23"
+        versionCode = 54
+        versionName = "3.0.24"
         multiDexEnabled = true
     }
 

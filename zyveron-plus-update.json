@@ -1,7 +1,7 @@
 {
-  "versionCode": 53,
-  "versionName": "3.0.23",
+  "versionCode": 54,
+  "versionName": "3.0.24",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.23: Música com capa do álbum e autoplay contínuo; Karaokê com paisagens visíveis, remoção do spinner travado, filtro estrito sem voz e sincronia salva.",
+  "releaseNotes": "Versão 3.0.24: Sincronização inteligente de legendas no Karaokê (pareamento automático de versão/duração, detecção de início de áudio e sincronia de 1 clique por verso).",
   "isMandatory": false
 }

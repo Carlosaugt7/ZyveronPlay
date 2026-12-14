@@ -343,12 +343,17 @@ body.stage-fullscreen .lyric-current {
   text-shadow: 0 2px 8px rgba(0,0,0,.9);
 }
 .sync-Controls {
-  display: flex; align-items: center; gap: .4rem; margin-top: .35rem;
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: .38rem; margin-top: .4rem;
   font-size: .75rem; color: #CBD5E1;
 }
 .sync-Controls button {
-  padding: .2rem .55rem; font-size: .74rem;
-  background: rgba(4, 11, 26, 0.72);
+  padding: .28rem .65rem; font-size: .75rem;
+  background: rgba(4, 11, 26, 0.80);
+}
+.sync-Controls button.gold-btn {
+  background: linear-gradient(135deg, #D97706, #F59E0B);
+  color: #040B1A;
 }
 
 /* Barra Inferior de Transporte do Karaokê */
@@ -520,12 +525,13 @@ body.stage-fullscreen.stage-idle .sync-Controls {
           <div id="lyricNext" class="lyric-next">Cante com amigos e família sem anúncios</div>
           <div id="lyricNext2" class="lyric-next2">Adicione próximas músicas na Fila do Karaokê</div>
           <div id="syncControls" class="sync-Controls" hidden>
-            <span>Sincronia:</span>
-            <button type="button" id="btnSyncMinus2">-2s</button>
-            <button type="button" id="btnSyncMinus">-0.5s</button>
+            <button type="button" id="btnPrevVerse" title="Letra adiantada? Volta 1 verso e sincroniza">⏮ Voltar Verso</button>
+            <button type="button" id="btnDelayHalf" title="Atrasar letra em 0.5s">🐢 Atrasar</button>
+            <button type="button" id="btnSyncNow" class="gold-btn" title="Cravar entrada da voz agora">🎯 Cantar Agora</button>
+            <button type="button" id="btnAdvanceHalf" title="Adiantar letra em 0.5s">⚡ Adiantar</button>
+            <button type="button" id="btnNextVerse" title="Letra atrasada? Avança 1 verso e sincroniza">⏭ Pular Verso</button>
+            <button type="button" id="btnSyncReset" title="Restaurar sincronia padrão">↺</button>
             <span id="syncOffsetLabel">0.0s</span>
-            <button type="button" id="btnSyncPlus">+0.5s</button>
-            <button type="button" id="btnSyncPlus2">+2s</button>
           </div>
         </div>
       </div>
@@ -643,6 +649,10 @@ body.stage-fullscreen.stage-idle .sync-Controls {
   var parsedLyrics = []; // [{ t: Number, text: String }]
   var plainLyricsLines = [];
   var lyricOffsetSec = 0;
+  var hasManualSync = false;
+  var autoOnsetApplied = false;
+  var sessionVideos = [];
+  var sessionLrcDurSec = 0;
   var playerTicker = null;
   var scoreTimer = null;
   var toastTimer = null;
@@ -1030,15 +1040,34 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     }
   }
 
+  function findLyricIndexAt(effectiveTime){
+    var idx = 0;
+    for(var i = 0; i < parsedLyrics.length; i++){
+      if(effectiveTime >= parsedLyrics[i].t) idx = i;
+      else break;
+    }
+    return idx;
+  }
+
+  function updateSyncBadge(prefix){
+    var sign = lyricOffsetSec > 0 ? '+' : '';
+    syncOffsetLabel.textContent = (prefix ? (prefix + ' ') : '') + sign + lyricOffsetSec.toFixed(1) + 's';
+  }
+
   function startKaraokeTrack(track, autoStarted){
     if(!track) return;
     stopPlayback();
     var mySeq = sessionSeq;
     currentTrack = track;
-    lyricOffsetSec = getSavedSyncOffset(track);
-    syncOffsetLabel.textContent = (lyricOffsetSec >= 0 ? '+' : '') + lyricOffsetSec.toFixed(1) + 's';
+    var savedOff = getSavedSyncEntry(track);
+    hasManualSync = savedOff !== null;
+    autoOnsetApplied = false;
+    lyricOffsetSec = hasManualSync ? savedOff : 0;
+    updateSyncBadge('');
     parsedLyrics = [];
     plainLyricsLines = [];
+    sessionVideos = [];
+    sessionLrcDurSec = 0;
 
     stageTitle.textContent = '🎤 ' + track.title;
     stageArtist.textContent = track.artist || 'Karaokê';
@@ -1048,7 +1077,7 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     nextRandomScenery(false);
 
     videoCover.hidden = false;
-    coverStatusText.textContent = 'Preparando letra e playback sem anúncios...';
+    coverStatusText.textContent = 'Sincronizando letra e playback sem anúncios...';
     lyricCountdown.hidden = true;
     lyricPrev.textContent = '';
     lyricCurrent.textContent = '🎵 Carregando "' + track.title + '"...';
@@ -1061,27 +1090,34 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       parsedLyrics = parseLrc(res.syncedLyrics || '');
       var rawPlain = String(res.plainLyrics || '').trim();
       plainLyricsLines = rawPlain ? rawPlain.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean) : [];
+      sessionVideos = Array.isArray(res.videos) ? res.videos : [];
+      sessionLrcDurSec = res.lrcDurationSec || 0;
 
-      var videos = Array.isArray(res.videos) ? res.videos : [];
-      // Se encontrou letra sincronizada (.lrc), usa Modo Paisagem Leve Aleatória!
-      // Se não houver letra .lrc na base, ativa automaticamente a letra original do vídeo Karaokê para nunca faltar letra!
-      if(parsedLyrics.length >= 4){
+      // Usa Modo Paisagem + Letra LRC apenas quando a versão da letra casa com a versão do playback!
+      // Se os arranjos forem de gravações muito diferentes (ex: DVD Ao Vivo vs Estúdio), usa a letra sincronizada nativa do vídeo Karaokê.
+      if(parsedLyrics.length >= 4 && res.syncTrusted !== false){
         applyVisualMode('scenery');
+        // No Modo Paisagem, prioriza ExoPlayer nativo com detector PCM de silêncio da vinheta inicial (fallback automático p/ YT.Player)
+        var primaryVid = (sessionVideos[0] && sessionVideos[0].id) || '';
+        launchNativeAudioFallback(mySeq, track, primaryVid, 0, true);
       } else {
         applyVisualMode('video');
+        launchPlaybackCandidates(mySeq, track, sessionVideos, 0, 0);
       }
-
-      launchPlaybackCandidates(mySeq, track, videos, 0);
     }).catch(function(){
       if(mySeq !== sessionSeq) return;
       applyVisualMode('scenery');
-      launchNativeAudioFallback(mySeq, track, '', 0);
+      launchNativeAudioFallback(mySeq, track, '', 0, false);
     });
   }
 
-  function launchNativeAudioFallback(mySeq, track, videoId, startSec){
+  function launchNativeAudioFallback(mySeq, track, videoId, startSec, fallbackToWebOnError){
     if(mySeq !== sessionSeq) return;
     if(!(window.ZyveronKaraokeBridge && typeof window.ZyveronKaraokeBridge.startNativeFallback === 'function')){
+      if(fallbackToWebOnError && sessionVideos.length > 0){
+        launchPlaybackCandidates(mySeq, track, sessionVideos, 0, startSec || 0);
+        return;
+      }
       videoCover.hidden = true;
       showToast('Playback indisponível no momento.');
       return;
@@ -1090,13 +1126,24 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     userPaused = false;
     if(ytPlayer){ try{ ytPlayer.destroy(); }catch(_){} ytPlayer = null; }
     clearInterval(playerTicker);
-    // No fallback de áudio nativo ExoPlayer, exibe sempre a Paisagem Leve + Letra
     applyVisualMode('scenery');
 
     window.__zyvKaraokeNative = function(ev, pos, dur, info){
       if(mySeq !== sessionSeq) return;
       if(ev === 'ready'){
         videoCover.hidden = true;
+      } else if(ev === 'onset'){
+        // Detector PCM identificou o segundo real em que o silêncio da vinheta terminou e o 1º instrumento tocou!
+        var onsetSec = pos || 0;
+        if(!hasManualSync && !autoOnsetApplied && onsetSec >= 1.5 && onsetSec <= 18.0 && parsedLyrics.length > 0){
+          autoOnsetApplied = true;
+          var autoLead = Math.round((onsetSec - 0.35) * 10) / 10;
+          if(autoLead > 0){
+            lyricOffsetSec = autoLead;
+            updateSyncBadge('Auto');
+            renderLyricsAt(currentPosSec);
+          }
+        }
       } else if(ev === 'playing'){
         nativePlaying = true;
         videoCover.hidden = true;
@@ -1114,6 +1161,11 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       } else if(ev === 'ended'){
         celebrateAndAdvance();
       } else if(ev === 'error'){
+        if(fallbackToWebOnError && sessionVideos.length > 0){
+          nativeMode = false;
+          launchPlaybackCandidates(mySeq, track, sessionVideos, 0, startSec || 0);
+          return;
+        }
         videoCover.hidden = true;
         showToast(info || 'Playback indisponível.');
       }
@@ -1127,13 +1179,14 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     );
   }
 
-  function launchPlaybackCandidates(mySeq, track, videos, idx){
+  function launchPlaybackCandidates(mySeq, track, videos, idx, initialSeekSec){
     if(mySeq !== sessionSeq) return;
     if(!videos || idx >= videos.length || idx >= 4){
-      launchNativeAudioFallback(mySeq, track, (videos && videos[0] && videos[0].id) || '', 0);
+      launchNativeAudioFallback(mySeq, track, (videos && videos[0] && videos[0].id) || '', initialSeekSec || 0, false);
       return;
     }
     var vid = videos[idx].id;
+    var seekStart = Math.max(0, Math.floor(initialSeekSec || 0));
     ensureYouTubeApi().then(function(){
       if(mySeq !== sessionSeq) return;
       if(ytPlayer){ try{ ytPlayer.destroy(); }catch(_){} ytPlayer = null; }
@@ -1144,7 +1197,7 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       function tryNextCandidate(){
         if(failed || started || mySeq !== sessionSeq) return;
         failed = true;
-        launchPlaybackCandidates(mySeq, track, videos, idx + 1);
+        launchPlaybackCandidates(mySeq, track, videos, idx + 1, seekStart);
       }
       var bootGuard = setTimeout(tryNextCandidate, 13000);
 
@@ -1163,6 +1216,7 @@ body.stage-fullscreen.stage-idle .sync-Controls {
           fs: 0,
           disablekb: 1,
           enablejsapi: 1,
+          start: seekStart,
           origin: 'https://flix.loja-am.top'
         },
         events: {
@@ -1453,38 +1507,118 @@ body.stage-fullscreen.stage-idle .sync-Controls {
   document.getElementById('btnRandomBg').onclick = function(){ nextRandomScenery(true); };
   document.getElementById('btnNextScenery').onclick = function(){ nextRandomScenery(true); };
   btnToggleVisual.onclick = function(){
-    applyVisualMode(visualMode === 'scenery' ? 'video' : 'scenery');
+    var nextMode = visualMode === 'scenery' ? 'video' : 'scenery';
+    if(nextMode === 'video' && nativeMode && currentTrack && sessionVideos.length > 0){
+      var resumePos = Math.max(0, Math.floor(currentPosSec || 0));
+      if(window.ZyveronKaraokeBridge && typeof window.ZyveronKaraokeBridge.stopNative === 'function'){
+        try { window.ZyveronKaraokeBridge.stopNative(); } catch(_){}
+      }
+      nativeMode = false;
+      applyVisualMode('video');
+      videoCover.hidden = false;
+      coverStatusText.textContent = 'Abrindo letra oficial do vídeo Karaokê...';
+      launchPlaybackCandidates(sessionSeq, currentTrack, sessionVideos, 0, resumePos);
+      showToast('🎬 Modo Vídeo Karaokê ativado');
+      return;
+    }
+    applyVisualMode(nextMode);
     showToast(visualMode === 'scenery' ? '🏞️ Modo Paisagem + Letra ativado' : '🎬 Modo Vídeo Karaokê ativado');
   };
   btnFullscreenStage.onclick = function(){ setStageFullscreen(true); };
   btnExitFull.onclick = function(){ setStageFullscreen(false); };
 
-  function getSavedSyncOffset(track){
+  function syncStorageKey(track){
+    return ((track && track.title) || '') + '|' + ((track && track.artist) || '');
+  }
+  function getSavedSyncEntry(track){
+    if(!track) return null;
     try {
-      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v1') || '{}') || {};
-      var key = (track.title || '') + '|' + (track.artist || '');
-      return typeof map[key] === 'number' ? map[key] : 0;
-    } catch(_){ return 0; }
+      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v2') || '{}') || {};
+      var key = syncStorageKey(track);
+      return typeof map[key] === 'number' ? map[key] : null;
+    } catch(_){ return null; }
   }
   function saveSyncOffset(track, offset){
     if(!track) return;
     try {
-      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v1') || '{}') || {};
-      var key = (track.title || '') + '|' + (track.artist || '');
-      map[key] = offset;
-      localStorage.setItem('zyv_karaoke_sync_v1', JSON.stringify(map));
+      var map = JSON.parse(localStorage.getItem('zyv_karaoke_sync_v2') || '{}') || {};
+      var key = syncStorageKey(track);
+      if(offset === null){ delete map[key]; } else { map[key] = offset; }
+      localStorage.setItem('zyv_karaoke_sync_v2', JSON.stringify(map));
     } catch(_){}
   }
-  function adjustSync(delta){
-    lyricOffsetSec = Math.round((lyricOffsetSec + delta) * 10) / 10;
-    syncOffsetLabel.textContent = (lyricOffsetSec >= 0 ? '+' : '') + lyricOffsetSec.toFixed(1) + 's';
+  function applyManualOffset(newOffset, toastMsg){
+    hasManualSync = true;
+    lyricOffsetSec = Math.round(newOffset * 10) / 10;
+    updateSyncBadge('');
     saveSyncOffset(currentTrack, lyricOffsetSec);
     renderLyricsAt(currentPosSec);
+    if(toastMsg) showToast(toastMsg);
   }
-  document.getElementById('btnSyncMinus2').onclick = function(){ adjustSync(-2.0); };
-  document.getElementById('btnSyncMinus').onclick = function(){ adjustSync(-0.5); };
-  document.getElementById('btnSyncPlus').onclick = function(){ adjustSync(0.5); };
-  document.getElementById('btnSyncPlus2').onclick = function(){ adjustSync(2.0); };
+
+  // 🐢 Atrasar letra (quando a legenda está ADIANTADA na tela): aumenta lyricOffsetSec
+  document.getElementById('btnDelayHalf').onclick = function(){
+    applyManualOffset(lyricOffsetSec + 0.5, '🐢 Legenda atrasada em 0.5s');
+  };
+  // ⚡ Adiantar letra (quando a legenda está ATRASADA na tela): diminui lyricOffsetSec
+  document.getElementById('btnAdvanceHalf').onclick = function(){
+    applyManualOffset(lyricOffsetSec - 0.5, '⚡ Legenda adiantada em 0.5s');
+  };
+
+  // ⏮ Voltar 1 verso e recalibrar toda a música a partir dele
+  document.getElementById('btnPrevVerse').onclick = function(){
+    if(!parsedLyrics.length) return;
+    var eff = currentPosSec - lyricOffsetSec;
+    var curIdx = findLyricIndexAt(eff);
+    var targetIdx = curIdx > 0 ? curIdx - 1 : 0;
+    while(targetIdx > 0 && !parsedLyrics[targetIdx].text) targetIdx--;
+    applyManualOffset(currentPosSec - parsedLyrics[targetIdx].t, '⏮ Sincronizado no verso anterior!');
+  };
+
+  // ⏭ Avançar 1 verso e recalibrar toda a música a partir dele
+  document.getElementById('btnNextVerse').onclick = function(){
+    if(!parsedLyrics.length) return;
+    var eff = currentPosSec - lyricOffsetSec;
+    var targetIdx = 0;
+    if(eff >= parsedLyrics[0].t){
+      var curIdx = findLyricIndexAt(eff);
+      targetIdx = Math.min(parsedLyrics.length - 1, curIdx + 1);
+      while(targetIdx < parsedLyrics.length - 1 && !parsedLyrics[targetIdx].text) targetIdx++;
+    }
+    applyManualOffset(currentPosSec - parsedLyrics[targetIdx].t, '⏭ Sincronizado neste verso!');
+  };
+
+  // 🎯 Cantar Agora (1 Clique): alinha a entrada da voz exatamente ao segundo atual!
+  document.getElementById('btnSyncNow').onclick = function(){
+    if(!parsedLyrics.length) return;
+    var eff = currentPosSec - lyricOffsetSec;
+    var targetIdx = 0;
+    if(eff < parsedLyrics[0].t){
+      // Ainda estava na introdução: entra no 1º verso AGORA!
+      targetIdx = 0;
+    } else {
+      var curIdx = findLyricIndexAt(eff);
+      var nxtIdx = Math.min(parsedLyrics.length - 1, curIdx + 1);
+      while(nxtIdx < parsedLyrics.length - 1 && !parsedLyrics[nxtIdx].text) nxtIdx++;
+      // Se estava em pausa instrumental ou já perto da próxima linha, puxa a próxima; senão reinicia a atual agora
+      if(!parsedLyrics[curIdx].text || (nxtIdx > curIdx && (parsedLyrics[nxtIdx].t - eff) <= 2.8)){
+        targetIdx = nxtIdx;
+      } else {
+        targetIdx = curIdx;
+      }
+    }
+    applyManualOffset(currentPosSec - parsedLyrics[targetIdx].t, '🎯 Entrada da voz sincronizada agora!');
+  };
+
+  // ↺ Resetar ajuste manual
+  document.getElementById('btnSyncReset').onclick = function(){
+    hasManualSync = false;
+    lyricOffsetSec = 0;
+    updateSyncBadge('');
+    saveSyncOffset(currentTrack, null);
+    renderLyricsAt(currentPosSec);
+    showToast('↺ Sincronia padrão restaurada');
+  };
 
   btnPlayPause.onclick = function(){
     if(!currentTrack){

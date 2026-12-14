@@ -80,10 +80,10 @@ export default function DashboardPage() {
   const loadOtaConfig = (target: "play" | "plus") => {
     const defaults = target === "plus"
       ? {
-          versionCode: 53,
-          versionName: "3.0.23",
+          versionCode: 54,
+          versionName: "3.0.24",
           apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.23: Música com capa do álbum e autoplay contínuo; Karaokê com paisagens visíveis, remoção do spinner travado e filtro estrito sem voz.",
+          releaseNotes: "Versão 3.0.24: Sincronização inteligente de legendas no Karaokê (pareamento de duração, detecção de início do áudio e ajuste de 1 clique por verso).",
         }
       : {
           versionCode: 24,
