@@ -37,6 +37,7 @@ export default function DevicesPage() {
 
   // Modal de Novo Aparelho
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [appModeInput, setAppModeInput] = useState<"iptv" | "music">("iptv");
   const [macInput, setMacInput] = useState("");
   const [deviceKeyInput, setDeviceKeyInput] = useState("");
   const [serverIdInput, setServerIdInput] = useState("");
@@ -133,7 +134,7 @@ export default function DevicesPage() {
     e.preventDefault();
     setErrorMsg("");
     if (!user) return;
-    if (servers.length === 0) {
+    if (appModeInput === "iptv" && servers.length === 0) {
       setErrorMsg("Você ainda não possui nenhum Servidor cadastrado na sua conta. Acesse o menu 'Servidores & DNS' para cadastrar seu servidor antes de ativar aparelhos.");
       return;
     }
@@ -142,28 +143,31 @@ export default function DevicesPage() {
       return;
     }
     if (!deviceKeyInput.trim()) {
-      setErrorMsg("Informe a Device Key (PIN de 6 dígitos) exibida na tela da TV.");
+      setErrorMsg("Informe a Device Key (PIN de 6 dígitos) exibida na tela.");
       return;
     }
 
     try {
+      const isMusic = appModeInput === "music";
       store.activateDevice(
         macInput,
         deviceKeyInput,
-        serverIdInput,
-        usernameInput,
-        passwordInput,
+        isMusic ? "zyveron-music" : serverIdInput,
+        isMusic ? "zyveron_music" : usernameInput,
+        isMusic ? "" : passwordInput,
         monthsInput,
         user.uid,
         noteInput,
-        enableSecondList ? serverId2Input : undefined,
-        enableSecondList ? username2Input : undefined,
-        enableSecondList ? password2Input : undefined,
-        enableSecondList ? months2Input : undefined,
-        serverDnsInput || undefined,
-        enableSecondList ? (serverDns2Input || undefined) : undefined
+        !isMusic && enableSecondList ? serverId2Input : undefined,
+        !isMusic && enableSecondList ? username2Input : undefined,
+        !isMusic && enableSecondList ? password2Input : undefined,
+        !isMusic && enableSecondList ? months2Input : undefined,
+        !isMusic ? (serverDnsInput || undefined) : undefined,
+        !isMusic && enableSecondList ? (serverDns2Input || undefined) : undefined,
+        appModeInput
       );
       setIsModalOpen(false);
+      setAppModeInput("iptv");
       setMacInput("");
       setDeviceKeyInput("");
       setUsernameInput("");
@@ -574,7 +578,7 @@ export default function DevicesPage() {
                         <td className="py-3.5 px-3 text-zinc-300">
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <Server className="w-3 h-3 text-sky-400 shrink-0" />
+                              <Server className={`w-3 h-3 shrink-0 ${dev.appMode === "music" || dev.serverId === "zyveron-music" ? "text-cyan-400" : "text-sky-400"}`} />
                               <span className="font-semibold text-white text-xs">{dev.serverName || "Lista 1"}</span>
                             </div>
                           </div>
@@ -714,6 +718,36 @@ export default function DevicesPage() {
               )}
 
               <form onSubmit={handleCreateDevice} className="overflow-y-auto flex-1 p-5 space-y-4 text-xs">
+                <div>
+                  <label className="block text-zinc-300 font-medium mb-1.5">
+                    Aplicativo / Modo de Liberação *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAppModeInput("iptv")}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                        appModeInput === "iptv"
+                          ? "bg-emerald-500/15 border-emerald-500 text-emerald-300"
+                          : "bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      📺 IPTV (Play / Plus / Flix)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAppModeInput("music")}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
+                        appModeInput === "music"
+                          ? "bg-cyan-500/15 border-cyan-500 text-cyan-300"
+                          : "bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      🎵 Zyveron Music (Sem Lista)
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-zinc-300 font-medium mb-1">
@@ -745,6 +779,12 @@ export default function DevicesPage() {
                   </div>
                 </div>
 
+                {appModeInput === "music" ? (
+                  <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 text-xs">
+                    🎵 <strong>Modo Zyveron Music:</strong> Liberação direta por <strong>MAC + Device Key</strong> para o APK e Site PWA (<span className="font-mono">music.loja-am.top</span>), sem necessidade de servidor ou lista Xtream.
+                  </div>
+                ) : (
+                  <>
                 {servers.length === 0 ? (
                   <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
                     ⚠️ <strong>Nenhum Servidor/DNS cadastrado:</strong> Acesse o menu <strong>Servidores & DNS</strong> para adicionar sua URL Xtream antes de ativar novos aparelhos.
@@ -825,6 +865,8 @@ export default function DevicesPage() {
                     />
                   </div>
                 </div>
+                  </>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -857,6 +899,7 @@ export default function DevicesPage() {
                 </div>
 
                 {/* Seção Opcional: Lista 2 de Servidor */}
+                {appModeInput === "iptv" && (
                 <div className="pt-2 border-t border-zinc-800">
                   <label className="flex items-center gap-2 cursor-pointer text-sky-400 font-semibold text-xs select-none">
                     <input
@@ -949,6 +992,7 @@ export default function DevicesPage() {
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="pt-3 border-t border-zinc-800 flex items-center justify-between shrink-0 bg-[#0f1722]">
                   <div className="flex items-center gap-1.5 text-amber-400 font-medium">

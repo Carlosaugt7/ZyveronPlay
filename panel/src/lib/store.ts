@@ -607,7 +607,8 @@ class LocalStore {
     password2?: string,
     months2?: number,
     chosenServerDns?: string,
-    chosenServerDns2?: string
+    chosenServerDns2?: string,
+    appMode: "iptv" | "music" = "iptv"
   ): DeviceDocument {
     this.init();
     const cleanMac = mac.trim().toUpperCase();
@@ -619,11 +620,14 @@ class LocalStore {
       throw new Error(`Saldo insuficiente! Você tem ${reseller.credits} créditos e precisa de ${months}.`);
     }
 
-    const server = this.servers.find(s => s.id === serverId);
-    const serverName = server ? server.name : "Servidor Padrão";
-    const serverDns = chosenServerDns && chosenServerDns.trim()
-      ? normalizeDnsUrl(chosenServerDns)
-      : (server ? normalizeDnsUrl(server.activeDns) : "http://localhost:8080");
+    const isMusicMode = appMode === "music";
+    const server = isMusicMode ? undefined : this.servers.find(s => s.id === serverId);
+    const serverName = isMusicMode ? "Zyveron Music" : (server ? server.name : "Servidor Padrão");
+    const serverDns = isMusicMode
+      ? "https://music.loja-am.top"
+      : (chosenServerDns && chosenServerDns.trim()
+        ? normalizeDnsUrl(chosenServerDns)
+        : (server ? normalizeDnsUrl(server.activeDns) : "http://localhost:8080"));
 
     // Calcula data de expiração (hoje + 30 dias * meses)
     const exp = new Date();
@@ -671,11 +675,12 @@ class LocalStore {
       id: cleanMac,
       mac: cleanMac,
       deviceKey: deviceKey.trim(),
-      serverId,
+      appMode,
+      serverId: isMusicMode ? "zyveron-music" : serverId,
       serverName,
       serverDns,
-      username,
-      password,
+      username: isMusicMode ? "zyveron_music" : username,
+      password: isMusicMode ? "" : password,
       resellerId,
       resellerName: reseller.name,
       expirationDate: exp.toISOString(),

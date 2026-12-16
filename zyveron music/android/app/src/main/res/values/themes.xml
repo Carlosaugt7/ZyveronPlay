@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.ZyveronMusic" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#0EA5E9</item>
+        <item name="colorSecondary">#22D3EE</item>
+        <item name="android:statusBarColor">#040B1A</item>
+        <item name="android:navigationBarColor">#040B1A</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

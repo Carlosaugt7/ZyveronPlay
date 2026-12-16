@@ -1,0 +1,287 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/common.php';
+sendCorsHeaders();
+
+$action = trim((string)($_GET['action'] ?? 'home'));
+
+function normalizeDeezerTracks(array $rows): array {
+    $out = [];
+    foreach ($rows as $r) {
+        if (!is_array($r) || empty($r['title'])) continue;
+        $cover = $r['album']['cover_xl'] ?? $r['album']['cover_big'] ?? $r['album']['cover_medium'] ?? ($r['artist']['picture_big'] ?? '');
+        $out[] = [
+            'id' => 'dz_' . (string)($r['id'] ?? md5((string)$r['title'])),
+            'title' => (string)$r['title'],
+            'artist' => (string)($r['artist']['name'] ?? 'Artista'),
+            'album' => (string)($r['album']['title'] ?? ''),
+            'cover' => (string)$cover,
+            'duration' => (int)($r['duration'] ?? 0),
+            'source' => 'deezer',
+        ];
+    }
+    return $out;
+}
+
+function searchItunes(string $query, int $limit = 24): array {
+    $url = 'https://itunes.apple.com/search?country=BR&media=music&entity=song&limit=' . $limit . '&term=' . rawurlencode($query);
+    $data = httpGetJson($url, 8);
+    if (!$data || empty($data['results']) || !is_array($data['results'])) return [];
+    $out = [];
+    foreach ($data['results'] as $r) {
+        if (empty($r['trackName'])) continue;
+        $art = (string)($r['artworkUrl100'] ?? '');
+        if ($art !== '') $art = str_replace('100x100bb', '600x600bb', $art);
+        $out[] = [
+            'id' => 'it_' . (string)($r['trackId'] ?? md5((string)$r['trackName'])),
+            'title' => (string)$r['trackName'],
+            'artist' => (string)($r['artistName'] ?? 'Artista'),
+            'album' => (string)($r['collectionName'] ?? ''),
+            'cover' => $art,
+            'duration' => (int)round(((int)($r['trackTimeMillis'] ?? 0)) / 1000),
+            'source' => 'itunes',
+        ];
+    }
+    return $out;
+}
+
+function searchTracks(string $query, int $limit = 28): array {
+    $query = trim($query);
+    if ($query === '') return [];
+    $ck = 'trk:' . md5(mb_strtolower($query) . ':' . $limit);
+    $cached = cacheGet($ck);
+    if (is_array($cached)) return $cached;
+
+    $dz = httpGetJson('https://api.deezer.com/search?limit=' . $limit . '&q=' . rawurlencode($query), 8);
+    $tracks = !empty($dz['data']) && is_array($dz['data']) ? normalizeDeezerTracks($dz['data']) : [];
+    if (count($tracks) < 6) {
+        $it = searchItunes($query, $limit);
+        $seen = [];
+        foreach ($tracks as $t) $seen[mb_strtolower($t['title'] . '|' . $t['artist'])] = true;
+        foreach ($it as $t) {
+            $k = mb_strtolower($t['title'] . '|' . $t['artist']);
+            if (!isset($seen[$k])) {
+                $tracks[] = $t;
+                $seen[$k] = true;
+            }
+        }
+    }
+    if ($tracks) cacheSet($ck, $tracks, 1800);
+    return $tracks;
+}
+
+function searchYouTube(string $query, int $limit = 16): array {
+    $query = trim($query);
+    if ($query === '') return [];
+    $ck = 'yt:' . md5(mb_strtolower($query) . ':' . $limit);
+    $cached = cacheGet($ck);
+    if (is_array($cached)) return $cached;
+
+    $url = 'https://www.youtube.com/results?hl=pt&gl=BR&search_query=' . rawurlencode($query);
+    [$status, $html] = httpGetRaw($url, 10);
+    if ($status !== 200 || $html === '') return [];
+
+    $items = [];
+    if (preg_match('/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s', $html, $m)) {
+        $json = json_decode($m[1], true);
+        $sections = $json['contents']['twoColumnSearchResultsRenderer']['primaryContents']['sectionListRenderer']['contents'] ?? [];
+        foreach ($sections as $sec) {
+            $contents = $sec['itemSectionRenderer']['contents'] ?? [];
+            foreach ($contents as $node) {
+                $v = $node['videoRenderer'] ?? null;
+                if (!$v || empty($v['videoId'])) continue;
+                $vid = (string)$v['videoId'];
+                $title = (string)($v['title']['runs'][0]['text'] ?? '');
+                if ($title === '') continue;
+                $channel = (string)($v['ownerText']['runs'][0]['text'] ?? 'YouTube');
+                $duration = (string)($v['lengthText']['simpleText'] ?? '');
+                $views = (string)($v['shortViewCountText']['simpleText'] ?? '');
+                $items[] = [
+                    'id' => $vid,
+                    'title' => $title,
+                    'channel' => $channel,
+                    'duration' => $duration,
+                    'views' => $views,
+                    'thumbnail' => 'https://i.ytimg.com/vi/' . $vid . '/hqdefault.jpg',
+                ];
+                if (count($items) >= $limit) break 2;
+            }
+        }
+    }
+    if ($items) cacheSet($ck, $items, 1200);
+    return $items;
+}
+
+function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = ''): ?array {
+    $ck = 'aud:' . md5(mb_strtolower($title . '|' . $artist . '|' . $videoId));
+    $cached = cacheGet($ck);
+    if (is_array($cached) && !empty($cached['url'])) return $cached;
+
+    if ($videoId === '') {
+        $q = trim($artist . ' ' . $title . ' audio');
+        $yt = searchYouTube($q, 6);
+        if (!$yt) $yt = searchYouTube(trim($artist . ' ' . $title), 6);
+        if (!$yt) return null;
+        $videoId = $yt[0]['id'];
+    }
+
+    $ytUrl = 'https://www.youtube.com/watch?v=' . preg_replace('/[^a-zA-Z0-9_-]/', '', $videoId);
+    $cmd = 'yt-dlp --no-playlist --no-warnings -f "bestaudio[ext=m4a]/bestaudio" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
+    $out = [];
+    $code = 0;
+    @exec($cmd, $out, $code);
+    $streamUrl = trim((string)($out[0] ?? ''));
+    if ($code === 0 && filter_var($streamUrl, FILTER_VALIDATE_URL)) {
+        $res = ['url' => $streamUrl, 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a'];
+        cacheSet($ck, $res, 3600);
+        return $res;
+    }
+    return null;
+}
+
+if ($action === 'home') {
+    $ck = 'home_feed_v1';
+    $cached = cacheGet($ck);
+    if (is_array($cached)) jsonOk($cached);
+
+    $dzChart = httpGetJson('https://api.deezer.com/chart/0/tracks?limit=24', 8);
+    $trending = !empty($dzChart['data']) && is_array($dzChart['data'])
+        ? normalizeDeezerTracks($dzChart['data'])
+        : searchTracks('Top Brasil 2026', 20);
+
+    $genres = [
+        ['id' => 'top-brasil', 'title' => 'Top 100 Brasil', 'query' => 'Top Brasil Hits', 'color' => '#10b981'],
+        ['id' => 'sertanejo', 'title' => 'Sertanejo Universitário', 'query' => 'Sertanejo Universitario', 'color' => '#f59e0b'],
+        ['id' => 'pop', 'title' => 'Pop Atual', 'query' => 'Pop Hits Brasil', 'color' => '#0ea5e9'],
+        ['id' => 'rock', 'title' => 'Rock Clássico', 'query' => 'Classic Rock Hits', 'color' => '#ef4444'],
+        ['id' => 'eletronica', 'title' => 'Eletrônica', 'query' => 'Electronic Dance Hits', 'color' => '#6366f1'],
+        ['id' => 'funk', 'title' => 'Funk & Trap', 'query' => 'Funk Brasil Hits', 'color' => '#ec4899'],
+        ['id' => 'gospel', 'title' => 'Gospel', 'query' => 'Louvor Gospel Brasil', 'color' => '#14b8a6'],
+        ['id' => 'pagode', 'title' => 'Pagode & Samba', 'query' => 'Pagode Sucessos', 'color' => '#f97316'],
+    ];
+
+    $youtubeFeatured = searchYouTube('shows ao vivo sertanejo musica brasil', 10);
+
+    $payload = [
+        'trending' => $trending,
+        'genres' => $genres,
+        'youtubeFeatured' => $youtubeFeatured,
+    ];
+    cacheSet($ck, $payload, 1800);
+    jsonOk($payload);
+}
+
+if ($action === 'search') {
+    $q = (string)($_GET['q'] ?? '');
+    $tracks = searchTracks($q, 28);
+    $videos = searchYouTube($q, 12);
+    jsonOk(['tracks' => $tracks, 'videos' => $videos]);
+}
+
+if ($action === 'genre') {
+    $q = (string)($_GET['q'] ?? 'Top Brasil');
+    jsonOk(['tracks' => searchTracks($q, 30)]);
+}
+
+if ($action === 'youtube') {
+    $q = trim((string)($_GET['q'] ?? 'musicas mais tocadas brasil'));
+    jsonOk(['videos' => searchYouTube($q, 20)]);
+}
+
+if ($action === 'lyrics') {
+    $title = trim((string)($_GET['title'] ?? ''));
+    $artist = trim((string)($_GET['artist'] ?? ''));
+    if ($title === '') jsonErr(422, 'Informe o título da música.');
+
+    $ck = 'lrc:' . md5(mb_strtolower($title . '|' . $artist));
+    $cached = cacheGet($ck);
+    if (is_array($cached)) jsonOk($cached);
+
+    $url = 'https://lrclib.net/api/search?track_name=' . rawurlencode($title)
+        . ($artist !== '' ? '&artist_name=' . rawurlencode($artist) : '');
+    $rows = httpGetJson($url, 8);
+    if (!$rows) {
+        $rows = httpGetJson('https://lrclib.net/api/search?q=' . rawurlencode(trim($title . ' ' . $artist)), 8);
+    }
+
+    $synced = '';
+    $plain = '';
+    if (is_array($rows)) {
+        foreach ($rows as $r) {
+            if (!empty($r['syncedLyrics'])) {
+                $synced = (string)$r['syncedLyrics'];
+                $plain = (string)($r['plainLyrics'] ?? '');
+                break;
+            }
+            if ($plain === '' && !empty($r['plainLyrics'])) {
+                $plain = (string)$r['plainLyrics'];
+            }
+        }
+    }
+    $res = ['syncedLyrics' => $synced, 'plainLyrics' => $plain];
+    cacheSet($ck, $res, 86400);
+    jsonOk($res);
+}
+
+if ($action === 'stream') {
+    $title = trim((string)($_GET['title'] ?? ''));
+    $artist = trim((string)($_GET['artist'] ?? ''));
+    $duration = (int)($_GET['duration'] ?? 0);
+    $videoId = trim((string)($_GET['videoId'] ?? ''));
+    $mode = (string)($_GET['mode'] ?? 'proxy');
+    $download = !empty($_GET['download']);
+
+    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId);
+    if (!$resolved) jsonErr(404, 'Áudio completo não encontrado para esta faixa.');
+
+    if ($mode === 'url') {
+        jsonOk($resolved);
+    }
+
+    $targetUrl = $resolved['url'];
+    $headers = [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    ];
+    if (!empty($_SERVER['HTTP_RANGE'])) {
+        $headers[] = 'Range: ' . $_SERVER['HTTP_RANGE'];
+    }
+
+    if ($download) {
+        $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
+        header('Content-Disposition: attachment; filename="' . $safeName . '.m4a"');
+    }
+
+    $ch = curl_init($targetUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_TIMEOUT => 0,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_HEADERFUNCTION => static function ($ch, string $headerLine): int {
+            $len = strlen($headerLine);
+            $parts = explode(':', $headerLine, 2);
+            if (count($parts) === 2) {
+                $name = strtolower(trim($parts[0]));
+                $val = trim($parts[1]);
+                if (in_array($name, ['content-type', 'content-length', 'content-range', 'accept-ranges'], true)) {
+                    header(ucwords($name, '-') . ': ' . $val);
+                }
+            } elseif (stripos($headerLine, 'HTTP/') === 0 && preg_match('/\s(200|206)\s/', $headerLine, $m)) {
+                http_response_code((int)$m[1]);
+            }
+            return $len;
+        },
+        CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk): int {
+            echo $chunk;
+            if (ob_get_level() > 0) @ob_flush();
+            flush();
+            return strlen($chunk);
+        },
+    ]);
+    curl_exec($ch);
+    curl_close($ch);
+    exit;
+}
+
+jsonErr(400, 'Ação inválida.');

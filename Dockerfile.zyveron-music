@@ -1,0 +1,22 @@
+FROM php:8.2-fpm-alpine
+
+RUN apk add --no-cache nginx sqlite-dev sqlite-libs curl curl-dev python3 ca-certificates \
+    && docker-php-ext-install -j$(nproc) pdo_sqlite \
+    && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+    && chmod +x /usr/local/bin/yt-dlp
+
+COPY ["zyveron music/public/", "/var/www/html/"]
+COPY ["zyveron music/docker/nginx.conf", "/etc/nginx/http.d/default.conf"]
+COPY ["zyveron music/docker/php-custom.ini", "/usr/local/etc/php/conf.d/zyveron.ini"]
+COPY ["zyveron music/docker/php-fpm-pool.conf", "/usr/local/etc/php-fpm.d/zz-zyveron.conf"]
+COPY ["zyveron music/docker/entrypoint.sh", "/entrypoint.sh"]
+
+RUN chmod +x /entrypoint.sh \
+    && mkdir -p /data/zyveron-music /run/nginx \
+    && chown -R www-data:www-data /var/www/html /data/zyveron-music
+
+ENV ZYVERON_PRIVATE_DIR=/data/zyveron-music
+
+EXPOSE 80
+
+ENTRYPOINT ["/entrypoint.sh"]

@@ -80,6 +80,7 @@ export interface DeviceDocument {
   id: string; // MAC Address
   mac: string;
   deviceKey: string;
+  appMode?: "iptv" | "music";
   serverId: string;
   serverName?: string;
   serverDns?: string;

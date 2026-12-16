@@ -115,6 +115,7 @@ export const FirestoreSync = {
         id: cleanMac,
         mac: cleanMac,
         deviceKey: device.deviceKey,
+        appMode: device.appMode || "iptv",
         serverId: device.serverId,
         serverName: device.serverName || "",
         serverDns: device.serverDns || "",
