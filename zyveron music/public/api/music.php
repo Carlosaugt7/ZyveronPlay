@@ -113,20 +113,24 @@ function searchYouTube(string $query, int $limit = 16): array {
     return $items;
 }
 
+function resolveVideoIdForTrack(string $title, string $artist, string $videoId = ''): string {
+    if ($videoId !== '') return preg_replace('/[^a-zA-Z0-9_-]/', '', $videoId);
+    $q = trim($artist . ' ' . $title . ' audio');
+    $yt = searchYouTube($q, 6);
+    if (!$yt) $yt = searchYouTube(trim($artist . ' ' . $title), 6);
+    return $yt[0]['id'] ?? '';
+}
+
 function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = ''): ?array {
     $ck = 'aud:' . md5(mb_strtolower($title . '|' . $artist . '|' . $videoId));
     $cached = cacheGet($ck);
     if (is_array($cached) && !empty($cached['url'])) return $cached;
 
-    if ($videoId === '') {
-        $q = trim($artist . ' ' . $title . ' audio');
-        $yt = searchYouTube($q, 6);
-        if (!$yt) $yt = searchYouTube(trim($artist . ' ' . $title), 6);
-        if (!$yt) return null;
-        $videoId = $yt[0]['id'];
-    }
+    $videoId = resolveVideoIdForTrack($title, $artist, $videoId);
+    if ($videoId === '') return null;
 
-    $ytUrl = 'https://www.youtube.com/watch?v=' . preg_replace('/[^a-zA-Z0-9_-]/', '', $videoId);
+    // 1) Tenta yt-dlp no servidor
+    $ytUrl = 'https://www.youtube.com/watch?v=' . $videoId;
     $cmd = 'yt-dlp --no-playlist --no-warnings --extractor-args "youtube:player_client=android,ios,web" -f "bestaudio[ext=m4a]/bestaudio/18/best" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
     $out = [];
     $code = 0;
@@ -137,6 +141,37 @@ function resolveAudioUrl(string $title, string $artist, int $duration = 0, strin
         cacheSet($ck, $res, 3600);
         return $res;
     }
+
+    // 2) Fallback via instâncias públicas Piped
+    $pipedHosts = ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de', 'https://api.piped.private.coffee'];
+    foreach ($pipedHosts as $host) {
+        $data = httpGetJson($host . '/streams/' . rawurlencode($videoId), 6);
+        if (!empty($data['audioStreams']) && is_array($data['audioStreams'])) {
+            foreach ($data['audioStreams'] as $as) {
+                if (!empty($as['url']) && filter_var($as['url'], FILTER_VALIDATE_URL)) {
+                    $res = ['url' => (string)$as['url'], 'videoId' => $videoId, 'mime' => (string)($as['mimeType'] ?? 'audio/mp4'), 'ext' => 'm4a'];
+                    cacheSet($ck, $res, 1800);
+                    return $res;
+                }
+            }
+        }
+    }
+
+    // 3) Fallback via Invidious
+    $invHosts = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
+    foreach ($invHosts as $host) {
+        $data = httpGetJson($host . '/api/v1/videos/' . rawurlencode($videoId), 6);
+        if (!empty($data['adaptiveFormats']) && is_array($data['adaptiveFormats'])) {
+            foreach ($data['adaptiveFormats'] as $af) {
+                if (!empty($af['url']) && stripos((string)($af['type'] ?? ''), 'audio/') === 0) {
+                    $res = ['url' => (string)$af['url'], 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a'];
+                    cacheSet($ck, $res, 1800);
+                    return $res;
+                }
+            }
+        }
+    }
+
     return null;
 }
 
@@ -222,6 +257,19 @@ if ($action === 'lyrics') {
     $res = ['syncedLyrics' => $synced, 'plainLyrics' => $plain];
     cacheSet($ck, $res, 86400);
     jsonOk($res);
+}
+
+if ($action === 'resolve') {
+    $title = trim((string)($_GET['title'] ?? ''));
+    $artist = trim((string)($_GET['artist'] ?? ''));
+    $duration = (int)($_GET['duration'] ?? 0);
+    $videoId = resolveVideoIdForTrack($title, $artist, trim((string)($_GET['videoId'] ?? '')));
+    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId);
+    jsonOk([
+        'videoId' => $videoId,
+        'hasStream' => (bool)$resolved,
+        'streamUrl' => $resolved ? ('/api/music.php?action=stream&title=' . rawurlencode($title) . '&artist=' . rawurlencode($artist) . '&videoId=' . rawurlencode($videoId)) : ''
+    ]);
 }
 
 if ($action === 'stream') {

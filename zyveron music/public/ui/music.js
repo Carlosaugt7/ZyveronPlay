@@ -3,6 +3,94 @@
 
   var app = document.getElementById('app');
   var audio = document.getElementById('zm-audio');
+  var deferredInstallPrompt = null;
+  var ytAudioPlayer = null;
+  var ytAudioReady = false;
+  var ytAudioTicker = null;
+  var usingYtAudio = false;
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+  });
+
+  function ensureYtApi(cb) {
+    if (window.YT && window.YT.Player) { cb(); return; }
+    var prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = function () {
+      if (typeof prev === 'function') prev();
+      cb();
+    };
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      var s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(s);
+    }
+  }
+
+  function stopYtAudio() {
+    usingYtAudio = false;
+    if (ytAudioTicker) { clearInterval(ytAudioTicker); ytAudioTicker = null; }
+    if (ytAudioPlayer && ytAudioReady && typeof ytAudioPlayer.stopVideo === 'function') {
+      try { ytAudioPlayer.stopVideo(); } catch (_) {}
+    }
+  }
+
+  function playViaYtAudio(videoId) {
+    try { audio.pause(); audio.removeAttribute('src'); } catch (_) {}
+    usingYtAudio = true;
+    state.playing = true;
+    updateMiniState();
+    ensureYtApi(function () {
+      var host = document.getElementById('zm-yt-audio-host');
+      if (!host) return;
+      if (!ytAudioPlayer) {
+        ytAudioPlayer = new window.YT.Player(host, {
+          height: '1',
+          width: '1',
+          videoId: videoId,
+          playerVars: { autoplay: 1, controls: 0, playsinline: 1, rel: 0 },
+          events: {
+            onReady: function (ev) {
+              ytAudioReady = true;
+              ev.target.playVideo();
+            },
+            onStateChange: function (ev) {
+              if (!usingYtAudio) return;
+              if (ev.data === 1) { state.playing = true; updateMiniState(); }
+              else if (ev.data === 2) { state.playing = false; updateMiniState(); }
+              else if (ev.data === 0) { playNext(); }
+            }
+          }
+        });
+      } else if (ytAudioReady && typeof ytAudioPlayer.loadVideoById === 'function') {
+        ytAudioPlayer.loadVideoById(videoId);
+      }
+      if (ytAudioTicker) clearInterval(ytAudioTicker);
+      ytAudioTicker = setInterval(function () {
+        if (!usingYtAudio || !ytAudioPlayer || !ytAudioReady) return;
+        var cur = Number(ytAudioPlayer.getCurrentTime ? ytAudioPlayer.getCurrentTime() : 0);
+        var dur = Number(ytAudioPlayer.getDuration ? ytAudioPlayer.getDuration() : 0);
+        syncProgressUI(cur, dur);
+      }, 450);
+    });
+  }
+
+  function triggerInstallShortcut() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then(function () {
+        deferredInstallPrompt = null;
+      }).catch(function () {});
+      return;
+    }
+    var isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    if (isIos) {
+      alert('No iPhone/iPad: toque no ícone Compartilhar (quadrado com seta) no Safari e escolha "Adicionar à Tela de Início".');
+    } else {
+      alert('No menu do navegador (⋮), toque em "Instalar aplicativo" ou "Adicionar à tela inicial" para criar o atalho direto.');
+    }
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(function () {});
@@ -237,17 +325,37 @@
     render();
 
     var offlineKey = '/offline-audio/' + encodeURIComponent(track.id);
-    var srcPromise = ('caches' in window)
+    var offlineCheck = ('caches' in window)
       ? caches.open('zyveron-music-offline').then(function (c) { return c.match(offlineKey); })
-          .then(function (resp) { return resp ? resp.blob().then(function (b) { return URL.createObjectURL(b); }) : streamUrlFor(track, false); })
-      : Promise.resolve(streamUrlFor(track, false));
+      : Promise.resolve(null);
 
-    srcPromise.then(function (src) {
-      audio.src = src;
-      audio.play().catch(function () {});
-      state.playing = true;
-      updateBrowserMediaSession(track);
-      render();
+    offlineCheck.then(function (resp) {
+      if (resp) {
+        return resp.blob().then(function (b) {
+          stopYtAudio();
+          audio.src = URL.createObjectURL(b);
+          audio.play().catch(function () {});
+          state.playing = true;
+          updateBrowserMediaSession(track);
+          render();
+        });
+      }
+      return api('/api/music.php?action=resolve&title=' + encodeURIComponent(track.title) + '&artist=' + encodeURIComponent(track.artist) + '&duration=' + encodeURIComponent(track.duration || 0))
+        .then(function (d) {
+          if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+          updateBrowserMediaSession(track);
+          if (d.hasStream && d.streamUrl) {
+            stopYtAudio();
+            audio.src = d.streamUrl;
+            audio.play().catch(function () {});
+            state.playing = true;
+            render();
+          } else if (d.videoId) {
+            playViaYtAudio(d.videoId);
+            render();
+          }
+        })
+        .catch(function () {});
     });
 
     api('/api/music.php?action=lyrics&title=' + encodeURIComponent(track.title) + '&artist=' + encodeURIComponent(track.artist))
@@ -297,21 +405,21 @@
       navigator.mediaSession.setActionHandler('previoustrack', playPrev);
     } catch (_) {}
   }
-  audio.addEventListener('timeupdate', function () {
+  function syncProgressUI(cur, dur) {
     var prog = document.getElementById('zm-seek');
     var curEl = document.getElementById('zm-cur-time');
     var durEl = document.getElementById('zm-dur-time');
-    if (prog && audio.duration) {
-      prog.max = Math.floor(audio.duration);
-      prog.value = Math.floor(audio.currentTime);
+    if (prog && dur > 0) {
+      prog.max = Math.floor(dur);
+      prog.value = Math.floor(cur);
     }
-    if (curEl) curEl.textContent = fmtTime(audio.currentTime);
-    if (durEl && audio.duration) durEl.textContent = fmtTime(audio.duration);
+    if (curEl) curEl.textContent = fmtTime(cur);
+    if (durEl && dur > 0) durEl.textContent = fmtTime(dur);
 
     if (state.lyrics.length) {
       var idx = -1;
       for (var i = 0; i < state.lyrics.length; i++) {
-        if (audio.currentTime >= state.lyrics[i].time) idx = i;
+        if (cur >= state.lyrics[i].time) idx = i;
         else break;
       }
       if (idx !== state.activeLyricIdx) {
@@ -328,6 +436,10 @@
         }
       }
     }
+  }
+
+  audio.addEventListener('timeupdate', function () {
+    if (!usingYtAudio) syncProgressUI(audio.currentTime, audio.duration);
   });
 
   function updateMiniState() {
@@ -400,7 +512,6 @@
             '<div class="zm-field"><label>Device Key (6 dígitos)</label><input id="zm-key" value="' + esc(identity.deviceKey) + '" maxlength="6"></div>' +
           '</div>' +
           '<button id="zm-connect" class="zm-btn-primary">Já ativei / Conectar</button>' +
-          '<a href="/zyveron-music.apk" download class="zm-cta-sec" style="width:100%;justify-content:center;margin-top:10px;">📱 Baixar APK Android</a>' +
           '<div id="zm-gate-msg" class="zm-gate-msg ' + (errorMessage ? 'err' : '') + '">' + esc(errorMessage || '') + '</div>' +
         '</div>' +
       '</div>';
@@ -460,7 +571,7 @@
             '</div>' +
             '<div class="zm-hero-actions">' +
               '<button id="zm-hero-play" class="zm-cta">▶ Reproduzir Agora</button>' +
-              '<a href="/zyveron-music.apk" download class="zm-cta-sec">📱 Baixar APK Android</a>' +
+              '<button id="zm-hero-install" class="zm-cta-sec">📲 Criar Atalho no Celular</button>' +
             '</div>' +
           '</section>' +
           '<section class="zm-yt-feat">' +
@@ -553,7 +664,8 @@
           '<div><small style="color:var(--muted);">MAC do Aparelho:</small><br><strong>' + esc(identity.mac) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Device Key:</small><br><strong>' + esc(identity.deviceKey) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Validade no Painel:</small><br><strong>' + esc(exp) + '</strong></div>' +
-          '<a href="/zyveron-music.apk" download class="zm-btn-primary" style="text-align:center;text-decoration:none;display:block;">📱 Baixar APK Android (.apk)</a>' +
+          '<button id="zm-cfg-install" class="zm-cta-sec" style="width:100%;justify-content:center;">📲 Criar Atalho no Celular (Android e iPhone)</button>' +
+          '<a href="/zyveron-music.apk" download class="zm-btn-primary" style="text-align:center;text-decoration:none;display:block;">📱 Baixar APK (Apenas Android)</a>' +
           '<button id="zm-logout" class="zm-btn-primary" style="background:rgba(244,63,94,0.2);border:1px solid rgba(244,63,94,0.4);">Trocar MAC / Chave</button>' +
         '</div>';
     }
@@ -715,6 +827,10 @@
     if (heroBtn && state.homeData && state.homeData.trending && state.homeData.trending.length) {
       heroBtn.onclick = function () { playTrack(state.homeData.trending[0], state.homeData.trending); };
     }
+    var heroInst = document.getElementById('zm-hero-install');
+    if (heroInst) heroInst.onclick = triggerInstallShortcut;
+    var cfgInst = document.getElementById('zm-cfg-install');
+    if (cfgInst) cfgInst.onclick = triggerInstallShortcut;
 
     document.querySelectorAll('[data-genre]').forEach(function (btn) {
       btn.onclick = function () {
@@ -790,6 +906,11 @@
     if (closeFull) closeFull.onclick = function () { state.fullPlayer = false; render(); };
 
     var togglePlay = function () {
+      if (usingYtAudio && ytAudioPlayer && ytAudioReady) {
+        if (state.playing) ytAudioPlayer.pauseVideo();
+        else ytAudioPlayer.playVideo();
+        return;
+      }
       if (audio.paused) audio.play().catch(function () {});
       else audio.pause();
     };
@@ -807,7 +928,13 @@
     });
 
     var seek = document.getElementById('zm-seek');
-    if (seek) seek.oninput = function () { audio.currentTime = Number(seek.value); };
+    if (seek) seek.oninput = function () {
+      if (usingYtAudio && ytAudioPlayer && ytAudioReady) {
+        ytAudioPlayer.seekTo(Number(seek.value), true);
+      } else {
+        audio.currentTime = Number(seek.value);
+      }
+    };
 
     var dlFull = document.getElementById('zm-full-dl');
     if (dlFull && state.currentTrack) dlFull.onclick = function () { saveOffline(state.currentTrack); };
