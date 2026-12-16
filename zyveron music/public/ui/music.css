@@ -290,6 +290,89 @@ button { cursor: pointer; border: none; background: none; }
   color: #031126;
   font-weight: 800;
   font-size: 13px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zm-cta-sec {
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(15, 31, 61, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 13px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zm-pl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.zm-pl-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(15, 31, 61, 0.85);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.zm-pl-chip.active {
+  background: linear-gradient(90deg, #0284c7, #0ea5e9);
+  color: #fff;
+  border-color: transparent;
+}
+
+.zm-inline-form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.zm-inline-form input {
+  flex: 1;
+  min-width: 180px;
+  background: rgba(15, 31, 61, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: #fff;
+  outline: none;
+}
+
+.zm-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 70;
+}
+
+.zm-picker-card {
+  width: 100%;
+  max-width: 380px;
+  background: #08152b;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 20px;
+  display: grid;
+  gap: 12px;
 }
 
 .zm-yt-feat {

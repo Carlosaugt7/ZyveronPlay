@@ -35,6 +35,12 @@ data class DeviceIdentity(
     val deviceKey: String
 )
 
+data class UserPlaylist(
+    val id: String,
+    val name: String,
+    val tracks: MutableList<Track> = mutableListOf()
+)
+
 sealed class AuthResult {
     data class Active(val mac: String, val expirationDate: String) : AuthResult()
     data class BlockedOrPending(val message: String) : AuthResult()

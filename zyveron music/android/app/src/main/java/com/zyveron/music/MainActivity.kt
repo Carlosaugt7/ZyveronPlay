@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -72,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     private var homeTracks: List<Track> = emptyList()
     private var ytVideos: List<YouTubeVideo> = emptyList()
     private var currentTab: String = "home"
+    private var activePlaylistId: String = "pl-1"
+    private var showingFavoritesInLists: Boolean = false
     private var authPollJob: Job? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -165,10 +168,27 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnFullPl).setOnClickListener {
-            currentTrack?.let { t ->
-                MusicRepository.addToPlaylist(this, t)
-                Toast.makeText(this, "Adicionada às Minhas Listas", Toast.LENGTH_SHORT).show()
-            }
+            currentTrack?.let { t -> promptAddTrackToPlaylist(t) }
+        }
+
+        findViewById<Button>(R.id.btnNewList).setOnClickListener { promptCreatePlaylist() }
+        findViewById<Button>(R.id.btnImportFavs).setOnClickListener {
+            MusicRepository.importFavoritesToPlaylist(this, activePlaylistId)
+            showingFavoritesInLists = false
+            refreshListsTab()
+            Toast.makeText(this, "Favoritos importados para a lista!", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnShowFavs).setOnClickListener {
+            showingFavoritesInLists = !showingFavoritesInLists
+            refreshListsTab()
+        }
+        findViewById<Button>(R.id.btnPickList).setOnClickListener { promptPickActivePlaylist() }
+        findViewById<Button>(R.id.btnDeleteList).setOnClickListener {
+            MusicRepository.deletePlaylist(this, activePlaylistId)
+            activePlaylistId = MusicRepository.getPlaylists(this).first().id
+            showingFavoritesInLists = false
+            refreshListsTab()
+            Toast.makeText(this, "Lista atualizada.", Toast.LENGTH_SHORT).show()
         }
 
         findViewById<SeekBar>(R.id.seekFull).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -273,6 +293,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val listsToolbar = findViewById<View>(R.id.listsToolbar)
+        listsToolbar.visibility = if (tab == "lists") View.VISIBLE else View.GONE
+
         when (tab) {
             "home" -> {
                 homeHeaderBox.visibility = View.VISIBLE
@@ -298,16 +321,105 @@ class MainActivity : AppCompatActivity() {
             }
             "lists" -> {
                 homeHeaderBox.visibility = View.GONE
-                tvSectionTitle.text = "Favoritos & Minhas Listas"
-                val merged = (MusicRepository.getFavorites(this) + MusicRepository.getPlaylist(this)).distinctBy { it.id }
-                showTracks(merged)
+                refreshListsTab()
             }
             "offline" -> {
                 homeHeaderBox.visibility = View.GONE
                 tvSectionTitle.text = "Músicas Baixadas (Offline)"
-                showTracks(MusicRepository.getOfflineTracks(this))
+                showTracks(MusicRepository.getOfflineTracks(this), actionLabel = "🗑") { track ->
+                    MusicRepository.removeOfflineTrack(this, track.id)
+                    showTracks(MusicRepository.getOfflineTracks(this), actionLabel = "🗑") { t ->
+                        MusicRepository.removeOfflineTrack(this, t.id)
+                        switchTab("offline")
+                    }
+                    Toast.makeText(this, "Removida do modo Offline.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
+    }
+
+    private fun refreshListsTab() {
+        val playlists = MusicRepository.getPlaylists(this)
+        val active = playlists.firstOrNull { it.id == activePlaylistId } ?: playlists.first()
+        activePlaylistId = active.id
+        findViewById<Button>(R.id.btnPickList).text = "Lista: ${active.name} (${active.tracks.size}) ▾"
+        findViewById<Button>(R.id.btnShowFavs).text = if (showingFavoritesInLists) "Ver Lista" else "Ver Favoritos"
+
+        if (showingFavoritesInLists) {
+            val favs = MusicRepository.getFavorites(this)
+            tvSectionTitle.text = "Favoritos (${favs.size})"
+            showTracks(favs, actionLabel = "🗑") { track ->
+                MusicRepository.toggleFavorite(this, track)
+                refreshListsTab()
+            }
+        } else {
+            tvSectionTitle.text = "Lista: ${active.name}"
+            showTracks(active.tracks, actionLabel = "🗑") { track ->
+                MusicRepository.removeFromPlaylist(this, active.id, track.id)
+                refreshListsTab()
+                Toast.makeText(this, "Removida da lista.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun promptCreatePlaylist() {
+        val input = EditText(this).apply { hint = "Ex: Treino, Sertanejo, Churrasco" }
+        AlertDialog.Builder(this)
+            .setTitle("Criar Nova Lista")
+            .setView(input)
+            .setPositiveButton("Criar") { _, _ ->
+                val created = MusicRepository.createPlaylist(this, input.text.toString())
+                activePlaylistId = created.id
+                showingFavoritesInLists = false
+                if (currentTab == "lists") refreshListsTab()
+                Toast.makeText(this, "Lista \"${created.name}\" criada!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun promptPickActivePlaylist() {
+        val playlists = MusicRepository.getPlaylists(this)
+        val names = playlists.map { "${it.name} (${it.tracks.size})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Selecionar Lista")
+            .setItems(names) { _, which ->
+                activePlaylistId = playlists[which].id
+                showingFavoritesInLists = false
+                refreshListsTab()
+            }
+            .show()
+    }
+
+    private fun promptAddTrackToPlaylist(track: Track) {
+        val playlists = MusicRepository.getPlaylists(this)
+        if (playlists.size == 1) {
+            MusicRepository.addToPlaylist(this, track, playlists.first().id)
+            Toast.makeText(this, "Adicionada à lista \"${playlists.first().name}\"", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = playlists.map { "${it.name} (${it.tracks.size})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Adicionar à Lista")
+            .setItems(names) { _, which ->
+                val target = playlists[which]
+                MusicRepository.addToPlaylist(this, track, target.id)
+                Toast.makeText(this, "Adicionada à lista \"${target.name}\"", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("＋ Nova Lista") { _, _ ->
+                val input = EditText(this).apply { hint = "Nome da nova lista" }
+                AlertDialog.Builder(this)
+                    .setTitle("Nova Lista")
+                    .setView(input)
+                    .setPositiveButton("Criar e Adicionar") { _, _ ->
+                        val created = MusicRepository.createPlaylist(this, input.text.toString())
+                        MusicRepository.addToPlaylist(this, track, created.id)
+                        Toast.makeText(this, "Adicionada à lista \"${created.name}\"", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+            .show()
     }
 
     private fun performSearch() {
@@ -326,11 +438,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showTracks(tracks: List<Track>) {
+    private fun showTracks(
+        tracks: List<Track>,
+        actionLabel: String = "＋",
+        onAction: ((Track) -> Unit)? = null
+    ) {
         rvContent.adapter = TrackAdapter(
             tracks,
+            actionLabel = actionLabel,
             onClick = { track -> playTrack(track, tracks) },
-            onDownload = { track -> downloadTrack(track) }
+            onDownload = { track -> downloadTrack(track) },
+            onAction = onAction ?: { track -> promptAddTrackToPlaylist(track) }
         )
     }
 
@@ -490,14 +608,17 @@ private class GenreAdapter(
 
 private class TrackAdapter(
     private val items: List<Track>,
+    private val actionLabel: String,
     private val onClick: (Track) -> Unit,
-    private val onDownload: (Track) -> Unit
+    private val onDownload: (Track) -> Unit,
+    private val onAction: (Track) -> Unit
 ) : RecyclerView.Adapter<TrackAdapter.VH>() {
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val cover: ImageView = v.findViewById(R.id.ivTrackCover)
         val title: TextView = v.findViewById(R.id.tvTrackTitle)
         val artist: TextView = v.findViewById(R.id.tvTrackArtist)
         val btnDl: Button = v.findViewById(R.id.btnTrackDownload)
+        val btnAction: Button = v.findViewById(R.id.btnTrackAction)
     }
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         VH(LayoutInflater.from(parent.context).inflate(R.layout.item_track, parent, false))
@@ -506,9 +627,11 @@ private class TrackAdapter(
         val t = items[position]
         holder.title.text = t.title
         holder.artist.text = t.artist
+        holder.btnAction.text = actionLabel
         Glide.with(holder.cover).load(t.cover).placeholder(R.drawable.ic_zyveron_music).into(holder.cover)
         holder.itemView.setOnClickListener { onClick(t) }
         holder.btnDl.setOnClickListener { onDownload(t) }
+        holder.btnAction.setOnClickListener { onAction(t) }
     }
 }
 

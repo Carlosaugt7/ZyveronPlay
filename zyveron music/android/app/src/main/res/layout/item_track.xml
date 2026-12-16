@@ -43,10 +43,20 @@
 
     <Button
         android:id="@+id/btnTrackDownload"
-        android:layout_width="42dp"
+        android:layout_width="40dp"
         android:layout_height="36dp"
         android:backgroundTint="#1E293B"
         android:text="⬇"
         android:textColor="#38BDF8"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btnTrackAction"
+        android:layout_width="40dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="6dp"
+        android:backgroundTint="#1E293B"
+        android:text="＋"
+        android:textColor="#FFFFFF"
         android:textSize="13sp" />
 </LinearLayout>

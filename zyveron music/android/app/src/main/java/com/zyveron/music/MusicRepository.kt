@@ -288,12 +288,79 @@ object MusicRepository {
         return !exists
     }
 
-    fun addToPlaylist(context: Context, track: Track) {
-        val list = getPlaylist(context).toMutableList()
-        if (list.none { it.id == track.id }) {
-            list.add(0, track)
-            saveList(context, "playlist_tracks", list)
+    fun getPlaylists(context: Context): MutableList<UserPlaylist> {
+        val json = context.getSharedPreferences("zm_library", Context.MODE_PRIVATE)
+            .getString("user_playlists", null)
+        val type = object : TypeToken<MutableList<UserPlaylist>>() {}.type
+        val parsed = if (json != null) {
+            runCatching { gson.fromJson<MutableList<UserPlaylist>>(json, type) }.getOrNull()
+        } else null
+        if (!parsed.isNullOrEmpty()) return parsed
+        val legacy = getPlaylist(context).toMutableList()
+        val def = mutableListOf(UserPlaylist("pl-1", "Minhas Favoritas", legacy))
+        savePlaylists(context, def)
+        return def
+    }
+
+    fun savePlaylists(context: Context, list: List<UserPlaylist>) {
+        context.getSharedPreferences("zm_library", Context.MODE_PRIVATE)
+            .edit().putString("user_playlists", gson.toJson(list)).apply()
+    }
+
+    fun createPlaylist(context: Context, name: String): UserPlaylist {
+        val clean = name.trim().ifEmpty { "Nova Lista" }
+        val all = getPlaylists(context)
+        val pl = UserPlaylist("pl-${System.currentTimeMillis()}", clean)
+        all.add(pl)
+        savePlaylists(context, all)
+        return pl
+    }
+
+    fun deletePlaylist(context: Context, playlistId: String) {
+        val all = getPlaylists(context)
+        if (all.size <= 1) {
+            all.firstOrNull()?.tracks?.clear()
+        } else {
+            all.removeAll { it.id == playlistId }
         }
+        savePlaylists(context, all)
+    }
+
+    fun addToPlaylist(context: Context, track: Track, playlistId: String? = null) {
+        val all = getPlaylists(context)
+        val target = all.firstOrNull { it.id == playlistId } ?: all.first()
+        if (target.tracks.none { it.id == track.id }) {
+            target.tracks.add(0, track)
+            savePlaylists(context, all)
+        }
+    }
+
+    fun removeFromPlaylist(context: Context, playlistId: String, trackId: String) {
+        val all = getPlaylists(context)
+        val target = all.firstOrNull { it.id == playlistId } ?: return
+        target.tracks.removeAll { it.id == trackId }
+        savePlaylists(context, all)
+    }
+
+    fun importFavoritesToPlaylist(context: Context, playlistId: String) {
+        val all = getPlaylists(context)
+        val target = all.firstOrNull { it.id == playlistId } ?: return
+        getFavorites(context).forEach { fav ->
+            if (target.tracks.none { it.id == fav.id }) {
+                target.tracks.add(fav)
+            }
+        }
+        savePlaylists(context, all)
+    }
+
+    fun removeOfflineTrack(context: Context, trackId: String) {
+        val list = getOfflineTracks(context).toMutableList()
+        val removed = list.firstOrNull { it.id == trackId }
+        if (removed != null && removed.localPath.isNotBlank()) {
+            runCatching { File(removed.localPath).delete() }
+        }
+        list.removeAll { it.id == trackId }
+        saveList(context, "offline_tracks", list)
     }
 
     suspend fun downloadTrackOffline(context: Context, track: Track): Track? = withContext(Dispatchers.IO) {

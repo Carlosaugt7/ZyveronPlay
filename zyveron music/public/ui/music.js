@@ -45,6 +45,8 @@
     ytVideos: [],
     favorites: loadJson('zm_favorites', []),
     playlists: loadJson('zm_playlists', [{ id: 'pl-1', name: 'Minhas Favoritas', tracks: [] }]),
+    activePlaylistId: null,
+    pickerTrack: null,
     offlineMeta: loadJson('zm_offline', []),
     queue: [],
     queueIdx: -1,
@@ -118,15 +120,79 @@
   }
 
   function addToPlaylist(track) {
-    var pl = state.playlists[0];
+    if (!state.playlists.length) {
+      state.playlists = [{ id: 'pl-1', name: 'Minhas Favoritas', tracks: [] }];
+      saveJson('zm_playlists', state.playlists);
+    }
+    if (state.playlists.length === 1) {
+      addTrackToSpecificPlaylist(state.playlists[0].id, track);
+      return;
+    }
+    state.pickerTrack = track;
+    render();
+  }
+
+  function addTrackToSpecificPlaylist(playlistId, track) {
+    var pl = state.playlists.filter(function (p) { return p.id === playlistId; })[0];
     if (!pl) return;
     if (!pl.tracks.some(function (t) { return t.id === track.id; })) {
       pl.tracks.unshift(track);
       saveJson('zm_playlists', state.playlists);
-      alert('Adicionada à lista "' + pl.name + '"!');
-    } else {
-      alert('Esta música já está na lista "' + pl.name + '".');
     }
+    state.pickerTrack = null;
+    render();
+  }
+
+  function removeFromPlaylist(playlistId, trackId) {
+    var pl = state.playlists.filter(function (p) { return p.id === playlistId; })[0];
+    if (!pl) return;
+    pl.tracks = pl.tracks.filter(function (t) { return t.id !== trackId; });
+    saveJson('zm_playlists', state.playlists);
+    render();
+  }
+
+  function createPlaylist(name) {
+    name = (name || '').trim();
+    if (!name) return;
+    var pl = { id: 'pl-' + Date.now(), name: name, tracks: [] };
+    state.playlists.push(pl);
+    state.activePlaylistId = pl.id;
+    saveJson('zm_playlists', state.playlists);
+    render();
+  }
+
+  function deletePlaylist(playlistId) {
+    if (state.playlists.length <= 1) {
+      state.playlists[0].tracks = [];
+    } else {
+      state.playlists = state.playlists.filter(function (p) { return p.id !== playlistId; });
+      state.activePlaylistId = state.playlists[0].id;
+    }
+    saveJson('zm_playlists', state.playlists);
+    render();
+  }
+
+  function importFavoritesToPlaylist(playlistId) {
+    var pl = state.playlists.filter(function (p) { return p.id === playlistId; })[0];
+    if (!pl) return;
+    state.favorites.forEach(function (fav) {
+      if (!pl.tracks.some(function (t) { return t.id === fav.id; })) {
+        pl.tracks.push(fav);
+      }
+    });
+    saveJson('zm_playlists', state.playlists);
+    render();
+  }
+
+  function removeOffline(trackId) {
+    state.offlineMeta = state.offlineMeta.filter(function (t) { return t.id !== trackId; });
+    saveJson('zm_offline', state.offlineMeta);
+    if ('caches' in window) {
+      caches.open('zyveron-music-offline').then(function (c) {
+        c.delete('/offline-audio/' + encodeURIComponent(trackId));
+      }).catch(function () {});
+    }
+    render();
   }
 
   function streamUrlFor(track, download) {
@@ -334,6 +400,7 @@
             '<div class="zm-field"><label>Device Key (6 dígitos)</label><input id="zm-key" value="' + esc(identity.deviceKey) + '" maxlength="6"></div>' +
           '</div>' +
           '<button id="zm-connect" class="zm-btn-primary">Já ativei / Conectar</button>' +
+          '<a href="/zyveron-music.apk" download class="zm-cta-sec" style="width:100%;justify-content:center;margin-top:10px;">📱 Baixar APK Android</a>' +
           '<div id="zm-gate-msg" class="zm-gate-msg ' + (errorMessage ? 'err' : '') + '">' + esc(errorMessage || '') + '</div>' +
         '</div>' +
       '</div>';
@@ -361,7 +428,9 @@
         '<div class="zm-track-actions">' +
           '<button class="zm-ico-btn zm-btn-fav' + favCls + '" title="Favoritar">♥</button>' +
           '<button class="zm-ico-btn zm-btn-off' + offCls + '" title="Baixar Offline">⬇</button>' +
-          '<button class="zm-ico-btn zm-btn-pl" title="Adicionar à lista">＋</button>' +
+          (listName === 'playlist' || listName === 'offline'
+            ? '<button class="zm-ico-btn zm-btn-rem" title="Remover" style="color:#fda4af;">🗑</button>'
+            : '<button class="zm-ico-btn zm-btn-pl" title="Adicionar à lista">＋</button>') +
         '</div>' +
       '</div>';
     }).join('') + '</div>';
@@ -391,6 +460,7 @@
             '</div>' +
             '<div class="zm-hero-actions">' +
               '<button id="zm-hero-play" class="zm-cta">▶ Reproduzir Agora</button>' +
+              '<a href="/zyveron-music.apk" download class="zm-cta-sec">📱 Baixar APK Android</a>' +
             '</div>' +
           '</section>' +
           '<section class="zm-yt-feat">' +
@@ -434,8 +504,27 @@
     }
 
     if (state.tab === 'playlists') {
-      var pl = state.playlists[0] || { name: 'Minhas Listas', tracks: [] };
-      return '<div class="zm-sec-head"><h2>☰ ' + esc(pl.name) + '</h2></div>' + trackListHtml(pl.tracks, 'playlist');
+      if (!state.playlists.length) {
+        state.playlists = [{ id: 'pl-1', name: 'Minhas Favoritas', tracks: [] }];
+      }
+      var activePl = state.playlists.filter(function (p) { return p.id === state.activePlaylistId; })[0] || state.playlists[0];
+      state.activePlaylistId = activePl.id;
+      return '' +
+        '<div class="zm-sec-head"><h2>☰ Minhas Listas</h2></div>' +
+        '<form id="zm-new-pl-form" class="zm-inline-form">' +
+          '<input id="zm-new-pl-name" placeholder="Nome da nova lista (ex: Treino, Sertanejo)...">' +
+          '<button type="submit" class="zm-cta">＋ Criar Lista</button>' +
+        '</form>' +
+        '<div class="zm-pl-bar">' +
+          state.playlists.map(function (p) {
+            return '<button class="zm-pl-chip' + (p.id === activePl.id ? ' active' : '') + '" data-pl-select="' + esc(p.id) + '">' + esc(p.name) + ' (' + p.tracks.length + ')</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="zm-pl-bar">' +
+          '<button id="zm-import-favs" class="zm-cta-sec">♥ Importar Favoritos para esta lista</button>' +
+          '<button id="zm-del-pl" class="zm-cta-sec" style="border-color:rgba(244,63,94,0.4);color:#fda4af;">🗑 Excluir/Limpar Lista</button>' +
+        '</div>' +
+        trackListHtml(activePl.tracks, 'playlist');
     }
 
     if (state.tab === 'favorites') {
@@ -464,6 +553,7 @@
           '<div><small style="color:var(--muted);">MAC do Aparelho:</small><br><strong>' + esc(identity.mac) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Device Key:</small><br><strong>' + esc(identity.deviceKey) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Validade no Painel:</small><br><strong>' + esc(exp) + '</strong></div>' +
+          '<a href="/zyveron-music.apk" download class="zm-btn-primary" style="text-align:center;text-decoration:none;display:block;">📱 Baixar APK Android (.apk)</a>' +
           '<button id="zm-logout" class="zm-btn-primary" style="background:rgba(244,63,94,0.2);border:1px solid rgba(244,63,94,0.4);">Trocar MAC / Chave</button>' +
         '</div>';
     }
@@ -576,6 +666,18 @@
       '</div>';
     }
 
+    if (state.pickerTrack) {
+      html += '<div class="zm-picker-backdrop" id="zm-picker-bg">' +
+        '<div class="zm-picker-card">' +
+          '<div class="zm-sec-head"><h2>Adicionar à Lista</h2><button id="zm-picker-close" class="zm-pill">✕</button></div>' +
+          '<p style="font-size:12.5px;color:var(--muted);">Escolha a lista para <strong>' + esc(state.pickerTrack.title) + '</strong>:</p>' +
+          state.playlists.map(function (p) {
+            return '<button class="zm-btn-primary" data-pick-pl="' + esc(p.id) + '">' + esc(p.name) + ' (' + p.tracks.length + ')</button>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    }
+
     app.innerHTML = html;
     bindEvents();
   }
@@ -583,7 +685,10 @@
   function getListByName(name) {
     if (name === 'trending') return (state.homeData && state.homeData.trending) || [];
     if (name === 'genre') return state.genreTracks;
-    if (name === 'playlist') return (state.playlists[0] && state.playlists[0].tracks) || [];
+    if (name === 'playlist') {
+      var activePl = state.playlists.filter(function (p) { return p.id === state.activePlaylistId; })[0] || state.playlists[0];
+      return (activePl && activePl.tracks) || [];
+    }
     if (name === 'favorites') return state.favorites;
     if (name === 'offline') return state.offlineMeta;
     if (name === 'search') return (state.searchResults && state.searchResults.tracks) || [];
@@ -620,7 +725,8 @@
     });
 
     document.querySelectorAll('.zm-track').forEach(function (row) {
-      var list = getListByName(row.getAttribute('data-list'));
+      var listName = row.getAttribute('data-list');
+      var list = getListByName(listName);
       var idx = parseInt(row.getAttribute('data-idx'), 10);
       var track = list[idx];
       if (!track) return;
@@ -628,7 +734,47 @@
       row.querySelector('.zm-track-meta').onclick = function () { playTrack(track, list); };
       row.querySelector('.zm-btn-fav').onclick = function (e) { e.stopPropagation(); toggleFav(track); };
       row.querySelector('.zm-btn-off').onclick = function (e) { e.stopPropagation(); saveOffline(track); };
-      row.querySelector('.zm-btn-pl').onclick = function (e) { e.stopPropagation(); addToPlaylist(track); };
+      var plBtn = row.querySelector('.zm-btn-pl');
+      if (plBtn) plBtn.onclick = function (e) { e.stopPropagation(); addToPlaylist(track); };
+      var remBtn = row.querySelector('.zm-btn-rem');
+      if (remBtn) {
+        remBtn.onclick = function (e) {
+          e.stopPropagation();
+          if (listName === 'playlist') removeFromPlaylist(state.activePlaylistId, track.id);
+          else if (listName === 'offline') removeOffline(track.id);
+        };
+      }
+    });
+
+    var newPlForm = document.getElementById('zm-new-pl-form');
+    if (newPlForm) {
+      newPlForm.onsubmit = function (e) {
+        e.preventDefault();
+        var inp = document.getElementById('zm-new-pl-name');
+        createPlaylist(inp.value);
+      };
+    }
+
+    document.querySelectorAll('[data-pl-select]').forEach(function (btn) {
+      btn.onclick = function () {
+        state.activePlaylistId = btn.getAttribute('data-pl-select');
+        render();
+      };
+    });
+
+    var impBtn = document.getElementById('zm-import-favs');
+    if (impBtn) impBtn.onclick = function () { importFavoritesToPlaylist(state.activePlaylistId); };
+
+    var delPlBtn = document.getElementById('zm-del-pl');
+    if (delPlBtn) delPlBtn.onclick = function () { deletePlaylist(state.activePlaylistId); };
+
+    var pickClose = document.getElementById('zm-picker-close');
+    if (pickClose) pickClose.onclick = function () { state.pickerTrack = null; render(); };
+
+    document.querySelectorAll('[data-pick-pl]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (state.pickerTrack) addTrackToSpecificPlaylist(btn.getAttribute('data-pick-pl'), state.pickerTrack);
+      };
     });
 
     document.querySelectorAll('[data-vid]').forEach(function (el) {

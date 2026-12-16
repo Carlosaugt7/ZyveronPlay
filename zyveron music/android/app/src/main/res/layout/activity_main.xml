@@ -157,6 +157,83 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
+            <!-- Barra de Gerenciamento de Listas (visível na aba Listas) -->
+            <LinearLayout
+                android:id="@+id/listsToolbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnNewList"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0EA5E9"
+                        android:text="＋ Nova Lista"
+                        android:textColor="#031126"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnImportFavs"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#1E293B"
+                        android:text="♥ Importar Favs"
+                        android:textColor="#FB7185"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnShowFavs"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#1E293B"
+                        android:text="Ver Favoritos"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnPickList"
+                        android:layout_width="0dp"
+                        android:layout_height="36dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0F1F3D"
+                        android:text="Lista: Minhas Favoritas ▾"
+                        android:textColor="#38BDF8"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnDeleteList"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="#3F1D2B"
+                        android:text="🗑 Excluir"
+                        android:textColor="#FDA4AF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvContent"
                 android:layout_width="match_parent"
