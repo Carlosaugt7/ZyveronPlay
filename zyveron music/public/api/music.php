@@ -127,7 +127,7 @@ function resolveAudioUrl(string $title, string $artist, int $duration = 0, strin
     }
 
     $ytUrl = 'https://www.youtube.com/watch?v=' . preg_replace('/[^a-zA-Z0-9_-]/', '', $videoId);
-    $cmd = 'yt-dlp --no-playlist --no-warnings -f "bestaudio[ext=m4a]/bestaudio" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
+    $cmd = 'yt-dlp --no-playlist --no-warnings --extractor-args "youtube:player_client=android,ios,web" -f "bestaudio[ext=m4a]/bestaudio/18/best" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
     $out = [];
     $code = 0;
     @exec($cmd, $out, $code);

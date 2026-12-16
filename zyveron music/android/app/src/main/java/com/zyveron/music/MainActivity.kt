@@ -1,8 +1,11 @@
 package com.zyveron.music
 
+import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -21,10 +24,12 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -83,6 +88,11 @@ class MainActivity : AppCompatActivity() {
 
         bindViews()
         setupGenreList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+        }
         initMediaController()
         startActivationCheck(force = false)
     }
@@ -195,6 +205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initMediaController() {
+        startService(Intent(this, MusicPlaybackService::class.java))
         val token = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({
@@ -210,6 +221,14 @@ class MainActivity : AppCompatActivity() {
                         if (playbackState == Player.STATE_ENDED) {
                             playNext()
                         }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Erro ao reproduzir áudio: ${error.localizedMessage ?: "tente outra faixa"}",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 })
             }
@@ -355,11 +374,16 @@ class MainActivity : AppCompatActivity() {
                 .setArtworkUri(if (track.cover.isNotBlank()) Uri.parse(track.cover) else null)
                 .build()
             val item = MediaItem.Builder().setUri(uri).setMediaMetadata(meta).build()
+            var waitCount = 0
+            while (mediaController == null && waitCount < 20) {
+                delay(100)
+                waitCount++
+            }
             mediaController?.apply {
                 setMediaItem(item)
                 prepare()
                 play()
-            }
+            } ?: Toast.makeText(this@MainActivity, "Serviço de áudio não respondeu.", Toast.LENGTH_SHORT).show()
         }
 
         lifecycleScope.launch {

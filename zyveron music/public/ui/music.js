@@ -180,6 +180,7 @@
       audio.src = src;
       audio.play().catch(function () {});
       state.playing = true;
+      updateBrowserMediaSession(track);
       render();
     });
 
@@ -210,6 +211,26 @@
   audio.addEventListener('ended', playNext);
   audio.addEventListener('play', function () { state.playing = true; updateMiniState(); });
   audio.addEventListener('pause', function () { state.playing = false; updateMiniState(); });
+  audio.addEventListener('error', function () {
+    state.playing = false;
+    updateMiniState();
+  });
+
+  function updateBrowserMediaSession(track) {
+    if (!('mediaSession' in navigator) || !track) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title || 'Zyveron Music',
+        artist: track.artist || '',
+        album: track.album || 'Zyveron Music',
+        artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
+      });
+      navigator.mediaSession.setActionHandler('play', function () { audio.play().catch(function () {}); });
+      navigator.mediaSession.setActionHandler('pause', function () { audio.pause(); });
+      navigator.mediaSession.setActionHandler('nexttrack', playNext);
+      navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+    } catch (_) {}
+  }
   audio.addEventListener('timeupdate', function () {
     var prog = document.getElementById('zm-seek');
     var curEl = document.getElementById('zm-cur-time');

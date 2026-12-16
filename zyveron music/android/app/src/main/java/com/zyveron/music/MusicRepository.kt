@@ -201,11 +201,21 @@ object MusicRepository {
             } ?: return@withContext null
 
             val info = StreamInfo.getInfo(ServiceList.YouTube, chosen.url)
-            val bestAudio = info.audioStreams
+            val m4aAudio = info.audioStreams
+                .filter { it.content.isNotBlank() && (it.format?.name?.contains("M4A", ignoreCase = true) == true) }
+                .maxByOrNull { it.averageBitrate }
+            if (m4aAudio != null) return@withContext m4aAudio.content
+
+            val anyAudio = info.audioStreams
                 .filter { it.content.isNotBlank() }
                 .maxByOrNull { it.averageBitrate }
-            if (bestAudio != null) return@withContext bestAudio.content
-            return@withContext info.videoStreams.firstOrNull { it.content.isNotBlank() }?.content
+            if (anyAudio != null) return@withContext anyAudio.content
+
+            val muxedFallback = info.videoStreams
+                .filter { it.content.isNotBlank() }
+                .minByOrNull { it.resolution.replace("p", "").toIntOrNull() ?: 9999 }
+            if (muxedFallback != null) return@withContext muxedFallback.content
+            null
         } catch (_: Exception) {
             null
         }
