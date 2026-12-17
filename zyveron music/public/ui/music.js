@@ -93,7 +93,9 @@
   }
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(function () {});
+    navigator.serviceWorker.register('/sw.js').then(function (reg) {
+      reg.update().catch(function () {});
+    }).catch(function () {});
   }
 
   function loadJson(key, fallback) {
@@ -701,13 +703,17 @@
       '<main class="zm-main">' +
         '<header class="zm-topbar">' +
           '<div class="zm-mobile-brand"><img src="/assets/icon.svg" alt="">Zyveron <span>Music</span></div>' +
+          '<div class="zm-mobile-actions">' +
+            '<button class="zm-pill" id="zm-top-install" type="button">📲 Atalho</button>' +
+            '<button class="zm-pill" data-go="settings" type="button">⚙ Config</button>' +
+          '</div>' +
           '<form id="zm-search-form" class="zm-search">' +
             '<span>🔍</span><input id="zm-search-in" placeholder="Buscar músicas, artistas, vídeos..." value="' + esc(state.searchQuery) + '">' +
           '</form>' +
           '<div class="zm-status-pills">' +
             '<span class="zm-pill">📶 Online</span>' +
             '<span class="zm-pill">🕒 ' + clock + '</span>' +
-            '<span class="zm-pill" style="cursor:pointer;" data-go="settings">👤 ' + esc(identity.mac.slice(-5)) + '</span>' +
+            '<button class="zm-pill" type="button" style="cursor:pointer;" data-go="settings">⚙ Config</button>' +
           '</div>' +
         '</header>' +
         '<div class="zm-content">' + renderBody() + '</div>' +
@@ -829,6 +835,8 @@
     }
     var heroInst = document.getElementById('zm-hero-install');
     if (heroInst) heroInst.onclick = triggerInstallShortcut;
+    var topInst = document.getElementById('zm-top-install');
+    if (topInst) topInst.onclick = triggerInstallShortcut;
     var cfgInst = document.getElementById('zm-cfg-install');
     if (cfgInst) cfgInst.onclick = triggerInstallShortcut;
 

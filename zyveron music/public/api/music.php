@@ -74,43 +74,146 @@ function searchTracks(string $query, int $limit = 28): array {
 function searchYouTube(string $query, int $limit = 16): array {
     $query = trim($query);
     if ($query === '') return [];
-    $ck = 'yt:' . md5(mb_strtolower($query) . ':' . $limit);
+    $ck = 'yt2:' . md5(mb_strtolower($query) . ':' . $limit);
     $cached = cacheGet($ck);
     if (is_array($cached)) return $cached;
 
     $url = 'https://www.youtube.com/results?hl=pt&gl=BR&search_query=' . rawurlencode($query);
-    [$status, $html] = httpGetRaw($url, 10);
+    $ch = curl_init($url);
+    $html = '';
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_ENCODING => '',
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 12,
+        CURLOPT_HTTPHEADER => [
+            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Accept-Language: pt-BR,pt;q=0.9,en;q=0.8',
+            'Cookie: SOCS=CAI',
+        ],
+    ]);
+    $html = (string)curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
     if ($status !== 200 || $html === '') return [];
 
     $items = [];
     if (preg_match('/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s', $html, $m)) {
         $json = json_decode($m[1], true);
-        $sections = $json['contents']['twoColumnSearchResultsRenderer']['primaryContents']['sectionListRenderer']['contents'] ?? [];
-        foreach ($sections as $sec) {
-            $contents = $sec['itemSectionRenderer']['contents'] ?? [];
-            foreach ($contents as $node) {
-                $v = $node['videoRenderer'] ?? null;
-                if (!$v || empty($v['videoId'])) continue;
-                $vid = (string)$v['videoId'];
+        $walk = static function ($node) use (&$walk, &$items, $limit): void {
+            if (!is_array($node) || count($items) >= $limit) return;
+            if (isset($node['lockupViewModel'])) {
+                $v = $node['lockupViewModel'];
+                $id = (string)($v['contentId'] ?? '');
+                $meta = $v['metadata']['lockupMetadataViewModel'] ?? [];
+                if (preg_match('/^[a-zA-Z0-9_-]{11}$/D', $id) && isset($meta['title']['content']) && !isset($items[$id])) {
+                    $items[$id] = [
+                        'id' => $id,
+                        'title' => (string)$meta['title']['content'],
+                        'channel' => (string)($meta['metadata']['contentMetadataViewModel']['metadataRows'][0]['metadataParts'][0]['text']['content'] ?? 'YouTube'),
+                        'duration' => '',
+                        'views' => '',
+                        'thumbnail' => 'https://i.ytimg.com/vi/' . $id . '/hqdefault.jpg',
+                    ];
+                }
+                return;
+            }
+            if (isset($node['videoRenderer'])) {
+                $v = $node['videoRenderer'];
+                $id = (string)($v['videoId'] ?? '');
                 $title = (string)($v['title']['runs'][0]['text'] ?? '');
-                if ($title === '') continue;
-                $channel = (string)($v['ownerText']['runs'][0]['text'] ?? 'YouTube');
-                $duration = (string)($v['lengthText']['simpleText'] ?? '');
-                $views = (string)($v['shortViewCountText']['simpleText'] ?? '');
-                $items[] = [
-                    'id' => $vid,
-                    'title' => $title,
-                    'channel' => $channel,
-                    'duration' => $duration,
-                    'views' => $views,
-                    'thumbnail' => 'https://i.ytimg.com/vi/' . $vid . '/hqdefault.jpg',
-                ];
-                if (count($items) >= $limit) break 2;
+                if (preg_match('/^[a-zA-Z0-9_-]{11}$/D', $id) && $title !== '' && !isset($items[$id])) {
+                    $items[$id] = [
+                        'id' => $id,
+                        'title' => $title,
+                        'channel' => (string)($v['ownerText']['runs'][0]['text'] ?? ($v['longBylineText']['runs'][0]['text'] ?? 'YouTube')),
+                        'duration' => (string)($v['lengthText']['simpleText'] ?? ''),
+                        'views' => (string)($v['shortViewCountText']['simpleText'] ?? ''),
+                        'thumbnail' => 'https://i.ytimg.com/vi/' . $id . '/hqdefault.jpg',
+                    ];
+                }
+                return;
+            }
+            foreach ($node as $child) {
+                if (is_array($child)) $walk($child);
+            }
+        };
+        $walk($json['contents'] ?? []);
+    }
+    $items = array_values($items);
+    if ($items) cacheSet($ck, $items, 1200);
+    return $items;
+}
+
+function resolveViaInnertube(string $videoId): ?array {
+    $clients = [
+        [
+            'name' => 'ANDROID_VR',
+            'version' => '1.60.19',
+            'ua' => 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+            'androidSdk' => 32,
+        ],
+        [
+            'name' => 'IOS',
+            'version' => '19.45.4',
+            'ua' => 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+            'androidSdk' => null,
+        ],
+    ];
+    foreach ($clients as $c) {
+        $clientObj = [
+            'clientName' => $c['name'],
+            'clientVersion' => $c['version'],
+            'hl' => 'pt',
+            'gl' => 'BR',
+        ];
+        if ($c['androidSdk'] !== null) $clientObj['androidSdkVersion'] = $c['androidSdk'];
+        $payload = json_encode([
+            'context' => ['client' => $clientObj],
+            'videoId' => $videoId,
+            'contentCheckOk' => true,
+            'racyCheckOk' => true,
+        ]);
+        $ch = curl_init('https://www.youtube.com/youtubei/v1/player?prettyPrint=false');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $payload,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 9,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'User-Agent: ' . $c['ua'],
+                'Origin: https://www.youtube.com',
+            ],
+        ]);
+        $raw = (string)curl_exec($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        curl_close($ch);
+        if ($code !== 200 || $raw === '') continue;
+        $data = json_decode($raw, true);
+        if (!is_array($data)) continue;
+        $sd = $data['streamingData'] ?? [];
+        foreach (['adaptiveFormats', 'formats'] as $group) {
+            foreach (($sd[$group] ?? []) as $fmt) {
+                $url = (string)($fmt['url'] ?? '');
+                $mime = (string)($fmt['mimeType'] ?? '');
+                $itag = (int)($fmt['itag'] ?? 0);
+                if ($url !== '' && (stripos($mime, 'audio/mp4') === 0 || $itag === 18)) {
+                    return ['url' => $url, 'videoId' => $videoId, 'mime' => $itag === 18 ? 'video/mp4' : 'audio/mp4', 'ext' => 'm4a', 'ua' => $c['ua']];
+                }
+            }
+            foreach (($sd[$group] ?? []) as $fmt) {
+                $url = (string)($fmt['url'] ?? '');
+                $mime = (string)($fmt['mimeType'] ?? '');
+                if ($url !== '' && stripos($mime, 'audio/') === 0) {
+                    return ['url' => $url, 'videoId' => $videoId, 'mime' => 'audio/webm', 'ext' => 'webm', 'ua' => $c['ua']];
+                }
             }
         }
     }
-    if ($items) cacheSet($ck, $items, 1200);
-    return $items;
+    return null;
 }
 
 function resolveVideoIdForTrack(string $title, string $artist, string $videoId = ''): string {
@@ -122,16 +225,23 @@ function resolveVideoIdForTrack(string $title, string $artist, string $videoId =
 }
 
 function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = ''): ?array {
-    $ck = 'aud:' . md5(mb_strtolower($title . '|' . $artist . '|' . $videoId));
+    $ck = 'aud2:' . md5(mb_strtolower($title . '|' . $artist . '|' . $videoId));
     $cached = cacheGet($ck);
     if (is_array($cached) && !empty($cached['url'])) return $cached;
 
     $videoId = resolveVideoIdForTrack($title, $artist, $videoId);
     if ($videoId === '') return null;
 
-    // 1) Tenta yt-dlp no servidor
+    // 1) Innertube direto (ANDROID_VR / IOS) - rápido em PHP puro
+    $innertube = resolveViaInnertube($videoId);
+    if ($innertube) {
+        cacheSet($ck, $innertube, 3600);
+        return $innertube;
+    }
+
+    // 2) yt-dlp no servidor com HOME=/tmp e sem cache
     $ytUrl = 'https://www.youtube.com/watch?v=' . $videoId;
-    $cmd = 'yt-dlp --no-playlist --no-warnings --extractor-args "youtube:player_client=android,ios,web" -f "bestaudio[ext=m4a]/bestaudio/18/best" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
+    $cmd = 'HOME=/tmp yt-dlp --no-cache-dir --no-playlist --no-warnings --extractor-args "youtube:player_client=android_vr,android,ios,web" -f "bestaudio[ext=m4a]/bestaudio/18/best" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
     $out = [];
     $code = 0;
     @exec($cmd, $out, $code);
@@ -288,8 +398,9 @@ if ($action === 'stream') {
     }
 
     $targetUrl = $resolved['url'];
+    $ua = (string)($resolved['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');
     $headers = [
-        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+        'User-Agent: ' . $ua,
     ];
     if (!empty($_SERVER['HTTP_RANGE'])) {
         $headers[] = 'Range: ' . $_SERVER['HTTP_RANGE'];
