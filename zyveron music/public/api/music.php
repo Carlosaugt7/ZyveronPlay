@@ -270,71 +270,138 @@ function resolveViaAudius(string $title, string $artist, int $duration = 0): ?ar
     ];
 }
 
+function getSoundCloudClientId(): string {
+    $ck = 'sc_cid_v1';
+    $cached = cacheGet($ck);
+    if (is_string($cached) && preg_match('/^[a-zA-Z0-9]{32}$/', $cached)) return $cached;
+
+    [$st, $html] = httpGetRaw('https://soundcloud.com', 5);
+    if ($st !== 200 || $html === '') return '';
+    if (!preg_match_all('~https://a-v2\.sndcdn\.com/assets/[^"]+\.js~', $html, $m)) return '';
+    $scripts = array_slice($m[0], -5);
+    foreach (array_reverse($scripts) as $sUrl) {
+        [$jsSt, $js] = httpGetRaw($sUrl, 5);
+        if ($jsSt === 200 && preg_match('/client_id:"([a-zA-Z0-9]{32})"/', $js, $cm)) {
+            cacheSet($ck, $cm[1], 86400);
+            return $cm[1];
+        }
+    }
+    return '';
+}
+
+function resolveViaSoundCloud(string $title, string $artist, int $duration = 0): ?array {
+    $cid = getSoundCloudClientId();
+    if ($cid === '') return null;
+
+    $cleanTitle = trim(preg_replace('/\([^)]*\)|\[[^\]]*\]/', '', $title) ?? $title);
+    $q = trim($artist . ' ' . $cleanTitle);
+    if ($q === '') return null;
+
+    $searchUrl = 'https://api-v2.soundcloud.com/search/tracks?limit=8&q=' . rawurlencode($q) . '&client_id=' . $cid;
+    $data = httpGetJson($searchUrl, 5);
+    if (!$data || empty($data['collection']) || !is_array($data['collection'])) return null;
+
+    $titleWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($cleanTitle)) ?: [], static function ($w) {
+        return mb_strlen($w) >= 3;
+    }));
+    $artistWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($artist)) ?: [], static function ($w) {
+        return mb_strlen($w) >= 3;
+    }));
+    $titleLower = mb_strtolower($title);
+    $noiseWords = ['remix', 'pancad', 'slowed', 'sped up', 'karaoke', 'cover', 'instrumental', '8d'];
+
+    $best = null;
+    $bestScore = -999;
+    foreach ($data['collection'] as $item) {
+        if (!is_array($item) || ($item['policy'] ?? '') !== 'ALLOW') continue;
+        $durSec = (int)round(((int)($item['duration'] ?? 0)) / 1000);
+        if ($durSec < 45) continue;
+        if ($duration > 0 && abs($durSec - $duration) > 45) continue;
+        $trans = $item['media']['transcodings'] ?? [];
+        if (!$trans) continue;
+
+        $hay = mb_strtolower(trim((string)($item['title'] ?? '') . ' ' . (string)($item['user']['username'] ?? '')));
+        $score = 0;
+        foreach ($titleWords as $w) {
+            if (mb_strpos($hay, $w) !== false) $score += 4;
+        }
+        foreach ($artistWords as $w) {
+            if (mb_strpos($hay, $w) !== false) $score += 3;
+        }
+        if ($titleWords && $score < 4) continue;
+        foreach ($noiseWords as $nw) {
+            if (mb_strpos($hay, $nw) !== false && mb_strpos($titleLower, $nw) === false) $score -= 5;
+        }
+        if ($duration > 0) {
+            $score -= (int)floor(abs($durSec - $duration) / 10);
+        }
+        if ($score > $bestScore) {
+            $bestScore = $score;
+            $best = $item;
+        }
+    }
+    if (!$best) return null;
+
+    $chosenTr = null;
+    $transcodings = $best['media']['transcodings'] ?? [];
+    foreach ($transcodings as $tr) {
+        if (($tr['format']['protocol'] ?? '') === 'progressive') {
+            $chosenTr = $tr;
+            break;
+        }
+    }
+    if (!$chosenTr) $chosenTr = $transcodings[0] ?? null;
+    if (!$chosenTr || empty($chosenTr['url'])) return null;
+
+    $resolved = httpGetJson((string)$chosenTr['url'] . '?client_id=' . $cid, 4);
+    $streamUrl = trim((string)($resolved['url'] ?? ''));
+    if ($streamUrl === '' || !filter_var($streamUrl, FILTER_VALIDATE_URL)) return null;
+
+    $isHls = (($chosenTr['format']['protocol'] ?? '') === 'hls');
+    return [
+        'url' => $streamUrl,
+        'videoId' => '',
+        'mime' => $isHls ? 'application/vnd.apple.mpegurl' : 'audio/mpeg',
+        'ext' => $isHls ? 'm3u8' : 'mp3',
+        'isHls' => $isHls,
+        'source' => 'soundcloud',
+    ];
+}
+
 function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = ''): ?array {
-    $ck = 'aud3:' . md5(mb_strtolower($title . '|' . $artist . '|' . $videoId));
+    $ck = 'aud4:' . md5(mb_strtolower($title . '|' . $artist));
     $cached = cacheGet($ck);
     if (is_array($cached) && !empty($cached['url'])) return $cached;
 
+    // 1) Audius API (MP3 direto, rápido, zero bloqueio e toca em 2o plano)
+    $audius = resolveViaAudius($title, $artist, $duration);
+    if ($audius) {
+        cacheSet($ck, $audius, 1800);
+        return $audius;
+    }
+
+    // 2) SoundCloud API v2 (MP3 progressive ou HLS AAC 160kbps, zero bloqueio e toca em 2o plano)
+    $sc = resolveViaSoundCloud($title, $artist, $duration);
+    if ($sc) {
+        cacheSet($ck, $sc, 1200);
+        return $sc;
+    }
+
+    // 3) Fallback rápido para YouTube (apenas 1 tentativa yt-dlp curta se houver videoId)
     $videoId = resolveVideoIdForTrack($title, $artist, $videoId);
-
-    // 1) Innertube direto (ANDROID_VR / IOS) - rápido em PHP puro
     if ($videoId !== '') {
-        $innertube = resolveViaInnertube($videoId);
-        if ($innertube) {
-            cacheSet($ck, $innertube, 3600);
-            return $innertube;
-        }
-
-        // 2) yt-dlp no servidor com HOME=/tmp e sem cache
         $ytUrl = 'https://www.youtube.com/watch?v=' . $videoId;
-        $cmd = 'HOME=/tmp yt-dlp --no-cache-dir --no-playlist --no-warnings --extractor-args "youtube:player_client=android_vr,android,ios,web" -f "bestaudio[ext=m4a]/bestaudio/18/best" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
+        $cmd = 'HOME=/tmp yt-dlp --socket-timeout 3 --no-cache-dir --no-playlist --no-warnings --extractor-args "youtube:player_client=android_vr" -f "bestaudio[ext=m4a]/bestaudio" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
         $out = [];
         $code = 0;
         @exec($cmd, $out, $code);
         $streamUrl = trim((string)($out[0] ?? ''));
         if ($code === 0 && filter_var($streamUrl, FILTER_VALIDATE_URL)) {
-            $res = ['url' => $streamUrl, 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a'];
+            $res = ['url' => $streamUrl, 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a', 'isHls' => false];
             cacheSet($ck, $res, 3600);
             return $res;
         }
-
-        // 3) Fallback via instâncias públicas Piped
-        $pipedHosts = ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de', 'https://api.piped.private.coffee'];
-        foreach ($pipedHosts as $host) {
-            $data = httpGetJson($host . '/streams/' . rawurlencode($videoId), 5);
-            if (!empty($data['audioStreams']) && is_array($data['audioStreams'])) {
-                foreach ($data['audioStreams'] as $as) {
-                    if (!empty($as['url']) && filter_var($as['url'], FILTER_VALIDATE_URL)) {
-                        $res = ['url' => (string)$as['url'], 'videoId' => $videoId, 'mime' => (string)($as['mimeType'] ?? 'audio/mp4'), 'ext' => 'm4a'];
-                        cacheSet($ck, $res, 1800);
-                        return $res;
-                    }
-                }
-            }
-        }
-
-        // 4) Fallback via Invidious
-        $invHosts = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de'];
-        foreach ($invHosts as $host) {
-            $data = httpGetJson($host . '/api/v1/videos/' . rawurlencode($videoId), 5);
-            if (!empty($data['adaptiveFormats']) && is_array($data['adaptiveFormats'])) {
-                foreach ($data['adaptiveFormats'] as $af) {
-                    if (!empty($af['url']) && stripos((string)($af['type'] ?? ''), 'audio/') === 0) {
-                        $res = ['url' => (string)$af['url'], 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a'];
-                        cacheSet($ck, $res, 1800);
-                        return $res;
-                    }
-                }
-            }
-        }
-    }
-
-    // 5) Fallback via Audius API (sem bloqueio de IP de servidor, MP3 completo para 2o plano)
-    $audius = resolveViaAudius($title, $artist, $duration);
-    if ($audius) {
-        if ($videoId !== '') $audius['videoId'] = $videoId;
-        cacheSet($ck, $audius, 1800);
-        return $audius;
+        cacheSet('yt_vid:' . md5(mb_strtolower($title . '|' . $artist)), $videoId, 3600);
     }
 
     return null;
@@ -712,13 +779,57 @@ if ($action === 'resolve') {
     $title = trim((string)($_GET['title'] ?? ''));
     $artist = trim((string)($_GET['artist'] ?? ''));
     $duration = (int)($_GET['duration'] ?? 0);
-    $videoId = resolveVideoIdForTrack($title, $artist, trim((string)($_GET['videoId'] ?? '')));
-    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId);
+    $resolved = resolveAudioUrl($title, $artist, $duration, trim((string)($_GET['videoId'] ?? '')));
+    $videoId = $resolved['videoId'] ?? '';
+    if (!$resolved && $videoId === '') {
+        $cachedVid = cacheGet('yt_vid:' . md5(mb_strtolower($title . '|' . $artist)));
+        $videoId = is_string($cachedVid) ? $cachedVid : resolveVideoIdForTrack($title, $artist, '');
+    }
+    $isHls = !empty($resolved['isHls']);
+    $streamUrl = '';
+    if ($resolved) {
+        $streamUrl = $isHls
+            ? ('/api/music.php?action=hls_proxy&url=' . rawurlencode((string)$resolved['url']))
+            : ('/api/music.php?action=stream&title=' . rawurlencode($title) . '&artist=' . rawurlencode($artist) . '&duration=' . $duration);
+    }
     jsonOk([
         'videoId' => $videoId,
         'hasStream' => (bool)$resolved,
-        'streamUrl' => $resolved ? ('/api/music.php?action=stream&title=' . rawurlencode($title) . '&artist=' . rawurlencode($artist) . '&videoId=' . rawurlencode($videoId)) : ''
+        'isHls' => $isHls,
+        'source' => (string)($resolved['source'] ?? 'youtube'),
+        'streamUrl' => $streamUrl,
     ]);
+}
+
+if ($action === 'hls_proxy') {
+    $url = trim((string)($_GET['url'] ?? ''));
+    if (!preg_match('~^https://~i', $url)) jsonErr(422, 'URL HLS inválida.');
+    $host = (string)parse_url($url, PHP_URL_HOST);
+    if ($host === '' || !preg_match('/soundcloud\.|sndcdn\.com$/i', $host)) {
+        jsonErr(403, 'Host HLS não autorizado.');
+    }
+    [$st, $m3u8] = httpGetRaw($url, 8);
+    if ($st < 200 || $st >= 300 || $m3u8 === '') jsonErr(502, 'Playlist HLS indisponível.');
+
+    $base = preg_replace('~[^/]+(\?.*)?$~', '', $url);
+    $lines = preg_split("/\r?\n/", $m3u8) ?: [];
+    $rewritten = [];
+    foreach ($lines as $line) {
+        $t = trim($line);
+        if ($t === '' || $t[0] === '#') {
+            $rewritten[] = preg_replace_callback('/URI="([^"]+)"/', static function ($m) use ($base) {
+                $abs = preg_match('~^https?://~i', $m[1]) ? $m[1] : ($base . ltrim($m[1], '/'));
+                return 'URI="/api/music.php?action=radio_stream&url=' . rawurlencode($abs) . '"';
+            }, $line);
+            continue;
+        }
+        $abs = preg_match('~^https?://~i', $t) ? $t : ($base . ltrim($t, '/'));
+        $rewritten[] = '/api/music.php?action=radio_stream&url=' . rawurlencode($abs);
+    }
+    header('Content-Type: application/vnd.apple.mpegurl');
+    header('Cache-Control: no-cache');
+    echo implode("\n", $rewritten);
+    exit;
 }
 
 if ($action === 'stream') {

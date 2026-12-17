@@ -5,11 +5,22 @@
   var audio = document.getElementById('zm-audio');
   var SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
   var audioUnlocked = false;
+  var hlsInstance = null;
+  var resolvedCache = {};
+  var lyricsCache = {};
+  var preloadTimer = null;
   var deferredInstallPrompt = null;
   var ytAudioPlayer = null;
   var ytAudioReady = false;
   var ytAudioTicker = null;
   var usingYtAudio = false;
+
+  function destroyHls() {
+    if (hlsInstance) {
+      try { hlsInstance.destroy(); } catch (_) {}
+      hlsInstance = null;
+    }
+  }
 
   function unlockAudioSync() {
     if (audioUnlocked) return;
@@ -382,19 +393,31 @@
     });
   }
 
-  function playAudioDirectUrl(url, track) {
+  function playAudioDirectUrl(url, track, isHls) {
     stopYtAudio();
-    audio.src = url;
-    var p = audio.play();
+    destroyHls();
+    var nativeHls = !!audio.canPlayType && audio.canPlayType('application/vnd.apple.mpegurl') !== '';
+    if (isHls && !nativeHls && window.Hls && window.Hls.isSupported()) {
+      hlsInstance = new window.Hls({ enableWorker: false, maxBufferLength: 20 });
+      hlsInstance.loadSource(url);
+      hlsInstance.attachMedia(audio);
+      hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
+        var ph = audio.play();
+        if (ph && ph.catch) ph.catch(function () { state.playing = false; updateMiniState(); });
+      });
+    } else {
+      audio.src = url;
+      var p = audio.play();
+      if (p && p.catch) {
+        p.catch(function () {
+          state.playing = false;
+          updateMiniState();
+        });
+      }
+    }
     state.playing = true;
     updateBrowserMediaSession(track);
     render();
-    if (p && p.catch) {
-      p.catch(function () {
-        state.playing = false;
-        updateMiniState();
-      });
-    }
   }
 
   function pushRecent(track) {
@@ -461,10 +484,43 @@
     playAudioDirectUrl(track.streamUrl, track);
   }
 
+  function resolveTrackSmart(track) {
+    if (resolvedCache[track.id]) return Promise.resolve(resolvedCache[track.id]);
+    var url = '/api/music.php?action=resolve&title=' + encodeURIComponent(track.title)
+      + '&artist=' + encodeURIComponent(track.artist)
+      + '&duration=' + encodeURIComponent(track.duration || 0);
+    return api(url).then(function (d) {
+      resolvedCache[track.id] = d;
+      return d;
+    });
+  }
+
+  function fetchLyricsSmart(track) {
+    if (lyricsCache[track.id]) return Promise.resolve(lyricsCache[track.id]);
+    var url = '/api/music.php?action=lyrics&title=' + encodeURIComponent(track.title)
+      + '&artist=' + encodeURIComponent(track.artist);
+    return api(url).then(function (d) {
+      lyricsCache[track.id] = d;
+      return d;
+    });
+  }
+
+  function preloadNextTrack() {
+    if (preloadTimer) clearTimeout(preloadTimer);
+    if (!state.queue.length || state.queue.length < 2) return;
+    preloadTimer = setTimeout(function () {
+      var nextIdx = (state.queueIdx + 1) % state.queue.length;
+      var nextTrack = state.queue[nextIdx];
+      if (!nextTrack || nextTrack.isRadio || nextTrack.isPodcast) return;
+      resolveTrackSmart(nextTrack).catch(function () {});
+      fetchLyricsSmart(nextTrack).catch(function () {});
+    }, 1200);
+  }
+
   function playTrack(track, list) {
     unlockAudioSync();
     if (track && (track.isRadio || track.isPodcast) && track.streamUrl) {
-      playAudioDirectUrl(track.streamUrl, track);
+      playAudioDirectUrl(track.streamUrl, track, false);
       return;
     }
     pushRecent(track);
@@ -473,8 +529,9 @@
       state.queueIdx = list.findIndex(function (t) { return t.id === track.id; });
     }
     state.currentTrack = track;
-    state.lyrics = [];
-    state.plainLyrics = '';
+    var cachedLyr = lyricsCache[track.id];
+    state.lyrics = cachedLyr ? parseLrc(cachedLyr.syncedLyrics || '') : [];
+    state.plainLyrics = cachedLyr ? (cachedLyr.plainLyrics || '') : '';
     state.activeLyricIdx = -1;
     render();
 
@@ -486,38 +543,36 @@
     offlineCheck.then(function (resp) {
       if (resp) {
         return resp.blob().then(function (b) {
-          playAudioDirectUrl(URL.createObjectURL(b), track);
+          playAudioDirectUrl(URL.createObjectURL(b), track, false);
+          preloadNextTrack();
         });
       }
-      return api('/api/music.php?action=resolve&title=' + encodeURIComponent(track.title) + '&artist=' + encodeURIComponent(track.artist) + '&duration=' + encodeURIComponent(track.duration || 0))
+      return resolveTrackSmart(track)
         .then(function (d) {
           if (!state.currentTrack || state.currentTrack.id !== track.id) return;
           if (d.hasStream && d.streamUrl) {
-            playAudioDirectUrl(d.streamUrl, track);
+            playAudioDirectUrl(d.streamUrl, track, !!d.isHls);
+            preloadNextTrack();
             return;
           }
-          return tryClientDirectAudio(track, d.videoId).then(function (clientUrl) {
-            if (!state.currentTrack || state.currentTrack.id !== track.id) return;
-            if (clientUrl) {
-              playAudioDirectUrl(clientUrl, track);
-            } else if (d.videoId) {
-              updateBrowserMediaSession(track);
-              playViaYtAudio(d.videoId);
-              render();
-            }
-          });
+          if (d.videoId) {
+            updateBrowserMediaSession(track);
+            playViaYtAudio(d.videoId);
+            render();
+            preloadNextTrack();
+          }
         })
         .catch(function () {});
     });
 
-    api('/api/music.php?action=lyrics&title=' + encodeURIComponent(track.title) + '&artist=' + encodeURIComponent(track.artist))
-      .then(function (d) {
+    if (!cachedLyr) {
+      fetchLyricsSmart(track).then(function (d) {
         if (!state.currentTrack || state.currentTrack.id !== track.id) return;
         state.lyrics = parseLrc(d.syncedLyrics || '');
         state.plainLyrics = d.plainLyrics || '';
         render();
-      })
-      .catch(function () {});
+      }).catch(function () {});
+    }
   }
 
   function toggleShuffle() {
