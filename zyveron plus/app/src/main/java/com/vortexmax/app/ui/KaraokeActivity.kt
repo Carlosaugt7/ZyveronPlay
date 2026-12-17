@@ -27,6 +27,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
@@ -69,9 +70,14 @@ class KaraokeActivity : AppCompatActivity() {
     private var audioFocusRequest: AudioFocusRequest? = null
 
     @OptIn(UnstableApi::class)
-    private val onsetProcessor = KaraokeOnsetAudioProcessor { onsetSec ->
-        emitNativeAudioEvent("onset", onsetSec, 0.0)
-    }
+    private val onsetProcessor = KaraokeOnsetAudioProcessor(
+        onAudioStartDetected = { onsetSec ->
+            emitNativeAudioEvent("onset", onsetSec, 0.0)
+        },
+        onPostVignetteDetected = { postVignetteSec, firstSoundSec ->
+            emitNativeAudioEvent("vignette_end", postVignetteSec, firstSoundSec)
+        }
+    )
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val exoTicker = object : Runnable {
@@ -95,6 +101,8 @@ class KaraokeActivity : AppCompatActivity() {
 
     private val vrUserAgent =
         "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    private val iosUserAgent =
+        "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
     private val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -103,31 +111,66 @@ class KaraokeActivity : AppCompatActivity() {
         val plainLyrics: String,
         val durationSec: Int,
         val firstLineSec: Double,
+        val lastLineSec: Double,
         val isLive: Boolean,
         val matchQuality: Int
     )
 
     /**
-     * Detector PCM transparente: analisa os primeiros 22 segundos de áudio sem alterar nenhum sample
-     * para medir exatamente quantos segundos de vinheta silenciosa existem antes do 1º acorde musical.
+     * Detector acústico PCM de 2 estágios (sem alterar nenhum sample de áudio):
+     * 1) Estágio 1 ("onset"): mede vinhetas silenciosas de abertura (até 45s) até o 1º acorde real.
+     * 2) Estágio 2 ("vignette_end"): detecta vinhetas sonoras de canais de karaokê (jingle/efeito de abertura
+     *    seguido de vale de silêncio >= 250ms e reentrada sustentada da introdução musical real).
      */
     @UnstableApi
     private class KaraokeOnsetAudioProcessor(
-        private val onAudioStartDetected: (Double) -> Unit
+        private val onAudioStartDetected: (Double) -> Unit,
+        private val onPostVignetteDetected: (Double, Double) -> Unit
     ) : BaseAudioProcessor() {
 
         @Volatile private var trackingEnabled = false
-        @Volatile private var reported = false
+        @Volatile private var firstOnsetReported = false
+        @Volatile private var postVignetteReported = false
+
         private var totalFramesRead = 0L
-        private var activeConsecutiveFrames = 0L
-        private var candidateOnsetFrame = -1L
+        private var windowStartFrame = 0L
+        private var windowFramesAccum = 0L
+        private var windowAbsSum = 0L
+        private var windowSamplesAccum = 0
+
+        private var activeWindows = 0
+        private var candidateOnsetSec = 0.0
+        private var firstSoundSec = 0.0
+
+        private var jingleWindows = 0
+        private var jingleAmpSum = 0L
+        private var quietWindows = 0
+        private var inPostJingleGap = false
+        private var gapWindowsTotal = 0
+        private var reentryWindows = 0
+        private var reentryDipTolerance = 0
+        private var reentryCandidateSec = 0.0
 
         fun resetForNewTrack(enableDetection: Boolean) {
             trackingEnabled = enableDetection
-            reported = false
+            firstOnsetReported = false
+            postVignetteReported = false
             totalFramesRead = 0L
-            activeConsecutiveFrames = 0L
-            candidateOnsetFrame = -1L
+            windowStartFrame = 0L
+            windowFramesAccum = 0L
+            windowAbsSum = 0L
+            windowSamplesAccum = 0
+            activeWindows = 0
+            candidateOnsetSec = 0.0
+            firstSoundSec = 0.0
+            jingleWindows = 0
+            jingleAmpSum = 0L
+            quietWindows = 0
+            inPostJingleGap = false
+            gapWindowsTotal = 0
+            reentryWindows = 0
+            reentryDipTolerance = 0
+            reentryCandidateSec = 0.0
         }
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -142,50 +185,126 @@ class KaraokeActivity : AppCompatActivity() {
             val remaining = inputBuffer.remaining()
             if (remaining == 0) return
 
-            if (trackingEnabled && !reported && inputAudioFormat.sampleRate > 0) {
+            if (trackingEnabled && (!firstOnsetReported || !postVignetteReported) && inputAudioFormat.sampleRate > 0) {
                 val sr = inputAudioFormat.sampleRate
                 val ch = inputAudioFormat.channelCount.coerceAtLeast(1)
                 val bytesPerFrame = 2 * ch
-                val maxInspectFrames = sr * 22L
+                val maxInspectFrames = sr * 45L
+                val framesPerWindow = (sr / 20).coerceAtLeast(1).toLong() // Janelas de 50ms
 
                 if (totalFramesRead < maxInspectFrames && remaining >= bytesPerFrame) {
                     val view = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                    val basePos = view.position()
                     val framesInBuf = remaining / bytesPerFrame
-                    var sumAbs = 0L
-                    var samplesCount = 0
-                    val step = 4 // Subamostragem leve para custo de CPU próximo de zero
                     var f = 0
                     while (f < framesInBuf) {
-                        val bytePos = view.position() + f * bytesPerFrame
-                        val sample = view.getShort(bytePos).toInt()
-                        sumAbs += abs(sample)
-                        samplesCount++
-                        f += step
-                    }
-                    val avgAmp = if (samplesCount > 0) (sumAbs / samplesCount) else 0L
-                    // Limiar ~ -37 dBFS (ignora chiado de fundo da vinheta muda, detecta entrada real de instrumento)
-                    if (avgAmp > 450L) {
-                        if (candidateOnsetFrame < 0L) {
-                            candidateOnsetFrame = totalFramesRead
+                        if (windowFramesAccum == 0L) {
+                            windowStartFrame = totalFramesRead + f
                         }
-                        activeConsecutiveFrames += framesInBuf
-                        // Confirma início musical ao sustentar som por >= 150ms
-                        if (activeConsecutiveFrames >= (sr * 15) / 100) {
-                            reported = true
-                            val onsetSec = candidateOnsetFrame.toDouble() / sr.toDouble()
-                            onAudioStartDetected(onsetSec)
+                        if ((f and 3) == 0) {
+                            val sample = view.getShort(basePos + f * bytesPerFrame).toInt()
+                            windowAbsSum += abs(sample)
+                            windowSamplesAccum++
                         }
-                    } else {
-                        activeConsecutiveFrames = 0L
-                        candidateOnsetFrame = -1L
+                        windowFramesAccum++
+                        if (windowFramesAccum >= framesPerWindow) {
+                            val avgAmp = if (windowSamplesAccum > 0) (windowAbsSum / windowSamplesAccum) else 0L
+                            val winSec = windowStartFrame.toDouble() / sr.toDouble()
+                            evaluateWindow(winSec, avgAmp)
+                            windowFramesAccum = 0L
+                            windowAbsSum = 0L
+                            windowSamplesAccum = 0
+                        }
+                        f++
                     }
                     totalFramesRead += framesInBuf
                 } else if (totalFramesRead >= maxInspectFrames) {
-                    reported = true
+                    firstOnsetReported = true
+                    postVignetteReported = true
                 }
             }
 
             replaceOutputBuffer(remaining).put(inputBuffer).flip()
+        }
+
+        private fun evaluateWindow(winSec: Double, avgAmp: Long) {
+            if (!firstOnsetReported) {
+                if (avgAmp > 440L) {
+                    if (activeWindows == 0) {
+                        candidateOnsetSec = winSec
+                    }
+                    activeWindows++
+                    // 200ms (4 janelas de 50ms) confirmam o 1º som real
+                    if (activeWindows >= 4) {
+                        firstOnsetReported = true
+                        firstSoundSec = candidateOnsetSec
+                        jingleWindows = activeWindows
+                        jingleAmpSum = avgAmp * activeWindows
+                        onAudioStartDetected(firstSoundSec)
+                        // Se já começou após 5.5s de silêncio, a abertura já era silenciosa (sem jingle prévio)
+                        if (firstSoundSec >= 5.5) {
+                            postVignetteReported = true
+                        }
+                    }
+                } else {
+                    activeWindows = 0
+                }
+                return
+            }
+
+            if (postVignetteReported) return
+
+            // Monitora até os primeiros 25s para detectar fim de vinheta sonora (jingle + corte de silêncio + música real)
+            if (winSec > 25.0 || firstSoundSec >= 5.5) {
+                postVignetteReported = true
+                return
+            }
+
+            if (!inPostJingleGap) {
+                if (avgAmp >= 300L) {
+                    jingleWindows++
+                    jingleAmpSum += avgAmp
+                    quietWindows = 0
+                    // Se passou de 17s contínuos sem nenhum corte de silêncio, já é a própria música tocando
+                    if (jingleWindows > 340) {
+                        postVignetteReported = true
+                    }
+                } else if (avgAmp < 235L) {
+                    quietWindows++
+                    val jingleAvg = if (jingleWindows > 0) (jingleAmpSum / jingleWindows) else 0L
+                    // Vinheta sonora entre 0.7s (14 janelas) e 16.5s (330 janelas) seguida de >= 250ms (5 janelas) de silêncio limpo
+                    if (jingleWindows in 14..330 && jingleAvg >= 520L && quietWindows >= 5) {
+                        inPostJingleGap = true
+                        gapWindowsTotal = quietWindows
+                        reentryWindows = 0
+                        reentryDipTolerance = 0
+                    }
+                }
+            } else {
+                if (avgAmp > 450L) {
+                    if (reentryWindows == 0) {
+                        reentryCandidateSec = winSec
+                    }
+                    reentryWindows++
+                    reentryDipTolerance = 0
+                    // Confirma entrada real da introdução musical ao sustentar >= 850ms (17 janelas)
+                    if (reentryWindows >= 17) {
+                        postVignetteReported = true
+                        onPostVignetteDetected(reentryCandidateSec, firstSoundSec)
+                    }
+                } else if (reentryWindows > 0 && avgAmp >= 240L && reentryDipTolerance < 2) {
+                    // Tolera breve respiro rítmico entre o 1º e o 2º acorde da introdução real
+                    reentryDipTolerance++
+                    reentryWindows++
+                } else {
+                    reentryWindows = 0
+                    reentryDipTolerance = 0
+                    gapWindowsTotal++
+                    if (gapWindowsTotal > 120) { // > 6s de silêncio
+                        postVignetteReported = true
+                    }
+                }
+            }
         }
     }
 
@@ -346,10 +465,18 @@ class KaraokeActivity : AppCompatActivity() {
                 .setUserAgent(ua)
                 .setAllowCrossProtocolRedirects(true)
             val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest", ignoreCase = true)
-            val mediaSrc = if (isHls) {
-                DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+            val mediaItem = if (isHls) {
+                MediaItem.Builder()
+                    .setUri(Uri.parse(url))
+                    .setMimeType(MimeTypes.APPLICATION_M3U8)
+                    .build()
             } else {
-                ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+                MediaItem.fromUri(Uri.parse(url))
+            }
+            val mediaSrc = if (isHls) {
+                DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
+            } else {
+                ProgressiveMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
             }
             exo.volume = if (isMuted) 0f else 1f
             exo.setMediaSource(mediaSrc)
@@ -419,13 +546,24 @@ class KaraokeActivity : AppCompatActivity() {
                         var bestDurationDiff = 999
 
                         if (syncedList.isNotEmpty() && rawVideos.length() > 0) {
-                            data class VideoEntry(val obj: JSONObject, val idx: Int, val durSec: Int, val baseScore: Int)
+                            data class VideoEntry(
+                                val obj: JSONObject,
+                                val idx: Int,
+                                val durSec: Int,
+                                val baseScore: Int,
+                                val isLiveVideo: Boolean
+                            )
                             val videoEntries = mutableListOf<VideoEntry>()
                             for (i in 0 until rawVideos.length()) {
                                 val v = rawVideos.optJSONObject(i) ?: continue
                                 val dSec = v.optInt("durationSec", parseDurationSec(v.optString("duration", "")))
                                 val bScore = v.optInt("karaokeScore", 50) - (i * 4)
-                                videoEntries.add(VideoEntry(v, i, dSec, bScore))
+                                val vTitle = v.optString("title", "")
+                                val vLive = vTitle.contains("ao vivo", ignoreCase = true) ||
+                                    vTitle.contains("dvd", ignoreCase = true) ||
+                                    vTitle.contains("acústico", ignoreCase = true) ||
+                                    vTitle.contains("acustico", ignoreCase = true)
+                                videoEntries.add(VideoEntry(v, i, dSec, bScore, vLive))
                             }
 
                             var bestPairScore = Int.MIN_VALUE
@@ -434,23 +572,42 @@ class KaraokeActivity : AppCompatActivity() {
                             for (vEntry in videoEntries) {
                                 for (lrc in syncedList) {
                                     var pairScore = vEntry.baseScore + lrc.matchQuality
-                                    if (!requestedLive && lrc.isLive) {
+                                    if (requestedLive || vEntry.isLiveVideo) {
+                                        pairScore += if (lrc.isLive) 18 else -12
+                                    } else if (lrc.isLive) {
                                         pairScore -= 35
                                     }
-                                    val diff = if (vEntry.durSec > 30 && lrc.durationSec > 30) {
-                                        abs(vEntry.durSec - lrc.durationSec)
-                                    } else if (targetDurationSec > 30 && lrc.durationSec > 30) {
-                                        abs(targetDurationSec - lrc.durationSec)
-                                    } else {
-                                        8
+
+                                    // Dá preferência ao .LRC cuja duração bate com a gravação oficial do catálogo (evita LRC de videoclipe longo)
+                                    if (targetDurationSec > 30 && lrc.durationSec > 30) {
+                                        val catalogDiff = abs(targetDurationSec - lrc.durationSec)
+                                        pairScore += when {
+                                            catalogDiff <= 3 -> 16
+                                            catalogDiff <= 8 -> 6
+                                            catalogDiff > 22 -> -18
+                                            else -> 0
+                                        }
                                     }
 
+                                    val signedDiff = if (vEntry.durSec > 30 && lrc.durationSec > 30) {
+                                        vEntry.durSec - lrc.durationSec
+                                    } else if (targetDurationSec > 30 && lrc.durationSec > 30) {
+                                        targetDurationSec - lrc.durationSec
+                                    } else {
+                                        4
+                                    }
+                                    val absDiff = abs(signedDiff)
+
                                     pairScore += when {
-                                        diff <= 2 -> 95
-                                        diff <= 5 -> 72
-                                        diff <= 9 -> 45
-                                        diff <= 14 -> 20
-                                        diff <= 20 -> 0
+                                        // Duração idêntica
+                                        signedDiff in -2..3 -> 98
+                                        // Vídeo com vinheta padrão de canal de karaokê (+4s a +12s sobre o áudio original)
+                                        signedDiff in 4..12 -> 82
+                                        signedDiff in -6..-3 || signedDiff in 13..18 -> 50
+                                        // Playback de karaokê com introdução longa encurtada (compensável automaticamente!)
+                                        signedDiff in -28..-7 && lrc.firstLineSec >= 12.0 && (lrc.firstLineSec + signedDiff) >= 3.0 -> 34
+                                        // Vídeo com vinheta longa (+19s a +24s)
+                                        signedDiff in 19..24 -> 18
                                         else -> -75
                                     }
 
@@ -458,7 +615,7 @@ class KaraokeActivity : AppCompatActivity() {
                                         bestPairScore = pairScore
                                         chosenLrc = lrc
                                         bestVideoIdx = vEntry.idx
-                                        bestDurationDiff = diff
+                                        bestDurationDiff = absDiff
                                     }
                                 }
                             }
@@ -489,17 +646,33 @@ class KaraokeActivity : AppCompatActivity() {
                             }
                         }
 
-                        // Verifica se o vídeo vencedor possui legenda manual própria sincronizada pelo canal de karaokê
-                        val topVideoId = orderedVideos.optJSONObject(0)?.optString("id", "").orEmpty()
+                        // Sempre prioriza legendas manuais sincronizadas pelo próprio canal de karaokê do vídeo vencedor, se existirem!
+                        val topVideoObj = orderedVideos.optJSONObject(0)
+                        val topVideoId = topVideoObj?.optString("id", "").orEmpty()
+                        val topVideoDur = topVideoObj?.optInt("durationSec", 0) ?: 0
                         var finalSynced = chosenLrc?.syncedLyrics.orEmpty()
                         var finalLrcDuration = chosenLrc?.durationSec ?: 0
-                        var syncTrusted = bestDurationDiff <= 18
+                        var finalFirstLineSec = chosenLrc?.firstLineSec ?: 0.0
+                        var finalLastLineSec = chosenLrc?.lastLineSec ?: 0.0
+                        var nativeVideoSynced = false
 
-                        if (topVideoId.isNotBlank() && (finalSynced.isBlank() || bestDurationDiff > 16)) {
+                        val canCompensateLongIntro = chosenLrc != null &&
+                            chosenLrc.firstLineSec >= 12.0 &&
+                            topVideoDur > 30 &&
+                            chosenLrc.durationSec > 30 &&
+                            (topVideoDur - chosenLrc.durationSec) in -28..24
+
+                        var syncTrusted = bestDurationDiff <= 22 || canCompensateLongIntro
+
+                        if (topVideoId.isNotBlank()) {
                             val captionLrc = extractManualYoutubeSubtitlesAsLrc(topVideoId)
                             if (captionLrc.isNotBlank()) {
+                                val subBounds = parseLrcTimeBounds(captionLrc)
                                 finalSynced = captionLrc
-                                finalLrcDuration = orderedVideos.optJSONObject(0)?.optInt("durationSec", 0) ?: 0
+                                finalLrcDuration = if (topVideoDur > 0) topVideoDur else finalLrcDuration
+                                finalFirstLineSec = subBounds.first
+                                finalLastLineSec = subBounds.second
+                                nativeVideoSynced = true
                                 syncTrusted = true
                             }
                         }
@@ -508,7 +681,10 @@ class KaraokeActivity : AppCompatActivity() {
                         payload.put("syncedLyrics", finalSynced)
                         payload.put("plainLyrics", chosenLrc?.plainLyrics?.ifBlank { bestPlain } ?: bestPlain)
                         payload.put("lrcDurationSec", finalLrcDuration)
-                        payload.put("firstLineSec", chosenLrc?.firstLineSec ?: 0.0)
+                        payload.put("targetDurationSec", targetDurationSec)
+                        payload.put("firstLineSec", finalFirstLineSec)
+                        payload.put("lastLineSec", finalLastLineSec)
+                        payload.put("nativeVideoSynced", nativeVideoSynced)
                         payload.put("durationDiffSec", if (bestDurationDiff == 999) 0 else bestDurationDiff)
                         payload.put("syncTrusted", syncTrusted && finalSynced.isNotBlank())
                         payload.put("videos", orderedVideos)
@@ -897,7 +1073,11 @@ class KaraokeActivity : AppCompatActivity() {
                         val validSynced = if (synced.contains("[0")) synced else ""
                         val bounds = if (validSynced.isNotBlank()) parseLrcTimeBounds(validSynced) else (0.0 to 0.0)
                         val apiDur = obj.optDouble("duration", 0.0).toInt()
-                        val effectiveDur = if (apiDur > 30) apiDur else if (bounds.second > 30.0) (bounds.second.toInt() + 10) else 0
+                        val effectiveDur = when {
+                            apiDur > 30 && bounds.second <= apiDur + 4 -> apiDur
+                            bounds.second > 30.0 -> bounds.second.toInt() + 8
+                            else -> apiDur
+                        }
 
                         collected.add(
                             LrcCandidate(
@@ -905,6 +1085,7 @@ class KaraokeActivity : AppCompatActivity() {
                                 plainLyrics = plain,
                                 durationSec = effectiveDur,
                                 firstLineSec = bounds.first,
+                                lastLineSec = bounds.second,
                                 isLive = isLive,
                                 matchQuality = quality
                             )
@@ -912,7 +1093,7 @@ class KaraokeActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (collected.count { it.syncedLyrics.isNotBlank() } >= 6) break
+            if (collected.count { it.syncedLyrics.isNotBlank() } >= 20) break
         }
 
         return collected
@@ -1040,7 +1221,33 @@ class KaraokeActivity : AppCompatActivity() {
             }
         }.getOrNull()
 
-        return if (vrUrl.isNullOrBlank()) null else vrUrl to vrUserAgent
+        if (!vrUrl.isNullOrBlank()) return vrUrl to vrUserAgent
+
+        val iosUrl = runCatching {
+            val payload =
+                """{"context":{"client":{"clientName":"IOS","clientVersion":"19.45.4","deviceMake":"Apple","deviceModel":"iPhone16,2","hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", iosUserAgent)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                if (root.getAsJsonObject("playabilityStatus")?.get("status")?.asString != "OK") return@runCatching null
+                val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
+                val audio = sd.getAsJsonArray("adaptiveFormats")?.mapNotNull { el ->
+                    val o = el.asJsonObject
+                    val mime = o.get("mimeType")?.asString.orEmpty()
+                    val u = o.get("url")?.asString.orEmpty()
+                    if (mime.startsWith("audio/") && u.isNotBlank()) u else null
+                }?.lastOrNull()
+                audio ?: sd.get("hlsManifestUrl")?.asString
+            }
+        }.getOrNull()
+
+        return if (iosUrl.isNullOrBlank()) null else iosUrl to iosUserAgent
     }
 
     private fun fetchYouTubeSearch(query: String): JSONArray {

@@ -430,7 +430,17 @@ input:not([type=checkbox]),select{display:block;width:100%;height:2.6rem;backgro
           }
         };
         var qFull = t.artist+' '+t.title+' oficial';
-        if(typeof window.ZyveronFlixBridge.playMusicTrackFrom === 'function'){
+        if(typeof window.ZyveronFlixBridge.playMusicTrackFull === 'function'){
+          window.ZyveronFlixBridge.playMusicTrackFull(
+            request,
+            String(t.title || ''),
+            String(t.artist || ''),
+            Math.max(0, Math.floor(Number(t.durationSec) || 0)),
+            safeURL(t.url),
+            Math.max(0, Math.floor(resumeSec || 0)),
+            String(prefVid || '')
+          );
+        } else if(typeof window.ZyveronFlixBridge.playMusicTrackFrom === 'function'){
           window.ZyveronFlixBridge.playMusicTrackFrom(request, qFull, safeURL(t.url), Math.max(0, Math.floor(resumeSec || 0)), String(prefVid || ''));
         } else {
           window.ZyveronFlixBridge.playMusicTrack(request, qFull, safeURL(t.url));

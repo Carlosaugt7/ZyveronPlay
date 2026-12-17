@@ -649,10 +649,17 @@ body.stage-fullscreen.stage-idle .sync-Controls {
   var parsedLyrics = []; // [{ t: Number, text: String }]
   var plainLyricsLines = [];
   var lyricOffsetSec = 0;
+  var lastAutoComputedOffsetSec = 0;
   var hasManualSync = false;
-  var autoOnsetApplied = false;
   var sessionVideos = [];
   var sessionLrcDurSec = 0;
+  var sessionTargetDurSec = 0;
+  var sessionFirstLineSec = 0;
+  var sessionLastLineSec = 0;
+  var sessionNativeSubs = false;
+  var detectedSilenceOnsetSec = 0;
+  var detectedPostVignetteSec = 0;
+  var detectedPlayerDurSec = 0;
   var playerTicker = null;
   var scoreTimer = null;
   var toastTimer = null;
@@ -1054,6 +1061,67 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     syncOffsetLabel.textContent = (prefix ? (prefix + ' ') : '') + sign + lyricOffsetSec.toFixed(1) + 's';
   }
 
+  function reconcileAutoIntroSync(){
+    if(hasManualSync || sessionNativeSubs || !parsedLyrics.length) return;
+
+    var firstT = sessionFirstLineSec > 0 ? sessionFirstLineSec : (parsedLyrics[0] ? parsedLyrics[0].t : 0);
+    var lastT = sessionLastLineSec > 0 ? sessionLastLineSec : (parsedLyrics[parsedLyrics.length - 1] ? parsedLyrics[parsedLyrics.length - 1].t : 0);
+    var musicStartSec = 0;
+
+    // 1) Fim de vinheta sonora do canal (jingle + corte de silêncio + entrada real da música)
+    if(detectedPostVignetteSec >= 1.6 && detectedPostVignetteSec <= 25.0){
+      if(sessionLrcDurSec > 30 && detectedPlayerDurSec > 30){
+        var extraOverLrc = detectedPlayerDurSec - sessionLrcDurSec;
+        var fitsWithVignette = extraOverLrc >= Math.min(2.2, detectedPostVignetteSec - 4.5) ||
+          (firstT >= 14.0 && lastT > 0 && (lastT + detectedPostVignetteSec) <= detectedPlayerDurSec + 2.0 && extraOverLrc >= 1.5);
+        if(fitsWithVignette){
+          musicStartSec = Math.max(0, detectedPostVignetteSec - 0.25);
+        } else if(detectedSilenceOnsetSec >= 1.2 && detectedSilenceOnsetSec <= 43.0){
+          musicStartSec = Math.max(0, detectedSilenceOnsetSec - 0.3);
+        }
+      } else {
+        musicStartSec = Math.max(0, detectedPostVignetteSec - 0.25);
+      }
+    } else if(detectedSilenceOnsetSec >= 1.2 && detectedSilenceOnsetSec <= 43.0){
+      // 2) Vinheta visual silenciosa até o 1º som real (suporta aberturas longas até 43s)
+      musicStartSec = Math.max(0, detectedSilenceOnsetSec - 0.3);
+    }
+
+    // 3) Compensação estrutural automática para músicas com introduções longas (encurtadas ou estendidas no playback)
+    var introDeltaSec = 0;
+    if(detectedPlayerDurSec > 30 && sessionLrcDurSec > 30){
+      var effectiveMusicDur = detectedPlayerDurSec - musicStartSec;
+      var netDelta = effectiveMusicDur - sessionLrcDurSec;
+
+      if(netDelta <= -2.8 && netDelta >= -42.0 && firstT >= 11.0){
+        // Playback de karaokê encurtou compassos de uma introdução longa: adianta as legendas na medida exata
+        if((firstT + netDelta) >= 2.5 && (lastT <= 0 || (lastT + musicStartSec + netDelta) <= detectedPlayerDurSec + 1.5)){
+          introDeltaSec = netDelta;
+        }
+      } else if(netDelta >= 3.2 && netDelta <= 28.0){
+        // Caso o único .LRC seja Radio Edit (intro curta) enquanto a música oficial e o playback têm a intro longa completa
+        if(sessionTargetDurSec > 30 && Math.abs(effectiveMusicDur - sessionTargetDurSec) <= 3.8 && (sessionTargetDurSec - sessionLrcDurSec) >= 3.5){
+          introDeltaSec = netDelta;
+        } else if(!nativeMode && musicStartSec === 0 && netDelta >= 3.5 && netDelta <= 15.0){
+          // Fallback Web YT.Player (sem PCM): estima abertura extra do vídeo descontando folga final
+          if(sessionTargetDurSec <= 0 || detectedPlayerDurSec > sessionTargetDurSec + 3.0){
+            introDeltaSec = netDelta <= 8.5 ? Math.max(0, netDelta - 0.8) : (netDelta * 0.72);
+          }
+        }
+      }
+    }
+
+    var computed = Math.round((musicStartSec + introDeltaSec) * 10) / 10;
+    if(Math.abs(computed) < 0.6) computed = 0;
+    lastAutoComputedOffsetSec = computed;
+
+    if(Math.abs(computed - lyricOffsetSec) >= 0.2){
+      lyricOffsetSec = computed;
+      updateSyncBadge(computed !== 0 ? 'Auto' : '');
+      renderLyricsAt(currentPosSec);
+    }
+  }
+
   function startKaraokeTrack(track, autoStarted){
     if(!track) return;
     stopPlayback();
@@ -1061,13 +1129,20 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     currentTrack = track;
     var savedOff = getSavedSyncEntry(track);
     hasManualSync = savedOff !== null;
-    autoOnsetApplied = false;
+    lastAutoComputedOffsetSec = 0;
     lyricOffsetSec = hasManualSync ? savedOff : 0;
     updateSyncBadge('');
     parsedLyrics = [];
     plainLyricsLines = [];
     sessionVideos = [];
     sessionLrcDurSec = 0;
+    sessionTargetDurSec = 0;
+    sessionFirstLineSec = 0;
+    sessionLastLineSec = 0;
+    sessionNativeSubs = false;
+    detectedSilenceOnsetSec = 0;
+    detectedPostVignetteSec = 0;
+    detectedPlayerDurSec = 0;
 
     stageTitle.textContent = '🎤 ' + track.title;
     stageArtist.textContent = track.artist || 'Karaokê';
@@ -1092,6 +1167,15 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       plainLyricsLines = rawPlain ? rawPlain.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean) : [];
       sessionVideos = Array.isArray(res.videos) ? res.videos : [];
       sessionLrcDurSec = res.lrcDurationSec || 0;
+      sessionTargetDurSec = res.targetDurationSec || 0;
+      sessionFirstLineSec = res.firstLineSec || (parsedLyrics[0] ? parsedLyrics[0].t : 0);
+      sessionLastLineSec = res.lastLineSec || (parsedLyrics.length ? parsedLyrics[parsedLyrics.length - 1].t : 0);
+      sessionNativeSubs = Boolean(res.nativeVideoSynced);
+      var approxVidDur = (sessionVideos[0] && sessionVideos[0].durationSec) || 0;
+      if(approxVidDur > 30){
+        detectedPlayerDurSec = approxVidDur;
+        reconcileAutoIntroSync();
+      }
 
       // Usa Modo Paisagem + Letra LRC apenas quando a versão da letra casa com a versão do playback!
       // Se os arranjos forem de gravações muito diferentes (ex: DVD Ao Vivo vs Estúdio), usa a letra sincronizada nativa do vídeo Karaokê.
@@ -1133,17 +1217,12 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       if(ev === 'ready'){
         videoCover.hidden = true;
       } else if(ev === 'onset'){
-        // Detector PCM identificou o segundo real em que o silêncio da vinheta terminou e o 1º instrumento tocou!
-        var onsetSec = pos || 0;
-        if(!hasManualSync && !autoOnsetApplied && onsetSec >= 1.5 && onsetSec <= 18.0 && parsedLyrics.length > 0){
-          autoOnsetApplied = true;
-          var autoLead = Math.round((onsetSec - 0.35) * 10) / 10;
-          if(autoLead > 0){
-            lyricOffsetSec = autoLead;
-            updateSyncBadge('Auto');
-            renderLyricsAt(currentPosSec);
-          }
-        }
+        detectedSilenceOnsetSec = pos || 0;
+        reconcileAutoIntroSync();
+      } else if(ev === 'vignette_end'){
+        detectedPostVignetteSec = pos || 0;
+        if(dur > 0 && detectedSilenceOnsetSec <= 0) detectedSilenceOnsetSec = dur;
+        reconcileAutoIntroSync();
       } else if(ev === 'playing'){
         nativePlaying = true;
         videoCover.hidden = true;
@@ -1154,6 +1233,10 @@ body.stage-fullscreen.stage-idle .sync-Controls {
       } else if(ev === 'time'){
         currentPosSec = pos || 0;
         totalDurSec = dur || 0;
+        if(totalDurSec > 30 && Math.abs(totalDurSec - detectedPlayerDurSec) >= 0.8){
+          detectedPlayerDurSec = totalDurSec;
+          reconcileAutoIntroSync();
+        }
         timeCurrent.textContent = formatTime(currentPosSec);
         timeTotal.textContent = formatTime(totalDurSec);
         timeSlider.value = totalDurSec > 0 ? Math.floor(1000 * currentPosSec / totalDurSec) : 0;
@@ -1306,6 +1389,10 @@ body.stage-fullscreen.stage-idle .sync-Controls {
         var pos = ytPlayer.getCurrentTime() || 0;
         currentPosSec = pos;
         totalDurSec = dur;
+        if(dur > 30 && Math.abs(dur - detectedPlayerDurSec) >= 0.8){
+          detectedPlayerDurSec = dur;
+          reconcileAutoIntroSync();
+        }
         timeCurrent.textContent = formatTime(pos);
         timeTotal.textContent = formatTime(dur);
         timeSlider.value = dur > 0 ? Math.floor(1000 * pos / dur) : 0;
@@ -1610,14 +1697,15 @@ body.stage-fullscreen.stage-idle .sync-Controls {
     applyManualOffset(currentPosSec - parsedLyrics[targetIdx].t, '🎯 Entrada da voz sincronizada agora!');
   };
 
-  // ↺ Resetar ajuste manual
+  // ↺ Resetar ajuste manual (restaura sincronização automática inteligente)
   document.getElementById('btnSyncReset').onclick = function(){
     hasManualSync = false;
-    lyricOffsetSec = 0;
-    updateSyncBadge('');
     saveSyncOffset(currentTrack, null);
+    lyricOffsetSec = lastAutoComputedOffsetSec || 0;
+    reconcileAutoIntroSync();
+    updateSyncBadge(lyricOffsetSec !== 0 ? 'Auto' : '');
     renderLyricsAt(currentPosSec);
-    showToast('↺ Sincronia padrão restaurada');
+    showToast('↺ Sincronização automática restaurada');
   };
 
   btnPlayPause.onclick = function(){
