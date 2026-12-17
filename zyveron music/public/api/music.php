@@ -499,7 +499,8 @@ if ($action === 'album') {
 if ($action === 'radios') {
     $tag = trim((string)($_GET['tag'] ?? ''));
     $q = trim((string)($_GET['q'] ?? ''));
-    $ck = 'rad:' . md5(mb_strtolower($tag . '|' . $q));
+    $stateFilter = trim((string)($_GET['state'] ?? ''));
+    $ck = 'rad2:' . md5(mb_strtolower($tag . '|' . $q . '|' . $stateFilter));
     $cached = cacheGet($ck);
     if (is_array($cached)) jsonOk(['radios' => $cached]);
 
@@ -508,10 +509,11 @@ if ($action === 'radios') {
         'hidebroken' => 'true',
         'order' => 'votes',
         'reverse' => 'true',
-        'limit' => 36,
+        'limit' => 40,
     ];
     if ($tag !== '') $params['tag'] = $tag;
     if ($q !== '') $params['name'] = $q;
+    if ($stateFilter !== '') $params['state'] = $stateFilter;
 
     $hosts = ['https://de1.api.radio-browser.info', 'https://nl1.api.radio-browser.info'];
     $rows = null;
@@ -550,6 +552,14 @@ if ($action === 'radio_stream') {
         jsonErr(403, 'Host não permitido.');
     }
 
+    $headers = [
+        'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
+        'Icy-MetaData: 0',
+    ];
+    if (!empty($_SERVER['HTTP_RANGE'])) {
+        $headers[] = 'Range: ' . $_SERVER['HTTP_RANGE'];
+    }
+
     $ch = curl_init($url);
     curl_setopt_array($ch, [
         CURLOPT_FOLLOWLOCATION => true,
@@ -558,17 +568,18 @@ if ($action === 'radio_stream') {
         CURLOPT_TIMEOUT => 0,
         CURLOPT_SSL_VERIFYPEER => false,
         CURLOPT_SSL_VERIFYHOST => 0,
-        CURLOPT_HTTPHEADER => [
-            'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
-            'Icy-MetaData: 0',
-        ],
+        CURLOPT_HTTPHEADER => $headers,
         CURLOPT_HEADERFUNCTION => static function ($ch, string $headerLine): int {
             $len = strlen($headerLine);
             $parts = explode(':', $headerLine, 2);
             if (count($parts) === 2) {
                 $name = strtolower(trim($parts[0]));
                 $val = trim($parts[1]);
-                if ($name === 'content-type') header('Content-Type: ' . $val);
+                if (in_array($name, ['content-type', 'content-length', 'content-range', 'accept-ranges'], true)) {
+                    header(ucwords($name, '-') . ': ' . $val);
+                }
+            } elseif (stripos($headerLine, 'HTTP/') === 0 && preg_match('/\s(200|206)\s/', $headerLine, $m)) {
+                http_response_code((int)$m[1]);
             }
             return $len;
         },
@@ -582,6 +593,74 @@ if ($action === 'radio_stream') {
     curl_exec($ch);
     curl_close($ch);
     exit;
+}
+
+if ($action === 'podcasts') {
+    $q = trim((string)($_GET['q'] ?? ''));
+    if ($q === '') $q = 'podcast brasil';
+    $ck = 'pod:' . md5(mb_strtolower($q));
+    $cached = cacheGet($ck);
+    if (is_array($cached)) jsonOk(['podcasts' => $cached]);
+
+    $url = 'https://itunes.apple.com/search?country=BR&media=podcast&limit=24&term=' . rawurlencode($q);
+    $data = httpGetJson($url, 8);
+    $podcasts = [];
+    foreach (($data['results'] ?? []) as $r) {
+        if (empty($r['collectionName']) || empty($r['feedUrl'])) continue;
+        $podcasts[] = [
+            'id' => (string)($r['collectionId'] ?? md5((string)$r['feedUrl'])),
+            'title' => (string)$r['collectionName'],
+            'author' => (string)($r['artistName'] ?? 'Podcast'),
+            'cover' => (string)($r['artworkUrl600'] ?? $r['artworkUrl100'] ?? ''),
+            'feedUrl' => (string)$r['feedUrl'],
+            'genre' => (string)($r['primaryGenreName'] ?? 'Podcast'),
+        ];
+    }
+    if ($podcasts) cacheSet($ck, $podcasts, 3600);
+    jsonOk(['podcasts' => $podcasts]);
+}
+
+if ($action === 'podcast_episodes') {
+    $feedUrl = trim((string)($_GET['feedUrl'] ?? ''));
+    if (!preg_match('~^https?://~i', $feedUrl)) jsonErr(422, 'Feed inválido.');
+    $host = (string)parse_url($feedUrl, PHP_URL_HOST);
+    if ($host === '' || preg_match('/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i', $host)) {
+        jsonErr(403, 'Host não permitido.');
+    }
+    $ck = 'pod_ep:' . md5($feedUrl);
+    $cached = cacheGet($ck);
+    if (is_array($cached)) jsonOk(['episodes' => $cached]);
+
+    [$st, $xmlStr] = httpGetRaw($feedUrl, 12);
+    if ($st < 200 || $st >= 300 || $xmlStr === '') jsonErr(502, 'Não foi possível carregar os episódios.');
+
+    $episodes = [];
+    if (preg_match_all('~<item\b[^>]*>(.*?)</item>~is', $xmlStr, $matches)) {
+        foreach (array_slice($matches[1], 0, 30) as $idx => $block) {
+            $title = '';
+            if (preg_match('~<title>(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?</title>~is', $block, $mt)) {
+                $title = html_entity_decode(trim($mt[1]), ENT_QUOTES | ENT_XML1, 'UTF-8');
+            }
+            $audioUrl = '';
+            if (preg_match('~<enclosure[^>]+url=["\']([^"\']+)["\']~is', $block, $me)) {
+                $audioUrl = html_entity_decode(trim($me[1]), ENT_QUOTES | ENT_XML1, 'UTF-8');
+            }
+            if ($title === '' || $audioUrl === '' || !preg_match('~^https?://~i', $audioUrl)) continue;
+            $pubDate = '';
+            if (preg_match('~<pubDate>(.*?)</pubDate>~is', $block, $mp)) {
+                $ts = strtotime(trim($mp[1]));
+                if ($ts) $pubDate = date('d/m/Y', $ts);
+            }
+            $episodes[] = [
+                'id' => 'ep_' . $idx . '_' . substr(md5($audioUrl), 0, 8),
+                'title' => $title,
+                'audioUrl' => $audioUrl,
+                'pubDate' => $pubDate,
+            ];
+        }
+    }
+    if ($episodes) cacheSet($ck, $episodes, 1800);
+    jsonOk(['episodes' => $episodes]);
 }
 
 if ($action === 'genre') {

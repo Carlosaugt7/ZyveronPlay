@@ -3,11 +3,28 @@
 
   var app = document.getElementById('app');
   var audio = document.getElementById('zm-audio');
+  var SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+  var audioUnlocked = false;
   var deferredInstallPrompt = null;
   var ytAudioPlayer = null;
   var ytAudioReady = false;
   var ytAudioTicker = null;
   var usingYtAudio = false;
+
+  function unlockAudioSync() {
+    if (audioUnlocked) return;
+    try {
+      if (audio.paused && !audio.src) {
+        audio.src = SILENT_WAV;
+        var p = audio.play();
+        if (p && p.then) {
+          p.then(function () { audio.pause(); audioUnlocked = true; }).catch(function () {});
+        }
+      } else {
+        audioUnlocked = true;
+      }
+    } catch (_) {}
+  }
 
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
@@ -136,12 +153,22 @@
     radios: [],
     radioTag: '',
     radioQuery: '',
+    radioState: '',
+    favRadios: loadJson('zm_fav_radios', []),
+    podcasts: [],
+    podcastQuery: '',
+    activePodcast: null,
+    podcastEpisodes: [],
     artistData: null,
     albumData: null,
     favorites: loadJson('zm_favorites', []),
+    recentTracks: loadJson('zm_recent', []),
     playlists: loadJson('zm_playlists', [{ id: 'pl-1', name: 'Minhas Favoritas', tracks: [] }]),
     activePlaylistId: null,
     pickerTrack: null,
+    sleepModal: false,
+    sleepUntil: 0,
+    sleepEndOfTrack: false,
     offlineMeta: loadJson('zm_offline', []),
     queue: [],
     queueIdx: -1,
@@ -150,7 +177,9 @@
     shuffle: false,
     repeatMode: 'all',
     fullPlayer: false,
+    playerPanelTab: 'lyrics',
     ytModalVideo: null,
+    ytForceFull: false,
     lyrics: [],
     plainLyrics: '',
     activeLyricIdx: -1
@@ -356,13 +385,40 @@
   function playAudioDirectUrl(url, track) {
     stopYtAudio();
     audio.src = url;
-    audio.play().catch(function () {});
+    var p = audio.play();
     state.playing = true;
     updateBrowserMediaSession(track);
+    render();
+    if (p && p.catch) {
+      p.catch(function () {
+        state.playing = false;
+        updateMiniState();
+      });
+    }
+  }
+
+  function pushRecent(track) {
+    if (!track || track.isRadio || track.isPodcast) return;
+    state.recentTracks = [track].concat(state.recentTracks.filter(function (t) { return t.id !== track.id; })).slice(0, 25);
+    saveJson('zm_recent', state.recentTracks);
+  }
+
+  function isFavRadio(id) {
+    return state.favRadios.some(function (r) { return r.id === id; });
+  }
+
+  function toggleFavRadio(station) {
+    if (isFavRadio(station.id)) {
+      state.favRadios = state.favRadios.filter(function (r) { return r.id !== station.id; });
+    } else {
+      state.favRadios.unshift(station);
+    }
+    saveJson('zm_fav_radios', state.favRadios);
     render();
   }
 
   function playRadio(station) {
+    unlockAudioSync();
     stopYtAudio();
     state.queue = [];
     state.queueIdx = -1;
@@ -380,18 +436,38 @@
       streamUrl: '/api/music.php?action=radio_stream&url=' + encodeURIComponent(station.streamUrl)
     };
     state.currentTrack = track;
-    audio.src = track.streamUrl;
-    audio.play().catch(function () {});
-    state.playing = true;
-    updateBrowserMediaSession(track);
-    render();
+    playAudioDirectUrl(track.streamUrl, track);
+  }
+
+  function playPodcastEpisode(ep, podcast) {
+    unlockAudioSync();
+    stopYtAudio();
+    state.queue = [];
+    state.queueIdx = -1;
+    state.lyrics = [];
+    state.plainLyrics = ep.pubDate ? 'Publicado em ' + ep.pubDate : '';
+    state.activeLyricIdx = -1;
+    var track = {
+      id: ep.id,
+      title: ep.title,
+      artist: (podcast && podcast.title) || 'Podcast',
+      album: (podcast && podcast.author) || 'Podcast',
+      cover: (podcast && podcast.cover) || '/assets/icon.svg',
+      duration: 0,
+      isPodcast: true,
+      streamUrl: '/api/music.php?action=radio_stream&url=' + encodeURIComponent(ep.audioUrl)
+    };
+    state.currentTrack = track;
+    playAudioDirectUrl(track.streamUrl, track);
   }
 
   function playTrack(track, list) {
-    if (track && track.isRadio && track.streamUrl) {
+    unlockAudioSync();
+    if (track && (track.isRadio || track.isPodcast) && track.streamUrl) {
       playAudioDirectUrl(track.streamUrl, track);
       return;
     }
+    pushRecent(track);
     if (Array.isArray(list) && list.length) {
       state.queue = list;
       state.queueIdx = list.findIndex(function (t) { return t.id === track.id; });
@@ -456,8 +532,109 @@
     render();
   }
 
+  function pauseAllPlayback() {
+    stopYtAudio();
+    try { audio.pause(); } catch (_) {}
+    state.playing = false;
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    updateMiniState();
+  }
+
+  function setSleepTimer(minutes) {
+    state.sleepModal = false;
+    if (minutes === 'end') {
+      state.sleepUntil = 0;
+      state.sleepEndOfTrack = true;
+    } else if (Number(minutes) > 0) {
+      state.sleepEndOfTrack = false;
+      state.sleepUntil = Date.now() + Number(minutes) * 60000;
+    } else {
+      state.sleepUntil = 0;
+      state.sleepEndOfTrack = false;
+    }
+    render();
+  }
+
+  setInterval(function () {
+    if (state.sleepUntil > 0 && Date.now() >= state.sleepUntil) {
+      state.sleepUntil = 0;
+      pauseAllPlayback();
+      render();
+    }
+  }, 5000);
+
+  function sleepLabel() {
+    if (state.sleepEndOfTrack) return '🌙 Fim da faixa';
+    if (state.sleepUntil > Date.now()) {
+      var mins = Math.max(1, Math.ceil((state.sleepUntil - Date.now()) / 60000));
+      return '🌙 ' + mins + 'm';
+    }
+    return '🌙 Timer';
+  }
+
+  function sharePlaylist(pl) {
+    if (!pl) return;
+    var payload = { n: pl.name, t: pl.tracks.slice(0, 60) };
+    var encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    var shareUrl = window.location.origin + '/?pl=' + encodeURIComponent(encoded);
+    if (navigator.share) {
+      navigator.share({ title: 'Playlist: ' + pl.name, text: 'Ouça minha lista "' + pl.name + '" no Zyveron Music!', url: shareUrl }).catch(function () {});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(function () {
+        alert('Link da lista "' + pl.name + '" copiado! Envie para quem quiser importar.');
+      }).catch(function () {
+        prompt('Copie o link da lista:', shareUrl);
+      });
+    } else {
+      prompt('Copie o link da lista:', shareUrl);
+    }
+  }
+
+  function importPlaylistFromText(raw) {
+    raw = (raw || '').trim();
+    if (!raw) return;
+    try {
+      var code = raw;
+      if (raw.indexOf('pl=') >= 0) {
+        var u = new URL(raw);
+        code = u.searchParams.get('pl') || '';
+      }
+      var parsed = JSON.parse(decodeURIComponent(escape(atob(code))));
+      if (parsed && parsed.n && Array.isArray(parsed.t)) {
+        var pl = { id: 'pl-' + Date.now(), name: String(parsed.n).slice(0, 50), tracks: parsed.t };
+        state.playlists.push(pl);
+        state.activePlaylistId = pl.id;
+        saveJson('zm_playlists', state.playlists);
+        alert('Lista "' + pl.name + '" importada com ' + pl.tracks.length + ' faixas!');
+        state.tab = 'playlists';
+        render();
+        return;
+      }
+    } catch (_) {}
+    alert('Link ou código de playlist inválido.');
+  }
+
+  function checkSharedUrlImport() {
+    try {
+      var sp = new URLSearchParams(window.location.search);
+      var plParam = sp.get('pl');
+      if (plParam) {
+        importPlaylistFromText('https://x/?pl=' + encodeURIComponent(plParam));
+        window.history.replaceState({}, '', '/');
+      }
+    } catch (_) {}
+  }
+
   function handleTrackEnded() {
     if (state.currentTrack && state.currentTrack.isRadio) return;
+    if (state.sleepEndOfTrack) {
+      state.sleepEndOfTrack = false;
+      pauseAllPlayback();
+      render();
+      return;
+    }
     if (state.repeatMode === 'one') {
       if (usingYtAudio && ytAudioPlayer && ytAudioReady) {
         ytAudioPlayer.seekTo(0, true);
@@ -584,6 +761,7 @@
     }).then(function (data) {
       state.authenticated = true;
       state.device = data.device;
+      checkSharedUrlImport();
       loadHome();
       render();
     }).catch(function (err) {
@@ -623,14 +801,38 @@
     }).catch(function () {});
   }
 
-  function loadRadios(tag, q) {
+  function loadRadios(tag, q, stateFilter) {
     state.radioTag = tag || '';
     state.radioQuery = q || '';
+    if (typeof stateFilter === 'string') state.radioState = stateFilter;
     state.radios = [];
     render();
-    var url = '/api/music.php?action=radios&tag=' + encodeURIComponent(state.radioTag) + '&q=' + encodeURIComponent(state.radioQuery);
+    var url = '/api/music.php?action=radios&tag=' + encodeURIComponent(state.radioTag)
+      + '&q=' + encodeURIComponent(state.radioQuery)
+      + '&state=' + encodeURIComponent(state.radioState || '');
     api(url).then(function (d) {
       state.radios = d.radios || [];
+      render();
+    }).catch(function () {});
+  }
+
+  function loadPodcasts(q) {
+    state.podcastQuery = q || '';
+    state.podcasts = [];
+    state.activePodcast = null;
+    render();
+    api('/api/music.php?action=podcasts&q=' + encodeURIComponent(state.podcastQuery)).then(function (d) {
+      state.podcasts = d.podcasts || [];
+      render();
+    }).catch(function () {});
+  }
+
+  function openPodcast(podcast) {
+    state.activePodcast = podcast;
+    state.podcastEpisodes = [];
+    render();
+    api('/api/music.php?action=podcast_episodes&feedUrl=' + encodeURIComponent(podcast.feedUrl)).then(function (d) {
+      state.podcastEpisodes = d.episodes || [];
       render();
     }).catch(function () {});
   }
@@ -753,7 +955,8 @@
             '</div>' +
             '<div class="zm-hero-actions">' +
               '<button id="zm-hero-play" class="zm-cta">▶ Reproduzir Agora</button>' +
-              '<button id="zm-hero-install" class="zm-cta-sec">📲 Criar Atalho no Celular</button>' +
+              '<button id="zm-hero-pod" class="zm-cta-sec" data-go="podcasts">🎙 Podcasts</button>' +
+              '<button id="zm-hero-install" class="zm-cta-sec">📲 Criar Atalho</button>' +
             '</div>' +
           '</section>' +
           '<section class="zm-yt-feat">' +
@@ -813,25 +1016,76 @@
         ['samba', 'Pagode/Samba'],
         ['news', 'Notícias']
       ];
+      var ufs = ['', 'Amazonas', 'Bahia', 'Ceará', 'Distrito Federal', 'Goiás', 'Maranhão', 'Minas Gerais', 'Pará', 'Paraná', 'Pernambuco', 'Rio de Janeiro', 'Rio Grande do Sul', 'Santa Catarina', 'São Paulo'];
+      function radioCardHtml(r, idx, listKey) {
+        var playingRad = state.currentTrack && state.currentTrack.id === ('rad_' + r.id) ? ' playing' : '';
+        var favOn = isFavRadio(r.id);
+        return '<div class="zm-radio-card' + playingRad + '">' +
+          '<img src="' + esc(r.favicon || '/assets/icon.svg') + '" onerror="this.src=\'/assets/icon.svg\'" alt="" data-rplay="' + esc(listKey) + ':' + idx + '" style="cursor:pointer;">' +
+          '<div style="min-width:0;flex:1;cursor:pointer;" data-rplay="' + esc(listKey) + ':' + idx + '">' +
+            '<strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(r.name) + '</strong>' +
+            '<small style="color:var(--muted);font-size:11.5px;">' + esc((r.state ? r.state + ' • ' : '') + (r.codec || 'MP3') + (r.bitrate ? ' ' + r.bitrate + 'kbps' : '')) + '</small>' +
+          '</div>' +
+          '<button class="zm-ico-btn' + (favOn ? ' active' : '') + '" data-rfav="' + esc(listKey) + ':' + idx + '" title="Favoritar Rádio">♥</button>' +
+          '<span class="zm-live-badge" data-rplay="' + esc(listKey) + ':' + idx + '" style="cursor:pointer;">AO VIVO</span>' +
+        '</div>';
+      }
       return '<div class="zm-sec-head"><h2>📻 Rádios Online (Brasil)</h2></div>' +
+        (state.favRadios.length ? (
+          '<h3 style="font-size:13.5px;color:#fb7185;">♥ Rádios Favoritas</h3>' +
+          '<div class="zm-tracks">' + state.favRadios.map(function (r, idx) { return radioCardHtml(r, idx, 'fav'); }).join('') + '</div>'
+        ) : '') +
         '<div class="zm-pl-bar">' + tags.map(function (tg) {
           return '<button class="zm-pl-chip' + (state.radioTag === tg[0] ? ' active' : '') + '" data-rtag="' + esc(tg[0]) + '">' + esc(tg[1]) + '</button>';
         }).join('') + '</div>' +
         '<form id="zm-radio-form" class="zm-inline-form">' +
           '<input id="zm-radio-q" placeholder="Buscar rádio (ex: Antena 1, Jovem Pan, Nativa)..." value="' + esc(state.radioQuery) + '">' +
-          '<button type="submit" class="zm-cta">Buscar Rádio</button>' +
+          '<select id="zm-radio-state" class="zm-select">' +
+            ufs.map(function (uf) {
+              return '<option value="' + esc(uf) + '"' + (state.radioState === uf ? ' selected' : '') + '>' + (uf || 'Todos os Estados') + '</option>';
+            }).join('') +
+          '</select>' +
+          '<button type="submit" class="zm-cta">Buscar</button>' +
         '</form>' +
         (state.radios.length
-          ? '<div class="zm-tracks">' + state.radios.map(function (r, idx) {
-              var playingRad = state.currentTrack && state.currentTrack.id === ('rad_' + r.id) ? ' playing' : '';
-              return '<button class="zm-radio-card' + playingRad + '" data-ridx="' + idx + '">' +
-                '<img src="' + esc(r.favicon || '/assets/icon.svg') + '" onerror="this.src=\'/assets/icon.svg\'" alt="">' +
-                '<div style="min-width:0;flex:1;"><strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(r.name) + '</strong>' +
-                '<small style="color:var(--muted);font-size:11.5px;">' + esc((r.state ? r.state + ' • ' : '') + (r.codec || 'MP3') + (r.bitrate ? ' ' + r.bitrate + 'kbps' : '')) + '</small></div>' +
-                '<span class="zm-live-badge">AO VIVO</span>' +
+          ? '<div class="zm-tracks">' + state.radios.map(function (r, idx) { return radioCardHtml(r, idx, 'main'); }).join('') + '</div>'
+          : '<p style="color:var(--muted);">Carregando estações de rádio...</p>');
+    }
+
+    if (state.tab === 'podcasts') {
+      if (state.activePodcast) {
+        var pod = state.activePodcast;
+        return '<div class="zm-sec-head"><h2>🎙 ' + esc(pod.title) + '</h2><button class="zm-link-btn" id="zm-pod-back">‹ Voltar aos Podcasts</button></div>' +
+          '<div style="display:flex;align-items:center;gap:14px;">' +
+            '<img src="' + esc(pod.cover || '/assets/icon.svg') + '" style="width:76px;height:76px;border-radius:14px;object-fit:cover;">' +
+            '<div><strong style="font-size:16px;">' + esc(pod.title) + '</strong><br><small style="color:var(--muted);">' + esc(pod.author) + '</small></div>' +
+          '</div>' +
+          (state.podcastEpisodes.length
+            ? '<div class="zm-tracks">' + state.podcastEpisodes.map(function (ep, idx) {
+                var playingEp = state.currentTrack && state.currentTrack.id === ep.id ? ' playing' : '';
+                return '<button class="zm-radio-card' + playingEp + '" data-ep-idx="' + idx + '">' +
+                  '<img src="' + esc(pod.cover || '/assets/icon.svg') + '" alt="">' +
+                  '<div style="min-width:0;flex:1;"><strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(ep.title) + '</strong>' +
+                  '<small style="color:var(--muted);font-size:11.5px;">' + esc(ep.pubDate || 'Episódio completo') + '</small></div>' +
+                  '<span class="zm-pill">▶ Ouvir</span>' +
+                '</button>';
+              }).join('') + '</div>'
+            : '<p style="color:var(--muted);">Carregando episódios...</p>');
+      }
+      return '<div class="zm-sec-head"><h2>🎙 Podcasts do Brasil</h2></div>' +
+        '<form id="zm-pod-form" class="zm-inline-form">' +
+          '<input id="zm-pod-q" placeholder="Buscar podcast (ex: Flow, Podpah, Café da Manhã)..." value="' + esc(state.podcastQuery) + '">' +
+          '<button type="submit" class="zm-cta">Buscar Podcast</button>' +
+        '</form>' +
+        (state.podcasts.length
+          ? '<div class="zm-albums-grid">' + state.podcasts.map(function (p, idx) {
+              return '<button class="zm-album-card" data-pod-idx="' + idx + '">' +
+                '<img src="' + esc(p.cover || '/assets/icon.svg') + '" alt="">' +
+                '<strong>' + esc(p.title) + '</strong>' +
+                '<small>' + esc(p.author) + '</small>' +
               '</button>';
             }).join('') + '</div>'
-          : '<p style="color:var(--muted);">Carregando estações de rádio...</p>');
+          : '<p style="color:var(--muted);">Carregando podcasts...</p>');
     }
 
     if (state.tab === 'artist') {
@@ -878,8 +1132,10 @@
           }).join('') +
         '</div>' +
         '<div class="zm-pl-bar">' +
-          '<button id="zm-import-favs" class="zm-cta-sec">♥ Importar Favoritos para esta lista</button>' +
-          '<button id="zm-del-pl" class="zm-cta-sec" style="border-color:rgba(244,63,94,0.4);color:#fda4af;">🗑 Excluir/Limpar Lista</button>' +
+          '<button id="zm-import-favs" class="zm-cta-sec">♥ Importar Favoritos</button>' +
+          '<button id="zm-share-pl" class="zm-cta-sec">🔗 Compartilhar Lista</button>' +
+          '<button id="zm-import-pl" class="zm-cta-sec">📥 Importar Link</button>' +
+          '<button id="zm-del-pl" class="zm-cta-sec" style="border-color:rgba(244,63,94,0.4);color:#fda4af;">🗑 Excluir/Limpar</button>' +
         '</div>' +
         trackListHtml(activePl.tracks, 'playlist');
     }
@@ -916,6 +1172,7 @@
           '<div><small style="color:var(--muted);">MAC do Aparelho:</small><br><strong>' + esc(identity.mac) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Device Key:</small><br><strong>' + esc(identity.deviceKey) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Validade no Painel:</small><br><strong>' + esc(exp) + '</strong></div>' +
+          '<button id="zm-cfg-sleep" class="zm-cta-sec" style="width:100%;justify-content:center;">' + sleepLabel() + ' (Temporizador para Dormir)</button>' +
           '<button id="zm-cfg-install" class="zm-btn-primary">📲 Criar Atalho no Celular (Android e iPhone)</button>' +
           '<button id="zm-logout" class="zm-btn-primary" style="background:rgba(244,63,94,0.2);border:1px solid rgba(244,63,94,0.4);">Trocar MAC / Chave</button>' +
         '</div>';
@@ -935,6 +1192,7 @@
       ['home', '🏠 Início'],
       ['music', '🎵 Músicas'],
       ['radios', '📻 Rádios'],
+      ['podcasts', '🎙 Podcasts'],
       ['youtube', '▶ YouTube'],
       ['playlists', '☰ Minhas Listas'],
       ['favorites', '♥ Favoritos'],
@@ -946,7 +1204,7 @@
       '<aside class="zm-sidebar">' +
         '<div class="zm-brand-row"><img src="/assets/icon.svg" alt=""><div class="zm-brand-title">Zyveron <span>Music</span></div></div>' +
         navItems.map(function (n, idx) {
-          var sep = idx === 7 ? '<div class="zm-nav-sep"></div>' : '';
+          var sep = idx === 8 ? '<div class="zm-nav-sep"></div>' : '';
           return sep + '<button class="zm-nav-btn' + (state.tab === n[0] ? ' active' : '') + '" data-go="' + n[0] + '">' + n[1] + '</button>';
         }).join('') +
       '</aside>' +
@@ -1001,19 +1259,48 @@
             ? '<div style="white-space:pre-line;line-height:1.6;color:#cbd5e1;">' + esc(state.plainLyrics) + '</div>'
             : '<p style="color:var(--muted);">Letra não disponível para esta faixa.</p>');
 
-      var repLabel = state.repeatMode === 'one' ? 'Repetir: Música Atual' : (state.repeatMode === 'all' ? 'Repetir: Todas' : 'Repetir: Desligado');
+      var panelHtml = lyrHtml;
+      if (state.playerPanelTab === 'queue') {
+        panelHtml = state.queue.length
+          ? state.queue.map(function (qt, qi) {
+              var curQ = qi === state.queueIdx ? ' active' : '';
+              return '<button class="zm-radio-card' + (qi === state.queueIdx ? ' playing' : '') + '" data-qidx="' + qi + '" style="margin-bottom:6px;">' +
+                '<img src="' + esc(qt.cover || '/assets/icon.svg') + '" style="width:40px;height:40px;" alt="">' +
+                '<div style="min-width:0;flex:1;"><strong class="' + curQ + '" style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(qt.title) + '</strong>' +
+                '<small style="color:var(--muted);font-size:11px;">' + esc(qt.artist) + '</small></div>' +
+              '</button>';
+            }).join('')
+          : '<p style="color:var(--muted);">Fila vazia no momento.</p>';
+      } else if (state.playerPanelTab === 'recent') {
+        panelHtml = state.recentTracks.length
+          ? state.recentTracks.map(function (rt, ri) {
+              return '<button class="zm-radio-card" data-recidx="' + ri + '" style="margin-bottom:6px;">' +
+                '<img src="' + esc(rt.cover || '/assets/icon.svg') + '" style="width:40px;height:40px;" alt="">' +
+                '<div style="min-width:0;flex:1;"><strong style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(rt.title) + '</strong>' +
+                '<small style="color:var(--muted);font-size:11px;">' + esc(rt.artist) + '</small></div>' +
+              '</button>';
+            }).join('')
+          : '<p style="color:var(--muted);">Nenhuma música recente ainda.</p>';
+      }
+
+      var repLabel = state.repeatMode === 'one' ? 'Repetir: Atual' : (state.repeatMode === 'all' ? 'Repetir: Todas' : 'Repetir: Off');
       var repIcon = state.repeatMode === 'one' ? '🔂' : '🔁';
+      var favActive = isFav(state.currentTrack);
+      var offActive = isOffline(state.currentTrack);
+      var coverArt = state.currentTrack.cover || '/assets/icon.svg';
+
       html += '<div class="zm-modal">' +
+        '<div class="zm-now-bg" style="background-image:url(\'' + esc(coverArt) + '\');"></div>' +
         '<div class="zm-modal-head">' +
-          '<button id="zm-close-full" class="zm-pill">⌄ Minimizar</button>' +
-          '<span style="font-size:12px;color:var(--muted);">EM REPRODUÇÃO</span>' +
-          '<button id="zm-full-dl" class="zm-pill">⬇ Baixar Offline</button>' +
+          '<button id="zm-close-full" class="zm-pill" type="button">⌄ Voltar</button>' +
+          '<button id="zm-full-sleep" class="zm-pill" type="button">' + sleepLabel() + '</button>' +
+          '<button id="zm-full-dl" class="zm-pill" type="button">' + (offActive ? '✓ Offline' : '⬇ Baixar') + '</button>' +
         '</div>' +
         '<div class="zm-now-grid">' +
           '<div>' +
-            '<img class="zm-now-art" src="' + esc(state.currentTrack.cover || '/assets/icon.svg') + '" alt="">' +
-            '<h2 style="margin-top:16px;font-size:22px;">' + esc(state.currentTrack.title) + '</h2>' +
-            '<p style="color:var(--muted);margin-top:4px;">' + esc(state.currentTrack.artist) + '</p>' +
+            '<img class="zm-now-art" src="' + esc(coverArt) + '" alt="">' +
+            '<h2 style="margin-top:12px;font-size:20px;text-align:center;">' + esc(state.currentTrack.title) + '</h2>' +
+            '<p style="color:var(--muted);margin-top:3px;text-align:center;font-size:13px;">' + esc(state.currentTrack.artist) + '</p>' +
             '<div class="zm-progress-row"><span id="zm-cur-time">' + fmtTime(audio.currentTime) + '</span><input id="zm-seek" type="range" min="0" max="' + Math.floor(audio.duration || 100) + '" value="' + Math.floor(audio.currentTime || 0) + '"><span id="zm-dur-time">' + fmtTime(audio.duration || state.currentTrack.duration) + '</span></div>' +
             '<div style="display:flex;align-items:center;justify-content:center;gap:14px;">' +
               '<button class="zm-ico-btn zm-mode-btn' + (state.shuffle ? ' on' : '') + '" id="zm-f-shuffle" title="Tocar aleatoriamente" style="font-size:19px;">🔀</button>' +
@@ -1022,28 +1309,49 @@
               '<button class="zm-ico-btn" id="zm-f-next" style="font-size:22px;">⏭</button>' +
               '<button class="zm-ico-btn zm-mode-btn' + (state.repeatMode !== 'off' ? ' on' : '') + '" id="zm-f-repeat" title="' + esc(repLabel) + '" style="font-size:19px;">' + repIcon + '</button>' +
             '</div>' +
-            '<div style="display:flex;justify-content:center;gap:10px;margin-top:10px;">' +
-              '<button class="zm-pill' + (state.shuffle ? ' zm-pill-on' : '') + '" id="zm-f-shuffle-pill" type="button">🔀 ' + (state.shuffle ? 'Aleatório: Ligado' : 'Aleatório: Off') + '</button>' +
+            '<div class="zm-now-actions">' +
+              '<button class="zm-pill' + (favActive ? ' zm-pill-on' : '') + '" id="zm-f-fav" type="button">' + (favActive ? '♥ Favorita' : '♡ Favoritar') + '</button>' +
+              '<button class="zm-pill" id="zm-f-pl" type="button">＋ Lista</button>' +
+              '<button class="zm-pill' + (state.shuffle ? ' zm-pill-on' : '') + '" id="zm-f-shuffle-pill" type="button">🔀 ' + (state.shuffle ? 'Aleatório' : 'Ordem') + '</button>' +
               '<button class="zm-pill' + (state.repeatMode !== 'off' ? ' zm-pill-on' : '') + '" id="zm-f-repeat-pill" type="button">' + repIcon + ' ' + esc(repLabel) + '</button>' +
             '</div>' +
           '</div>' +
-          '<div class="zm-lyrics-box" id="zm-lyrics-box">' + lyrHtml + '</div>' +
+          '<div>' +
+            '<div class="zm-panel-tabs">' +
+              '<button class="zm-pl-chip' + (state.playerPanelTab === 'lyrics' ? ' active' : '') + '" data-ptab="lyrics">Letra</button>' +
+              '<button class="zm-pl-chip' + (state.playerPanelTab === 'queue' ? ' active' : '') + '" data-ptab="queue">A Seguir (' + state.queue.length + ')</button>' +
+              '<button class="zm-pl-chip' + (state.playerPanelTab === 'recent' ? ' active' : '') + '" data-ptab="recent">Recentes</button>' +
+            '</div>' +
+            '<div class="zm-lyrics-box" id="zm-lyrics-box">' + panelHtml + '</div>' +
+          '</div>' +
         '</div>' +
       '</div>';
     }
 
     if (state.ytModalVideo) {
-      var isLand = window.innerWidth > window.innerHeight && window.innerWidth <= 1024;
+      var isLand = state.ytForceFull || (window.innerWidth > window.innerHeight && window.innerWidth <= 1024);
       html += '<div id="zm-yt-modal" class="zm-modal zm-yt-modal' + (isLand ? ' is-landscape' : '') + '">' +
         '<div class="zm-modal-head">' +
-          '<strong style="font-size:13px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(state.ytModalVideo.title) + '</strong>' +
-          '<div style="display:flex;gap:8px;">' +
-            '<button id="zm-full-yt" class="zm-pill">⛶ Tela Cheia</button>' +
-            '<button id="zm-close-yt" class="zm-pill">✕ Fechar</button>' +
-          '</div>' +
+          '<button id="zm-close-yt" class="zm-pill" type="button">‹ Voltar</button>' +
+          '<strong style="font-size:12.5px;max-width:44%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(state.ytModalVideo.title) + '</strong>' +
+          '<button id="zm-full-yt" class="zm-pill" type="button">' + (state.ytForceFull ? '✕ Sair Tela Cheia' : '⛶ Tela Cheia') + '</button>' +
         '</div>' +
         '<div class="zm-yt-modal-box">' +
-          '<iframe id="zm-yt-iframe" class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0&playsinline=0" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
+          '<iframe id="zm-yt-iframe" class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0&playsinline=1" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
+        '</div>' +
+      '</div>';
+    }
+
+    if (state.sleepModal) {
+      html += '<div class="zm-picker-backdrop" id="zm-sleep-bg">' +
+        '<div class="zm-picker-card">' +
+          '<div class="zm-sec-head"><h2>🌙 Temporizador para Dormir</h2><button id="zm-sleep-close" class="zm-pill">✕</button></div>' +
+          '<button class="zm-cta-sec" data-sleep="15">15 minutos</button>' +
+          '<button class="zm-cta-sec" data-sleep="30">30 minutos</button>' +
+          '<button class="zm-cta-sec" data-sleep="45">45 minutos</button>' +
+          '<button class="zm-cta-sec" data-sleep="60">1 hora</button>' +
+          '<button class="zm-cta-sec" data-sleep="end">Ao fim da faixa atual</button>' +
+          '<button class="zm-btn-primary" data-sleep="0" style="background:rgba(244,63,94,0.25);">Desativar Temporizador</button>' +
         '</div>' +
       '</div>';
     }
@@ -1082,7 +1390,7 @@
   function syncYtOrientation() {
     var modal = document.getElementById('zm-yt-modal');
     if (!modal) return;
-    var isLand = window.innerWidth > window.innerHeight && window.innerWidth <= 1024;
+    var isLand = state.ytForceFull || (window.innerWidth > window.innerHeight && window.innerWidth <= 1024);
     modal.classList.toggle('is-landscape', isLand);
   }
   window.addEventListener('resize', syncYtOrientation);
@@ -1093,7 +1401,11 @@
       el.onclick = function () {
         state.tab = el.getAttribute('data-go');
         if (state.tab === 'radios' && !state.radios.length) {
-          loadRadios('', '');
+          loadRadios(state.radioTag, state.radioQuery, state.radioState);
+          return;
+        }
+        if (state.tab === 'podcasts' && !state.podcasts.length) {
+          loadPodcasts('');
           return;
         }
         render();
@@ -1107,19 +1419,60 @@
       el.onclick = function () { openAlbum(el.getAttribute('data-album-id')); };
     });
     document.querySelectorAll('[data-rtag]').forEach(function (el) {
-      el.onclick = function () { loadRadios(el.getAttribute('data-rtag'), state.radioQuery); };
+      el.onclick = function () { loadRadios(el.getAttribute('data-rtag'), state.radioQuery, state.radioState); };
     });
     var radForm = document.getElementById('zm-radio-form');
     if (radForm) {
       radForm.onsubmit = function (e) {
         e.preventDefault();
-        loadRadios(state.radioTag, document.getElementById('zm-radio-q').value);
+        var uf = document.getElementById('zm-radio-state');
+        loadRadios(state.radioTag, document.getElementById('zm-radio-q').value, uf ? uf.value : '');
       };
     }
-    document.querySelectorAll('[data-ridx]').forEach(function (el) {
+    var radUf = document.getElementById('zm-radio-state');
+    if (radUf) {
+      radUf.onchange = function () {
+        var qEl = document.getElementById('zm-radio-q');
+        loadRadios(state.radioTag, qEl ? qEl.value : '', radUf.value);
+      };
+    }
+    document.querySelectorAll('[data-rplay]').forEach(function (el) {
       el.onclick = function () {
-        var r = state.radios[parseInt(el.getAttribute('data-ridx'), 10)];
+        var parts = el.getAttribute('data-rplay').split(':');
+        var list = parts[0] === 'fav' ? state.favRadios : state.radios;
+        var r = list[parseInt(parts[1], 10)];
         if (r) playRadio(r);
+      };
+    });
+    document.querySelectorAll('[data-rfav]').forEach(function (el) {
+      el.onclick = function (e) {
+        e.stopPropagation();
+        var parts = el.getAttribute('data-rfav').split(':');
+        var list = parts[0] === 'fav' ? state.favRadios : state.radios;
+        var r = list[parseInt(parts[1], 10)];
+        if (r) toggleFavRadio(r);
+      };
+    });
+
+    var podForm = document.getElementById('zm-pod-form');
+    if (podForm) {
+      podForm.onsubmit = function (e) {
+        e.preventDefault();
+        loadPodcasts(document.getElementById('zm-pod-q').value);
+      };
+    }
+    document.querySelectorAll('[data-pod-idx]').forEach(function (el) {
+      el.onclick = function () {
+        var p = state.podcasts[parseInt(el.getAttribute('data-pod-idx'), 10)];
+        if (p) openPodcast(p);
+      };
+    });
+    var podBack = document.getElementById('zm-pod-back');
+    if (podBack) podBack.onclick = function () { state.activePodcast = null; render(); };
+    document.querySelectorAll('[data-ep-idx]').forEach(function (el) {
+      el.onclick = function () {
+        var ep = state.podcastEpisodes[parseInt(el.getAttribute('data-ep-idx'), 10)];
+        if (ep) playPodcastEpisode(ep, state.activePodcast);
       };
     });
 
@@ -1191,6 +1544,22 @@
     var impBtn = document.getElementById('zm-import-favs');
     if (impBtn) impBtn.onclick = function () { importFavoritesToPlaylist(state.activePlaylistId); };
 
+    var sharePlBtn = document.getElementById('zm-share-pl');
+    if (sharePlBtn) {
+      sharePlBtn.onclick = function () {
+        var pl = state.playlists.filter(function (p) { return p.id === state.activePlaylistId; })[0];
+        if (pl) sharePlaylist(pl);
+      };
+    }
+
+    var importPlBtn = document.getElementById('zm-import-pl');
+    if (importPlBtn) {
+      importPlBtn.onclick = function () {
+        var raw = prompt('Cole o link ou código da lista compartilhada:');
+        if (raw) importPlaylistFromText(raw);
+      };
+    }
+
     var delPlBtn = document.getElementById('zm-del-pl');
     if (delPlBtn) delPlBtn.onclick = function () { deletePlaylist(state.activePlaylistId); };
 
@@ -1216,6 +1585,7 @@
     if (closeFull) closeFull.onclick = function () { state.fullPlayer = false; render(); };
 
     var togglePlay = function () {
+      unlockAudioSync();
       if (usingYtAudio && ytAudioPlayer && ytAudioReady) {
         if (state.playing) ytAudioPlayer.pauseVideo();
         else ytAudioPlayer.playVideo();
@@ -1257,28 +1627,55 @@
     var dlFull = document.getElementById('zm-full-dl');
     if (dlFull && state.currentTrack) dlFull.onclick = function () { saveOffline(state.currentTrack); };
 
+    var fFav = document.getElementById('zm-f-fav');
+    if (fFav && state.currentTrack) fFav.onclick = function () { toggleFav(state.currentTrack); };
+    var fPl = document.getElementById('zm-f-pl');
+    if (fPl && state.currentTrack) fPl.onclick = function () { addToPlaylist(state.currentTrack); };
+
+    ['zm-full-sleep', 'zm-cfg-sleep'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.onclick = function () { state.sleepModal = true; render(); };
+    });
+    var slClose = document.getElementById('zm-sleep-close');
+    if (slClose) slClose.onclick = function () { state.sleepModal = false; render(); };
+    document.querySelectorAll('[data-sleep]').forEach(function (b) {
+      b.onclick = function () { setSleepTimer(b.getAttribute('data-sleep')); };
+    });
+
+    document.querySelectorAll('[data-ptab]').forEach(function (b) {
+      b.onclick = function () { state.playerPanelTab = b.getAttribute('data-ptab'); render(); };
+    });
+    document.querySelectorAll('[data-qidx]').forEach(function (b) {
+      b.onclick = function () {
+        var qi = parseInt(b.getAttribute('data-qidx'), 10);
+        if (state.queue[qi]) { state.queueIdx = qi; playTrack(state.queue[qi]); }
+      };
+    });
+    document.querySelectorAll('[data-recidx]').forEach(function (b) {
+      b.onclick = function () {
+        var rt = state.recentTracks[parseInt(b.getAttribute('data-recidx'), 10)];
+        if (rt) playTrack(rt, state.recentTracks);
+      };
+    });
+
     var fullYt = document.getElementById('zm-full-yt');
     if (fullYt) {
       fullYt.onclick = function () {
-        var modal = document.getElementById('zm-yt-modal');
-        var frame = document.getElementById('zm-yt-iframe');
-        var target = frame || modal;
-        if (target && target.requestFullscreen) {
-          target.requestFullscreen().then(function () {
-            if (screen.orientation && screen.orientation.lock) {
-              screen.orientation.lock('landscape').catch(function () {});
-            }
-          }).catch(function () {});
-        } else if (modal) {
-          modal.classList.toggle('is-landscape');
+        state.ytForceFull = !state.ytForceFull;
+        if (state.ytForceFull && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(function () {});
+        } else if (!state.ytForceFull && screen.orientation && screen.orientation.unlock) {
+          try { screen.orientation.unlock(); } catch (_) {}
         }
+        render();
       };
     }
 
     var closeYt = document.getElementById('zm-close-yt');
     if (closeYt) closeYt.onclick = function () {
-      if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(function () {});
+      state.ytForceFull = false;
+      if (screen.orientation && screen.orientation.unlock) {
+        try { screen.orientation.unlock(); } catch (_) {}
       }
       state.ytModalVideo = null;
       render();
