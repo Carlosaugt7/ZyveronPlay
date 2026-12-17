@@ -544,6 +544,8 @@ button { cursor: pointer; border: none; background: none; }
 .zm-ico-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .zm-ico-btn.active { color: #fb7185; }
 .zm-ico-btn.saved { color: var(--success); }
+.zm-mode-btn.on { color: var(--accent-bright); background: rgba(56, 189, 248, 0.16); }
+.zm-pill-on { color: #031126 !important; background: linear-gradient(90deg, #0ea5e9, #22d3ee) !important; border-color: transparent !important; font-weight: 700; }
 
 /* Video Grid */
 .zm-videos {

@@ -59,7 +59,7 @@
               if (!usingYtAudio) return;
               if (ev.data === 1) { state.playing = true; updateMiniState(); }
               else if (ev.data === 2) { state.playing = false; updateMiniState(); }
-              else if (ev.data === 0) { playNext(); }
+              else if (ev.data === 0) { handleTrackEnded(); }
             }
           }
         });
@@ -147,6 +147,8 @@
     queueIdx: -1,
     currentTrack: null,
     playing: false,
+    shuffle: false,
+    repeatMode: 'all',
     fullPlayer: false,
     ytModalVideo: null,
     lyrics: [],
@@ -442,9 +444,53 @@
       .catch(function () {});
   }
 
-  function playNext() {
+  function toggleShuffle() {
+    state.shuffle = !state.shuffle;
+    render();
+  }
+
+  function cycleRepeat() {
+    if (state.repeatMode === 'all') state.repeatMode = 'one';
+    else if (state.repeatMode === 'one') state.repeatMode = 'off';
+    else state.repeatMode = 'all';
+    render();
+  }
+
+  function handleTrackEnded() {
+    if (state.currentTrack && state.currentTrack.isRadio) return;
+    if (state.repeatMode === 'one') {
+      if (usingYtAudio && ytAudioPlayer && ytAudioReady) {
+        ytAudioPlayer.seekTo(0, true);
+        ytAudioPlayer.playVideo();
+      } else {
+        audio.currentTime = 0;
+        audio.play().catch(function () {});
+      }
+      state.playing = true;
+      updateMiniState();
+      return;
+    }
+    playNext(true);
+  }
+
+  function playNext(fromEnded) {
     if (!state.queue.length) return;
-    var next = (state.queueIdx + 1) % state.queue.length;
+    var next;
+    if (state.shuffle && state.queue.length > 1) {
+      do {
+        next = Math.floor(Math.random() * state.queue.length);
+      } while (next === state.queueIdx);
+    } else {
+      next = state.queueIdx + 1;
+      if (next >= state.queue.length) {
+        if (fromEnded === true && state.repeatMode === 'off') {
+          state.playing = false;
+          updateMiniState();
+          return;
+        }
+        next = 0;
+      }
+    }
     state.queueIdx = next;
     playTrack(state.queue[next]);
   }
@@ -456,10 +502,7 @@
     playTrack(state.queue[prev]);
   }
 
-  audio.addEventListener('ended', function () {
-    if (state.currentTrack && state.currentTrack.isRadio) return;
-    playNext();
-  });
+  audio.addEventListener('ended', handleTrackEnded);
   audio.addEventListener('play', function () {
     state.playing = true;
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
@@ -934,9 +977,11 @@
           '<div><strong>' + esc(state.currentTrack.title) + '</strong><small>' + esc(state.currentTrack.artist) + '</small></div>' +
         '</div>' +
         '<div class="zm-mini-controls">' +
+          '<button class="zm-ico-btn zm-mode-btn' + (state.shuffle ? ' on' : '') + '" id="zm-shuffle" title="Aleatório">🔀</button>' +
           '<button class="zm-ico-btn" id="zm-prev">⏮</button>' +
           '<button class="zm-play-circle zm-play-toggle" id="zm-play">' + (state.playing ? '❚❚' : '▶') + '</button>' +
           '<button class="zm-ico-btn" id="zm-next">⏭</button>' +
+          '<button class="zm-ico-btn zm-mode-btn' + (state.repeatMode !== 'off' ? ' on' : '') + '" id="zm-repeat" title="Repetir">' + (state.repeatMode === 'one' ? '🔂' : '🔁') + '</button>' +
         '</div>' +
       '</div>';
     }
@@ -956,6 +1001,8 @@
             ? '<div style="white-space:pre-line;line-height:1.6;color:#cbd5e1;">' + esc(state.plainLyrics) + '</div>'
             : '<p style="color:var(--muted);">Letra não disponível para esta faixa.</p>');
 
+      var repLabel = state.repeatMode === 'one' ? 'Repetir: Música Atual' : (state.repeatMode === 'all' ? 'Repetir: Todas' : 'Repetir: Desligado');
+      var repIcon = state.repeatMode === 'one' ? '🔂' : '🔁';
       html += '<div class="zm-modal">' +
         '<div class="zm-modal-head">' +
           '<button id="zm-close-full" class="zm-pill">⌄ Minimizar</button>' +
@@ -968,10 +1015,16 @@
             '<h2 style="margin-top:16px;font-size:22px;">' + esc(state.currentTrack.title) + '</h2>' +
             '<p style="color:var(--muted);margin-top:4px;">' + esc(state.currentTrack.artist) + '</p>' +
             '<div class="zm-progress-row"><span id="zm-cur-time">' + fmtTime(audio.currentTime) + '</span><input id="zm-seek" type="range" min="0" max="' + Math.floor(audio.duration || 100) + '" value="' + Math.floor(audio.currentTime || 0) + '"><span id="zm-dur-time">' + fmtTime(audio.duration || state.currentTrack.duration) + '</span></div>' +
-            '<div style="display:flex;align-items:center;justify-content:center;gap:20px;">' +
+            '<div style="display:flex;align-items:center;justify-content:center;gap:14px;">' +
+              '<button class="zm-ico-btn zm-mode-btn' + (state.shuffle ? ' on' : '') + '" id="zm-f-shuffle" title="Tocar aleatoriamente" style="font-size:19px;">🔀</button>' +
               '<button class="zm-ico-btn" id="zm-f-prev" style="font-size:22px;">⏮</button>' +
               '<button class="zm-play-circle zm-play-toggle" id="zm-f-play" style="width:54px;height:54px;font-size:20px;">' + (state.playing ? '❚❚' : '▶') + '</button>' +
               '<button class="zm-ico-btn" id="zm-f-next" style="font-size:22px;">⏭</button>' +
+              '<button class="zm-ico-btn zm-mode-btn' + (state.repeatMode !== 'off' ? ' on' : '') + '" id="zm-f-repeat" title="' + esc(repLabel) + '" style="font-size:19px;">' + repIcon + '</button>' +
+            '</div>' +
+            '<div style="display:flex;justify-content:center;gap:10px;margin-top:10px;">' +
+              '<button class="zm-pill' + (state.shuffle ? ' zm-pill-on' : '') + '" id="zm-f-shuffle-pill" type="button">🔀 ' + (state.shuffle ? 'Aleatório: Ligado' : 'Aleatório: Off') + '</button>' +
+              '<button class="zm-pill' + (state.repeatMode !== 'off' ? ' zm-pill-on' : '') + '" id="zm-f-repeat-pill" type="button">' + repIcon + ' ' + esc(repLabel) + '</button>' +
             '</div>' +
           '</div>' +
           '<div class="zm-lyrics-box" id="zm-lyrics-box">' + lyrHtml + '</div>' +
@@ -1177,11 +1230,19 @@
     });
     ['zm-next', 'zm-f-next'].forEach(function (id) {
       var b = document.getElementById(id);
-      if (b) b.onclick = playNext;
+      if (b) b.onclick = function () { playNext(false); };
     });
     ['zm-prev', 'zm-f-prev'].forEach(function (id) {
       var b = document.getElementById(id);
       if (b) b.onclick = playPrev;
+    });
+    ['zm-shuffle', 'zm-f-shuffle', 'zm-f-shuffle-pill'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.onclick = toggleShuffle;
+    });
+    ['zm-repeat', 'zm-f-repeat', 'zm-f-repeat-pill'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.onclick = cycleRepeat;
     });
 
     var seek = document.getElementById('zm-seek');
