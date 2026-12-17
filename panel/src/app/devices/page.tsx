@@ -660,11 +660,10 @@ export default function DevicesPage() {
                             {/* Bloquear / Desbloquear */}
                             <button
                               onClick={() => handleToggleBlock(dev.mac)}
-                              className={`p-1.5 rounded-md border text-[11px] transition ${
-                                dev.status === "blocked"
+                              className={`p-1.5 rounded-md border text-[11px] transition ${dev.status === "blocked"
                                   ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20"
                                   : "bg-rose-500/10 text-rose-400 border-rose-500/20 hover:bg-rose-500/20"
-                              }`}
+                                }`}
                               title={dev.status === "blocked" ? "Desbloquear" : "Bloquear"}
                             >
                               <ShieldAlert className="w-3.5 h-3.5" />
@@ -726,22 +725,20 @@ export default function DevicesPage() {
                     <button
                       type="button"
                       onClick={() => setAppModeInput("iptv")}
-                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
-                        appModeInput === "iptv"
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${appModeInput === "iptv"
                           ? "bg-emerald-500/15 border-emerald-500 text-emerald-300"
                           : "bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white"
-                      }`}
+                        }`}
                     >
                       📺 IPTV (Play / Plus / Flix)
                     </button>
                     <button
                       type="button"
                       onClick={() => setAppModeInput("music")}
-                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
-                        appModeInput === "music"
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${appModeInput === "music"
                           ? "bg-cyan-500/15 border-cyan-500 text-cyan-300"
                           : "bg-zinc-900 border-zinc-700 text-zinc-400 hover:text-white"
-                      }`}
+                        }`}
                     >
                       🎵 Zyveron Music (Sem Lista)
                     </button>
@@ -781,90 +778,90 @@ export default function DevicesPage() {
 
                 {appModeInput === "music" ? (
                   <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 text-xs">
-                    🎵 <strong>Modo Zyveron Music:</strong> Liberação direta por <strong>MAC + Device Key</strong> para o APK e Site PWA (<span className="font-mono">music.loja-am.top</span>), sem necessidade de servidor ou lista Xtream.
+                    🎵 <strong>Modo Zyveron Music:</strong> Liberação direta por <strong>MAC + Device Key</strong> para o Site PWA (<span className="font-mono">music.loja-am.top</span>), sem necessidade de servidor ou lista Xtream.
                   </div>
                 ) : (
                   <>
-                {servers.length === 0 ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-                    ⚠️ <strong>Nenhum Servidor/DNS cadastrado:</strong> Acesse o menu <strong>Servidores & DNS</strong> para adicionar sua URL Xtream antes de ativar novos aparelhos.
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-zinc-300 font-medium mb-1">
-                      Servidor / DNS Alvo *
-                    </label>
-                    <select
-                      value={serverIdInput}
-                      onChange={(e) => handleServerChange(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
-                    >
-                      {servers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                    {servers.length === 0 ? (
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+                        ⚠️ <strong>Nenhum Servidor/DNS cadastrado:</strong> Acesse o menu <strong>Servidores & DNS</strong> para adicionar sua URL Xtream antes de ativar novos aparelhos.
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-zinc-300 font-medium mb-1">
+                          Servidor / DNS Alvo *
+                        </label>
+                        <select
+                          value={serverIdInput}
+                          onChange={(e) => handleServerChange(e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
+                        >
+                          {servers.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
-                {(() => {
-                  const s = servers.find((srv) => srv.id === (serverIdInput || servers[0]?.id));
-                  if (!s) return null;
-                  return (
-                    <div>
-                      <label className="block text-zinc-300 font-medium mb-1">
-                        DNS do Aparelho (Rota de Conexão) *
-                      </label>
-                      <select
-                        value={serverDnsInput || s.activeDns}
-                        onChange={(e) => setServerDnsInput(e.target.value)}
-                        className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value={s.activeDns}>
-                          DNS Principal: {s.activeDns}
-                        </option>
-                        {s.fallbackDns && s.fallbackDns.map((fb, idx) => (
-                          <option key={idx} value={fb}>
-                            DNS Contingência {idx + 1}: {fb}
-                          </option>
-                        ))}
-                      </select>
-                      <p className="text-[10px] text-zinc-400 mt-1">
-                        O aparelho pode ser configurado com o DNS Principal ou uma das Contingências.
-                      </p>
+                    {(() => {
+                      const s = servers.find((srv) => srv.id === (serverIdInput || servers[0]?.id));
+                      if (!s) return null;
+                      return (
+                        <div>
+                          <label className="block text-zinc-300 font-medium mb-1">
+                            DNS do Aparelho (Rota de Conexão) *
+                          </label>
+                          <select
+                            value={serverDnsInput || s.activeDns}
+                            onChange={(e) => setServerDnsInput(e.target.value)}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value={s.activeDns}>
+                              DNS Principal: {s.activeDns}
+                            </option>
+                            {s.fallbackDns && s.fallbackDns.map((fb, idx) => (
+                              <option key={idx} value={fb}>
+                                DNS Contingência {idx + 1}: {fb}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[10px] text-zinc-400 mt-1">
+                            O aparelho pode ser configurado com o DNS Principal ou uma das Contingências.
+                          </p>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-zinc-300 font-medium mb-1">
+                          Usuário da Lista (Xtream) *
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="usuario_iptv"
+                          value={usernameInput}
+                          onChange={(e) => setUsernameInput(e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-zinc-300 font-medium mb-1">
+                          Senha da Lista (Xtream) *
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="••••••••"
+                          value={passwordInput}
+                          onChange={(e) => setPasswordInput(e.target.value)}
+                          className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
+                          required
+                        />
+                      </div>
                     </div>
-                  );
-                })()}
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-zinc-300 font-medium mb-1">
-                      Usuário da Lista (Xtream) *
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="usuario_iptv"
-                      value={usernameInput}
-                      onChange={(e) => setUsernameInput(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-zinc-300 font-medium mb-1">
-                      Senha da Lista (Xtream) *
-                    </label>
-                    <input
-                      type="password"
-                      placeholder="••••••••"
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-emerald-500"
-                      required
-                    />
-                  </div>
-                </div>
                   </>
                 )}
 
@@ -900,98 +897,98 @@ export default function DevicesPage() {
 
                 {/* Seção Opcional: Lista 2 de Servidor */}
                 {appModeInput === "iptv" && (
-                <div className="pt-2 border-t border-zinc-800">
-                  <label className="flex items-center gap-2 cursor-pointer text-sky-400 font-semibold text-xs select-none">
-                    <input
-                      type="checkbox"
-                      checked={enableSecondList}
-                      onChange={(e) => {
-                        setEnableSecondList(e.target.checked);
-                        if (e.target.checked && servers.length > 0) {
-                          const targetSrv = servers.find((srv) => srv.id === serverId2Input) || servers[1] || servers[0];
-                          if (!serverId2Input) setServerId2Input(targetSrv.id);
-                          if (!serverDns2Input) setServerDns2Input(targetSrv.activeDns);
-                        }
-                      }}
-                      className="rounded bg-zinc-900 border-zinc-700 text-sky-500 focus:ring-0"
-                    />
-                    <span>+ Adicionar 2ª Lista de Servidor no mesmo aparelho (Opcional)</span>
-                  </label>
+                  <div className="pt-2 border-t border-zinc-800">
+                    <label className="flex items-center gap-2 cursor-pointer text-sky-400 font-semibold text-xs select-none">
+                      <input
+                        type="checkbox"
+                        checked={enableSecondList}
+                        onChange={(e) => {
+                          setEnableSecondList(e.target.checked);
+                          if (e.target.checked && servers.length > 0) {
+                            const targetSrv = servers.find((srv) => srv.id === serverId2Input) || servers[1] || servers[0];
+                            if (!serverId2Input) setServerId2Input(targetSrv.id);
+                            if (!serverDns2Input) setServerDns2Input(targetSrv.activeDns);
+                          }
+                        }}
+                        className="rounded bg-zinc-900 border-zinc-700 text-sky-500 focus:ring-0"
+                      />
+                      <span>+ Adicionar 2ª Lista de Servidor no mesmo aparelho (Opcional)</span>
+                    </label>
 
-                  {enableSecondList && (
-                    <div className="mt-3 p-3 bg-zinc-950/60 border border-sky-500/20 rounded-xl space-y-3">
-                      <div>
-                        <label className="block text-zinc-300 font-medium mb-1">
-                          Servidor / DNS da Lista 2
-                        </label>
-                        <select
-                          value={serverId2Input || servers[0]?.id || ""}
-                          onChange={(e) => handleServer2Change(e.target.value)}
-                          className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
-                        >
-                          {servers.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    {enableSecondList && (
+                      <div className="mt-3 p-3 bg-zinc-950/60 border border-sky-500/20 rounded-xl space-y-3">
+                        <div>
+                          <label className="block text-zinc-300 font-medium mb-1">
+                            Servidor / DNS da Lista 2
+                          </label>
+                          <select
+                            value={serverId2Input || servers[0]?.id || ""}
+                            onChange={(e) => handleServer2Change(e.target.value)}
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                          >
+                            {servers.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                      {(() => {
-                        const s = servers.find((srv) => srv.id === (serverId2Input || servers[0]?.id));
-                        if (!s) return null;
-                        return (
+                        {(() => {
+                          const s = servers.find((srv) => srv.id === (serverId2Input || servers[0]?.id));
+                          if (!s) return null;
+                          return (
+                            <div>
+                              <label className="block text-zinc-300 font-medium mb-1">
+                                DNS da Lista 2 (Rota de Conexão)
+                              </label>
+                              <select
+                                value={serverDns2Input || s.activeDns}
+                                onChange={(e) => setServerDns2Input(e.target.value)}
+                                className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-sky-500"
+                              >
+                                <option value={s.activeDns}>
+                                  DNS Principal: {s.activeDns}
+                                </option>
+                                {s.fallbackDns && s.fallbackDns.map((fb, idx) => (
+                                  <option key={idx} value={fb}>
+                                    DNS Contingência {idx + 1}: {fb}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="block text-zinc-300 font-medium mb-1">
-                              DNS da Lista 2 (Rota de Conexão)
+                              Usuário (Lista 2)
                             </label>
-                            <select
-                              value={serverDns2Input || s.activeDns}
-                              onChange={(e) => setServerDns2Input(e.target.value)}
-                              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-sky-500"
-                            >
-                              <option value={s.activeDns}>
-                                DNS Principal: {s.activeDns}
-                              </option>
-                              {s.fallbackDns && s.fallbackDns.map((fb, idx) => (
-                                <option key={idx} value={fb}>
-                                  DNS Contingência {idx + 1}: {fb}
-                                </option>
-                              ))}
-                            </select>
+                            <input
+                              type="text"
+                              placeholder="usuario2"
+                              value={username2Input}
+                              onChange={(e) => setUsername2Input(e.target.value)}
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                            />
                           </div>
-                        );
-                      })()}
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-zinc-300 font-medium mb-1">
-                            Usuário (Lista 2)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="usuario2"
-                            value={username2Input}
-                            onChange={(e) => setUsername2Input(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-zinc-300 font-medium mb-1">
-                            Senha (Lista 2)
-                          </label>
-                          <input
-                            type="password"
-                            placeholder="••••••••"
-                            value={password2Input}
-                            onChange={(e) => setPassword2Input(e.target.value)}
-                            className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
-                          />
+                          <div>
+                            <label className="block text-zinc-300 font-medium mb-1">
+                              Senha (Lista 2)
+                            </label>
+                            <input
+                              type="password"
+                              placeholder="••••••••"
+                              value={password2Input}
+                              onChange={(e) => setPassword2Input(e.target.value)}
+                              className="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
                 )}
 
                 <div className="pt-3 border-t border-zinc-800 flex items-center justify-between shrink-0 bg-[#0f1722]">

@@ -133,6 +133,11 @@
     genreTitle: '',
     genreTracks: [],
     ytVideos: [],
+    radios: [],
+    radioTag: '',
+    radioQuery: '',
+    artistData: null,
+    albumData: null,
     favorites: loadJson('zm_favorites', []),
     playlists: loadJson('zm_playlists', [{ id: 'pl-1', name: 'Minhas Favoritas', tracks: [] }]),
     activePlaylistId: null,
@@ -315,7 +320,76 @@
     });
   }
 
+  function tryClientDirectAudio(track, videoId) {
+    var cleanTitle = String(track.title || '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').trim();
+    var audiusUrl = 'https://discoveryprovider.audius.co/v1/tracks/search?limit=6&query=' + encodeURIComponent((track.artist || '') + ' ' + cleanTitle);
+    return fetch(audiusUrl).then(function (r) { return r.json(); }).then(function (d) {
+      var rows = (d && d.data) || [];
+      for (var i = 0; i < rows.length; i++) {
+        var it = rows[i];
+        if (!it || !it.is_streamable || !it.stream || !it.stream.url) continue;
+        if (track.duration > 0 && it.duration > 0 && Math.abs(it.duration - track.duration) > 35) continue;
+        var hay = ((it.title || '') + ' ' + ((it.user && it.user.name) || '')).toLowerCase();
+        var tWord = cleanTitle.toLowerCase().split(/\s+/).filter(function (w) { return w.length >= 3; })[0];
+        if (tWord && hay.indexOf(tWord) >= 0) return it.stream.url;
+      }
+      throw new Error('no-audius');
+    }).catch(function () {
+      if (!videoId) return '';
+      var hosts = ['https://api.piped.private.coffee/streams/', 'https://pipedapi.adminforge.de/streams/'];
+      function tryHost(idx) {
+        if (idx >= hosts.length) return Promise.resolve('');
+        return fetch(hosts[idx] + encodeURIComponent(videoId)).then(function (r) { return r.json(); }).then(function (d) {
+          var list = (d && d.audioStreams) || [];
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].url) return list[i].url;
+          }
+          return tryHost(idx + 1);
+        }).catch(function () { return tryHost(idx + 1); });
+      }
+      return tryHost(0);
+    });
+  }
+
+  function playAudioDirectUrl(url, track) {
+    stopYtAudio();
+    audio.src = url;
+    audio.play().catch(function () {});
+    state.playing = true;
+    updateBrowserMediaSession(track);
+    render();
+  }
+
+  function playRadio(station) {
+    stopYtAudio();
+    state.queue = [];
+    state.queueIdx = -1;
+    state.lyrics = [];
+    state.plainLyrics = '';
+    state.activeLyricIdx = -1;
+    var track = {
+      id: 'rad_' + station.id,
+      title: station.name,
+      artist: (station.state ? station.state + ' • ' : '') + 'Rádio Ao Vivo',
+      album: station.tags || 'Rádio Online',
+      cover: station.favicon || '/assets/icon.svg',
+      duration: 0,
+      isRadio: true,
+      streamUrl: '/api/music.php?action=radio_stream&url=' + encodeURIComponent(station.streamUrl)
+    };
+    state.currentTrack = track;
+    audio.src = track.streamUrl;
+    audio.play().catch(function () {});
+    state.playing = true;
+    updateBrowserMediaSession(track);
+    render();
+  }
+
   function playTrack(track, list) {
+    if (track && track.isRadio && track.streamUrl) {
+      playAudioDirectUrl(track.streamUrl, track);
+      return;
+    }
     if (Array.isArray(list) && list.length) {
       state.queue = list;
       state.queueIdx = list.findIndex(function (t) { return t.id === track.id; });
@@ -334,28 +408,26 @@
     offlineCheck.then(function (resp) {
       if (resp) {
         return resp.blob().then(function (b) {
-          stopYtAudio();
-          audio.src = URL.createObjectURL(b);
-          audio.play().catch(function () {});
-          state.playing = true;
-          updateBrowserMediaSession(track);
-          render();
+          playAudioDirectUrl(URL.createObjectURL(b), track);
         });
       }
       return api('/api/music.php?action=resolve&title=' + encodeURIComponent(track.title) + '&artist=' + encodeURIComponent(track.artist) + '&duration=' + encodeURIComponent(track.duration || 0))
         .then(function (d) {
           if (!state.currentTrack || state.currentTrack.id !== track.id) return;
-          updateBrowserMediaSession(track);
           if (d.hasStream && d.streamUrl) {
-            stopYtAudio();
-            audio.src = d.streamUrl;
-            audio.play().catch(function () {});
-            state.playing = true;
-            render();
-          } else if (d.videoId) {
-            playViaYtAudio(d.videoId);
-            render();
+            playAudioDirectUrl(d.streamUrl, track);
+            return;
           }
+          return tryClientDirectAudio(track, d.videoId).then(function (clientUrl) {
+            if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+            if (clientUrl) {
+              playAudioDirectUrl(clientUrl, track);
+            } else if (d.videoId) {
+              updateBrowserMediaSession(track);
+              playViaYtAudio(d.videoId);
+              render();
+            }
+          });
         })
         .catch(function () {});
     });
@@ -384,9 +456,20 @@
     playTrack(state.queue[prev]);
   }
 
-  audio.addEventListener('ended', playNext);
-  audio.addEventListener('play', function () { state.playing = true; updateMiniState(); });
-  audio.addEventListener('pause', function () { state.playing = false; updateMiniState(); });
+  audio.addEventListener('ended', function () {
+    if (state.currentTrack && state.currentTrack.isRadio) return;
+    playNext();
+  });
+  audio.addEventListener('play', function () {
+    state.playing = true;
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    updateMiniState();
+  });
+  audio.addEventListener('pause', function () {
+    state.playing = false;
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    updateMiniState();
+  });
   audio.addEventListener('error', function () {
     state.playing = false;
     updateMiniState();
@@ -401,6 +484,7 @@
         album: track.album || 'Zyveron Music',
         artwork: track.cover ? [{ src: track.cover, sizes: '512x512', type: 'image/jpeg' }] : []
       });
+      navigator.mediaSession.playbackState = 'playing';
       navigator.mediaSession.setActionHandler('play', function () { audio.play().catch(function () {}); });
       navigator.mediaSession.setActionHandler('pause', function () { audio.pause(); });
       navigator.mediaSession.setActionHandler('nexttrack', playNext);
@@ -472,6 +556,38 @@
     api('/api/music.php?action=home').then(function (d) {
       state.homeData = d;
       if (!state.ytVideos.length && d.youtubeFeatured) state.ytVideos = d.youtubeFeatured;
+      render();
+    }).catch(function () {});
+  }
+
+  function openArtist(id) {
+    state.tab = 'artist';
+    state.artistData = null;
+    render();
+    api('/api/music.php?action=artist&id=' + encodeURIComponent(id)).then(function (d) {
+      state.artistData = d;
+      render();
+    }).catch(function () {});
+  }
+
+  function openAlbum(id) {
+    state.tab = 'album';
+    state.albumData = null;
+    render();
+    api('/api/music.php?action=album&id=' + encodeURIComponent(id)).then(function (d) {
+      state.albumData = d;
+      render();
+    }).catch(function () {});
+  }
+
+  function loadRadios(tag, q) {
+    state.radioTag = tag || '';
+    state.radioQuery = q || '';
+    state.radios = [];
+    render();
+    var url = '/api/music.php?action=radios&tag=' + encodeURIComponent(state.radioTag) + '&q=' + encodeURIComponent(state.radioQuery);
+    api(url).then(function (d) {
+      state.radios = d.radios || [];
       render();
     }).catch(function () {});
   }
@@ -549,6 +665,27 @@
     }).join('') + '</div>';
   }
 
+  function artistsRowHtml(artists) {
+    if (!artists || !artists.length) return '';
+    return '<div class="zm-hscroll">' + artists.map(function (a) {
+      return '<button class="zm-artist-card" data-artist-id="' + esc(a.id) + '">' +
+        '<img src="' + esc(a.picture || '/assets/icon.svg') + '" alt="">' +
+        '<strong>' + esc(a.name) + '</strong>' +
+      '</button>';
+    }).join('') + '</div>';
+  }
+
+  function albumsGridHtml(albums) {
+    if (!albums || !albums.length) return '';
+    return '<div class="zm-albums-grid">' + albums.map(function (al) {
+      return '<button class="zm-album-card" data-album-id="' + esc(al.id) + '">' +
+        '<img src="' + esc(al.cover || '/assets/icon.svg') + '" alt="">' +
+        '<strong>' + esc(al.title) + '</strong>' +
+        '<small>' + esc(al.artist || al.releaseDate || '') + '</small>' +
+      '</button>';
+    }).join('') + '</div>';
+  }
+
   function videoGridHtml(videos) {
     if (!videos || !videos.length) return '<p style="color:var(--muted);font-size:13px;">Carregando vídeos...</p>';
     return '<div class="zm-videos">' + videos.map(function (v) {
@@ -596,6 +733,12 @@
             '</button>';
           }).join('') + '</div>' +
         '</section>' +
+        ((h.topArtists && h.topArtists.length) ? (
+          '<section>' +
+            '<div class="zm-sec-head" style="margin-bottom:12px;"><h2>🎤 Artistas & Discografias</h2></div>' +
+            artistsRowHtml(h.topArtists) +
+          '</section>'
+        ) : '') +
         '<section>' +
           '<div class="zm-sec-head" style="margin-bottom:12px;"><h2>🔥 Músicas em Alta no Brasil</h2></div>' +
           trackListHtml(h.trending || [], 'trending') +
@@ -614,6 +757,64 @@
 
     if (state.tab === 'youtube') {
       return '<div class="zm-sec-head"><h2>▶ Vídeos do YouTube (Sem Anúncios)</h2></div>' + videoGridHtml(state.ytVideos);
+    }
+
+    if (state.tab === 'radios') {
+      var tags = [
+        ['', 'Todas BR'],
+        ['sertanejo', 'Sertanejo'],
+        ['pop', 'Pop'],
+        ['rock', 'Rock'],
+        ['flashback', 'Flashback'],
+        ['gospel', 'Gospel'],
+        ['samba', 'Pagode/Samba'],
+        ['news', 'Notícias']
+      ];
+      return '<div class="zm-sec-head"><h2>📻 Rádios Online (Brasil)</h2></div>' +
+        '<div class="zm-pl-bar">' + tags.map(function (tg) {
+          return '<button class="zm-pl-chip' + (state.radioTag === tg[0] ? ' active' : '') + '" data-rtag="' + esc(tg[0]) + '">' + esc(tg[1]) + '</button>';
+        }).join('') + '</div>' +
+        '<form id="zm-radio-form" class="zm-inline-form">' +
+          '<input id="zm-radio-q" placeholder="Buscar rádio (ex: Antena 1, Jovem Pan, Nativa)..." value="' + esc(state.radioQuery) + '">' +
+          '<button type="submit" class="zm-cta">Buscar Rádio</button>' +
+        '</form>' +
+        (state.radios.length
+          ? '<div class="zm-tracks">' + state.radios.map(function (r, idx) {
+              var playingRad = state.currentTrack && state.currentTrack.id === ('rad_' + r.id) ? ' playing' : '';
+              return '<button class="zm-radio-card' + playingRad + '" data-ridx="' + idx + '">' +
+                '<img src="' + esc(r.favicon || '/assets/icon.svg') + '" onerror="this.src=\'/assets/icon.svg\'" alt="">' +
+                '<div style="min-width:0;flex:1;"><strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(r.name) + '</strong>' +
+                '<small style="color:var(--muted);font-size:11.5px;">' + esc((r.state ? r.state + ' • ' : '') + (r.codec || 'MP3') + (r.bitrate ? ' ' + r.bitrate + 'kbps' : '')) + '</small></div>' +
+                '<span class="zm-live-badge">AO VIVO</span>' +
+              '</button>';
+            }).join('') + '</div>'
+          : '<p style="color:var(--muted);">Carregando estações de rádio...</p>');
+    }
+
+    if (state.tab === 'artist') {
+      if (!state.artistData) return '<p style="color:var(--muted);">Carregando discografia...</p>';
+      var art = state.artistData.artist || {};
+      return '<div class="zm-sec-head"><h2>🎤 ' + esc(art.name || 'Artista') + '</h2><button class="zm-link-btn" data-go="home">‹ Voltar</button></div>' +
+        '<div style="display:flex;align-items:center;gap:14px;">' +
+          '<img src="' + esc(art.picture || '/assets/icon.svg') + '" style="width:76px;height:76px;border-radius:999px;object-fit:cover;border:2px solid var(--accent-bright);">' +
+          '<div><strong style="font-size:18px;">' + esc(art.name) + '</strong><br><small style="color:var(--muted);">Discografia & Principais Faixas</small></div>' +
+        '</div>' +
+        '<h3 style="font-size:14px;color:var(--accent-bright);">Mais Tocadas</h3>' +
+        trackListHtml(state.artistData.topTracks || [], 'artistTracks') +
+        ((state.artistData.albums && state.artistData.albums.length)
+          ? '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:10px;">Álbuns e Singles</h3>' + albumsGridHtml(state.artistData.albums)
+          : '');
+    }
+
+    if (state.tab === 'album') {
+      if (!state.albumData) return '<p style="color:var(--muted);">Carregando álbum...</p>';
+      var alb = state.albumData.album || {};
+      return '<div class="zm-sec-head"><h2>💿 ' + esc(alb.title || 'Álbum') + '</h2><button class="zm-link-btn" data-go="home">‹ Voltar</button></div>' +
+        '<div style="display:flex;align-items:center;gap:14px;">' +
+          '<img src="' + esc(alb.cover || '/assets/icon.svg') + '" style="width:84px;height:84px;border-radius:14px;object-fit:cover;">' +
+          '<div><strong style="font-size:17px;">' + esc(alb.title) + '</strong><br><small style="color:var(--muted);">' + esc((alb.artist || '') + (alb.releaseDate ? ' • ' + alb.releaseDate : '')) + '</small></div>' +
+        '</div>' +
+        trackListHtml(state.albumData.tracks || [], 'albumTracks');
     }
 
     if (state.tab === 'playlists') {
@@ -653,7 +854,13 @@
     if (state.tab === 'search') {
       if (!state.searchResults) return '<p style="color:var(--muted);">Buscando por "' + esc(state.searchQuery) + '"...</p>';
       return '<div class="zm-sec-head"><h2>🔍 Resultados para "' + esc(state.searchQuery) + '"</h2></div>' +
-        '<h3 style="font-size:14px;color:var(--accent-bright);">Músicas</h3>' +
+        ((state.searchResults.artists && state.searchResults.artists.length)
+          ? '<h3 style="font-size:14px;color:var(--accent-bright);">Artistas</h3>' + artistsRowHtml(state.searchResults.artists)
+          : '') +
+        ((state.searchResults.albums && state.searchResults.albums.length)
+          ? '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:8px;">Álbuns</h3>' + albumsGridHtml(state.searchResults.albums)
+          : '') +
+        '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:8px;">Músicas</h3>' +
         trackListHtml(state.searchResults.tracks || [], 'search') +
         '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:12px;">Vídeos do YouTube</h3>' +
         videoGridHtml(state.searchResults.videos || []);
@@ -666,8 +873,7 @@
           '<div><small style="color:var(--muted);">MAC do Aparelho:</small><br><strong>' + esc(identity.mac) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Device Key:</small><br><strong>' + esc(identity.deviceKey) + '</strong></div>' +
           '<div><small style="color:var(--muted);">Validade no Painel:</small><br><strong>' + esc(exp) + '</strong></div>' +
-          '<button id="zm-cfg-install" class="zm-cta-sec" style="width:100%;justify-content:center;">📲 Criar Atalho no Celular (Android e iPhone)</button>' +
-          '<a href="/zyveron-music.apk" download class="zm-btn-primary" style="text-align:center;text-decoration:none;display:block;">📱 Baixar APK (Apenas Android)</a>' +
+          '<button id="zm-cfg-install" class="zm-btn-primary">📲 Criar Atalho no Celular (Android e iPhone)</button>' +
           '<button id="zm-logout" class="zm-btn-primary" style="background:rgba(244,63,94,0.2);border:1px solid rgba(244,63,94,0.4);">Trocar MAC / Chave</button>' +
         '</div>';
     }
@@ -685,6 +891,7 @@
     var navItems = [
       ['home', '🏠 Início'],
       ['music', '🎵 Músicas'],
+      ['radios', '📻 Rádios'],
       ['youtube', '▶ YouTube'],
       ['playlists', '☰ Minhas Listas'],
       ['favorites', '♥ Favoritos'],
@@ -696,7 +903,7 @@
       '<aside class="zm-sidebar">' +
         '<div class="zm-brand-row"><img src="/assets/icon.svg" alt=""><div class="zm-brand-title">Zyveron <span>Music</span></div></div>' +
         navItems.map(function (n, idx) {
-          var sep = idx === 6 ? '<div class="zm-nav-sep"></div>' : '';
+          var sep = idx === 7 ? '<div class="zm-nav-sep"></div>' : '';
           return sep + '<button class="zm-nav-btn' + (state.tab === n[0] ? ' active' : '') + '" data-go="' + n[0] + '">' + n[1] + '</button>';
         }).join('') +
       '</aside>' +
@@ -735,7 +942,7 @@
     }
 
     html += '<nav class="zm-bottom-nav">' +
-      [['home', '🏠', 'Início'], ['music', '🎵', 'Músicas'], ['youtube', '▶', 'YouTube'], ['playlists', '☰', 'Listas'], ['offline', '✈', 'Offline']].map(function (b) {
+      [['home', '🏠', 'Início'], ['music', '🎵', 'Músicas'], ['radios', '📻', 'Rádios'], ['youtube', '▶', 'YouTube'], ['playlists', '☰', 'Listas'], ['offline', '✈', 'Offline']].map(function (b) {
         return '<button class="zm-bnav-btn' + (state.tab === b[0] ? ' active' : '') + '" data-go="' + b[0] + '"><span>' + b[1] + '</span><span>' + b[2] + '</span></button>';
       }).join('') +
     '</nav>';
@@ -773,13 +980,17 @@
     }
 
     if (state.ytModalVideo) {
-      html += '<div class="zm-modal">' +
+      var isLand = window.innerWidth > window.innerHeight && window.innerWidth <= 1024;
+      html += '<div id="zm-yt-modal" class="zm-modal zm-yt-modal' + (isLand ? ' is-landscape' : '') + '">' +
         '<div class="zm-modal-head">' +
-          '<strong style="font-size:14px;">' + esc(state.ytModalVideo.title) + '</strong>' +
-          '<button id="zm-close-yt" class="zm-pill">✕ Fechar</button>' +
+          '<strong style="font-size:13px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(state.ytModalVideo.title) + '</strong>' +
+          '<div style="display:flex;gap:8px;">' +
+            '<button id="zm-full-yt" class="zm-pill">⛶ Tela Cheia</button>' +
+            '<button id="zm-close-yt" class="zm-pill">✕ Fechar</button>' +
+          '</div>' +
         '</div>' +
         '<div class="zm-yt-modal-box">' +
-          '<iframe class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
+          '<iframe id="zm-yt-iframe" class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0&playsinline=0" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
         '</div>' +
       '</div>';
     }
@@ -809,15 +1020,53 @@
     }
     if (name === 'favorites') return state.favorites;
     if (name === 'offline') return state.offlineMeta;
+    if (name === 'artistTracks') return (state.artistData && state.artistData.topTracks) || [];
+    if (name === 'albumTracks') return (state.albumData && state.albumData.tracks) || [];
     if (name === 'search') return (state.searchResults && state.searchResults.tracks) || [];
     return [];
   }
+
+  function syncYtOrientation() {
+    var modal = document.getElementById('zm-yt-modal');
+    if (!modal) return;
+    var isLand = window.innerWidth > window.innerHeight && window.innerWidth <= 1024;
+    modal.classList.toggle('is-landscape', isLand);
+  }
+  window.addEventListener('resize', syncYtOrientation);
+  window.addEventListener('orientationchange', function () { setTimeout(syncYtOrientation, 120); });
 
   function bindEvents() {
     document.querySelectorAll('[data-go]').forEach(function (el) {
       el.onclick = function () {
         state.tab = el.getAttribute('data-go');
+        if (state.tab === 'radios' && !state.radios.length) {
+          loadRadios('', '');
+          return;
+        }
         render();
+      };
+    });
+
+    document.querySelectorAll('[data-artist-id]').forEach(function (el) {
+      el.onclick = function () { openArtist(el.getAttribute('data-artist-id')); };
+    });
+    document.querySelectorAll('[data-album-id]').forEach(function (el) {
+      el.onclick = function () { openAlbum(el.getAttribute('data-album-id')); };
+    });
+    document.querySelectorAll('[data-rtag]').forEach(function (el) {
+      el.onclick = function () { loadRadios(el.getAttribute('data-rtag'), state.radioQuery); };
+    });
+    var radForm = document.getElementById('zm-radio-form');
+    if (radForm) {
+      radForm.onsubmit = function (e) {
+        e.preventDefault();
+        loadRadios(state.radioTag, document.getElementById('zm-radio-q').value);
+      };
+    }
+    document.querySelectorAll('[data-ridx]').forEach(function (el) {
+      el.onclick = function () {
+        var r = state.radios[parseInt(el.getAttribute('data-ridx'), 10)];
+        if (r) playRadio(r);
       };
     });
 
@@ -947,8 +1196,32 @@
     var dlFull = document.getElementById('zm-full-dl');
     if (dlFull && state.currentTrack) dlFull.onclick = function () { saveOffline(state.currentTrack); };
 
+    var fullYt = document.getElementById('zm-full-yt');
+    if (fullYt) {
+      fullYt.onclick = function () {
+        var modal = document.getElementById('zm-yt-modal');
+        var frame = document.getElementById('zm-yt-iframe');
+        var target = frame || modal;
+        if (target && target.requestFullscreen) {
+          target.requestFullscreen().then(function () {
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape').catch(function () {});
+            }
+          }).catch(function () {});
+        } else if (modal) {
+          modal.classList.toggle('is-landscape');
+        }
+      };
+    }
+
     var closeYt = document.getElementById('zm-close-yt');
-    if (closeYt) closeYt.onclick = function () { state.ytModalVideo = null; render(); };
+    if (closeYt) closeYt.onclick = function () {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(function () {});
+      }
+      state.ytModalVideo = null;
+      render();
+    };
 
     var logout = document.getElementById('zm-logout');
     if (logout) {
