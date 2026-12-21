@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "2.9.9",
+  "versionCode": 25,
+  "versionName": "2.9.10",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-  "releaseNotes": "Versão 2.9.9: Correção definitiva de reprodução em Canais Ao Vivo, Filmes e Séries (preservação da URL completa do stream).",
+  "releaseNotes": "Versão 2.9.10: Fallback automático de extensões VOD (.mp4/.mkv/.avi) e protocolo (HTTPS/HTTP), seek sincronizado e compatibilidade TLS 1.2.",
   "isMandatory": false
 }

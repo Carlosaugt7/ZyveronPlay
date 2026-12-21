@@ -59,6 +59,7 @@ class ZyveronPlayerManager(private val context: Context) {
 
     private var currentStreamUrl: String? = null
     private var currentStreamTitle: String = ""
+    private var currentIsLiveStream: Boolean = true
     private var streamCandidates: List<String> = emptyList()
     private var currentCandidateIndex: Int = 0
     private var reconnectAttempts = 0
@@ -161,8 +162,10 @@ class ZyveronPlayerManager(private val context: Context) {
                     Log.d("ZyveronPlayer", "Reprodução pronta e estável: $currentStreamTitle")
                 }
                 Player.STATE_ENDED -> {
-                    // Ao vivo não deve finalizar; se finalizar tenta recuperar
-                    handlePlaybackError("Fim de transmissão inesperado")
+                    // Apenas canais ao vivo tentam reconectar automaticamente ao finalizar
+                    if (currentIsLiveStream) {
+                        handlePlaybackError("Fim de transmissão inesperado")
+                    }
                 }
                 Player.STATE_IDLE -> {
                     // Estado inativo
@@ -196,7 +199,7 @@ class ZyveronPlayerManager(private val context: Context) {
         if (primary.isBlank()) return candidates
         candidates.add(primary)
 
-        // 1. Alternativas de formato/container no mesmo servidor e porta (.ts <-> .m3u8 e sem extensão)
+        // 1. Alternativas de formato/container no mesmo servidor e porta (.ts <-> .m3u8 e VOD .mp4 <-> .mkv <-> .avi)
         if (primary.contains(".ts", ignoreCase = true)) {
             val m3u8 = primary.replace(".ts", ".m3u8", ignoreCase = true)
             if (!candidates.contains(m3u8)) candidates.add(m3u8)
@@ -207,6 +210,15 @@ class ZyveronPlayerManager(private val context: Context) {
             if (!candidates.contains(ts)) candidates.add(ts)
             val noExt = primary.replace(".m3u8", "", ignoreCase = true)
             if (!candidates.contains(noExt)) candidates.add(noExt)
+        } else if (primary.endsWith(".mp4", ignoreCase = true)) {
+            candidates.add(primary.dropLast(4) + ".mkv")
+            candidates.add(primary.dropLast(4) + ".avi")
+        } else if (primary.endsWith(".mkv", ignoreCase = true)) {
+            candidates.add(primary.dropLast(4) + ".mp4")
+            candidates.add(primary.dropLast(4) + ".avi")
+        } else if (primary.endsWith(".avi", ignoreCase = true)) {
+            candidates.add(primary.dropLast(4) + ".mp4")
+            candidates.add(primary.dropLast(4) + ".mkv")
         }
 
         // 2. Fallback resiliente de protocolo (HTTPS <-> HTTP)
@@ -279,12 +291,13 @@ class ZyveronPlayerManager(private val context: Context) {
         }
     }
 
-    fun playStream(url: String, title: String) {
+    fun playStream(url: String, title: String, isLiveStream: Boolean = true) {
         try {
             reconnectJob?.cancel()
             reconnectAttempts = 0
             currentStreamUrl = url
             currentStreamTitle = title
+            currentIsLiveStream = isLiveStream
 
             streamCandidates = generateStreamCandidates(url)
             currentCandidateIndex = 0

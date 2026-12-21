@@ -1,7 +1,7 @@
 {
-  "versionCode": 55,
-  "versionName": "3.0.25",
+  "versionCode": 56,
+  "versionName": "3.0.26",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-  "releaseNotes": "Versão 3.0.25: Músicas completas multi-fonte sem cair em prévia de 30s e sincronização automática aprimorada para introduções longas e vinhetas no Karaokê.",
+  "releaseNotes": "Versão 3.0.26: Compatibilidade SSL/TLS 1.2 para Android antigo (6.0/7.0) em TV ao Vivo, Filmes, Séries, Músicas e Karaokê, além de fallback automático de rotas de vídeo.",
   "isMandatory": false
 }

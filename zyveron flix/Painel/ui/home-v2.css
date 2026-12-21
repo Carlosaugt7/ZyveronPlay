@@ -12,38 +12,49 @@
 .shell .page-home.home-v2 {
   background: transparent !important;
   min-height: 100%;
+  width: 100%;
+  max-width: 100vw;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  padding: 14px 24px 18px;
   padding: max(12px, env(safe-area-inset-top)) clamp(14px, 2.4vw, 34px) max(18px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: clamp(10px, 1.5vh, 18px);
+}
+.shell .page-home.home-v2 > * + * {
+  margin-top: 12px;
 }
 
 /* Header Superior */
 .zv-topbar {
   display: flex;
   align-items: center;
-  gap: clamp(8px, 1.2vw, 18px);
   flex-wrap: nowrap;
   min-height: 48px;
+  width: 100%;
+}
+.zv-topbar > * + * {
+  margin-left: 12px;
 }
 .zv-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex: none;
+}
+.zv-brand-name {
+  margin-left: 10px;
+  font-size: 1.3rem;
+  font-size: clamp(1.1rem, 1.65vw, 1.5rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  white-space: nowrap;
 }
 .zv-brand img {
   width: 34px;
   height: 34px;
   object-fit: contain;
   filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.45));
-}
-.zv-brand-name {
-  font-size: clamp(1.1rem, 1.65vw, 1.5rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-  white-space: nowrap;
 }
 .zv-brand-name b {
   color: #38bdf8;
@@ -98,13 +109,14 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: clamp(8px, 1.3vw, 20px);
   flex: none;
+}
+.zv-status-cluster > * + * {
+  margin-left: 10px;
 }
 .zv-stat {
   display: flex;
   align-items: center;
-  gap: 8px;
   color: #e2e8f0;
   white-space: nowrap;
   background: transparent;
@@ -112,6 +124,9 @@
   border-radius: 12px;
   padding: 4px 8px;
   min-height: 0;
+}
+.zv-stat-text {
+  margin-left: 7px;
 }
 .zv-stat:focus {
   outline: 2px solid #38bdf8;
@@ -179,6 +194,9 @@
   position: relative;
   border-radius: 20px;
   overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  min-height: 240px;
   min-height: clamp(210px, 34vh, 360px);
   background: linear-gradient(120deg, #1b0d06 0%, #091d42 48%, #07142e 100%);
   border: 1px solid rgba(125, 211, 252, 0.28);
@@ -217,14 +235,20 @@
 .zv-hero-content {
   position: relative;
   z-index: 3;
+  width: 62%;
+  max-width: 690px;
   width: min(62%, 690px);
+  padding: 20px 26px 28px;
   padding: clamp(16px, 2.4vw, 30px) clamp(18px, 2.8vw, 36px) clamp(26px, 3vh, 34px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+}
+.zv-hero-content > * + * {
+  margin-top: 8px;
 }
 .zv-hero-title {
   margin: 0;
+  font-size: 2rem;
   font-size: clamp(1.35rem, 2.85vw, 2.65rem);
   font-weight: 900;
   line-height: 1.04;
@@ -243,6 +267,7 @@
 }
 .zv-hero-synopsis {
   margin: 0;
+  font-size: 0.92rem;
   font-size: clamp(0.78rem, 1.05vw, 0.98rem);
   line-height: 1.38;
   color: #e2e8f0;
@@ -256,8 +281,11 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
   margin-top: 2px;
+}
+.zv-hero-badges > * {
+  margin-right: 7px;
+  margin-bottom: 4px;
 }
 .zv-badge {
   display: inline-flex;
@@ -280,8 +308,10 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
   margin-top: 4px;
+}
+.zv-hero-actions > * + * {
+  margin-left: 10px;
 }
 .zv-btn-watch {
   min-height: 40px;
@@ -324,7 +354,9 @@
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 7px;
+}
+.zv-hero-dots > * + * {
+  margin-left: 7px;
 }
 .zv-hero-dot {
   width: 9px;
@@ -342,17 +374,21 @@
   box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
 }
 
-/* Grid 4x2 dos 8 Cards Temáticos */
+/* Grid 4x2 dos 8 Cards Temáticos (Flexbox compatível com Samsung Tizen / LG / iOS) */
 .zv-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(10px, 1.3vw, 18px);
+  display: flex;
+  flex-wrap: wrap;
+  margin: -6px;
+  width: calc(100% + 12px);
 }
 .zv-cat-card {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  width: calc(25% - 12px);
+  margin: 6px;
+  box-sizing: border-box;
+  min-height: 92px;
   min-height: clamp(82px, 12.2vh, 118px);
   padding: 14px 16px;
   border-radius: 16px;
@@ -389,6 +425,8 @@
 .zv-cat-ico {
   position: relative;
   z-index: 2;
+  width: 46px;
+  height: 46px;
   width: clamp(42px, 3.6vw, 54px);
   height: clamp(42px, 3.6vw, 54px);
   display: inline-flex;
@@ -406,9 +444,11 @@
   z-index: 2;
   flex: 1;
   min-width: 0;
+  margin: 0 10px;
 }
 .zv-cat-copy strong {
   display: block;
+  font-size: 1.1rem;
   font-size: clamp(1rem, 1.3vw, 1.25rem);
   font-weight: 800;
   color: #ffffff;
@@ -418,6 +458,7 @@
 .zv-cat-copy small {
   display: block;
   margin-top: 3px;
+  font-size: 0.78rem;
   font-size: clamp(0.72rem, 0.88vw, 0.84rem);
   color: rgba(241, 245, 249, 0.88);
   font-weight: 500;
@@ -513,8 +554,8 @@
 
 /* Responsividade iPhone / Celulares (Media Station X / Safari) */
 @media (max-width: 960px) {
-  .zv-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .zv-cat-card {
+    width: calc(50% - 12px);
   }
   .zv-topbar {
     flex-wrap: wrap;
@@ -523,6 +564,8 @@
     order: 5;
     flex: 1 0 100%;
     max-width: none;
+    margin-left: 0 !important;
+    margin-top: 8px;
   }
   .zv-hero-content {
     width: 86%;
@@ -533,12 +576,14 @@
   .zv-stat-text small {
     display: none;
   }
-  .zv-status-cluster {
-    gap: 6px;
+  .zv-status-cluster > * + * {
+    margin-left: 5px;
   }
   .zv-stat {
     padding: 3px 5px;
-    gap: 5px;
+  }
+  .zv-stat-text {
+    margin-left: 4px;
   }
   .zv-stat-text strong {
     font-size: 0.78rem;
@@ -564,22 +609,20 @@
   .zv-cat-card {
     min-height: 74px;
     padding: 10px 12px;
-    gap: 9px;
   }
 }
 
 @media (max-width: 380px) {
-  .zv-cards-grid {
-    grid-template-columns: 1fr;
+  .zv-cat-card {
+    width: calc(100% - 12px);
   }
 }
 
-/* Opção 1: Carrossel Hero + Card Vertical Karaokê em Destaque */
+/* Opção 1: Carrossel Hero + Card Vertical Karaokê em Destaque (Flexbox compatível com Samsung Tizen) */
 .zv-hero-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(142px, 13.5vw, 188px);
-  gap: clamp(10px, 1.3vw, 18px);
+  display: flex;
   align-items: stretch;
+  width: 100%;
 }
 .zv-karaoke-hero-card {
   position: relative;
@@ -588,7 +631,9 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 8px;
+  width: 164px;
+  flex: 0 0 164px;
+  margin-left: 14px;
   padding: 16px 12px;
   border-radius: 20px;
   overflow: hidden;
@@ -596,6 +641,9 @@
   background: linear-gradient(155deg, #064e3b 0%, #0d9488 48%, #0284c7 100%);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5), 0 0 26px rgba(20, 184, 166, 0.35);
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.zv-karaoke-hero-card > * + * {
+  margin-top: 8px;
 }
 .zv-karaoke-hero-card::before {
   content: "";
@@ -628,6 +676,7 @@
 .zv-karaoke-hero-card strong {
   position: relative;
   z-index: 2;
+  font-size: 1rem;
   font-size: clamp(0.95rem, 1.15vw, 1.12rem);
   font-weight: 900;
   letter-spacing: 0.03em;
@@ -657,15 +706,22 @@
 }
 @media (max-width: 860px) {
   .zv-hero-row {
-    grid-template-columns: 1fr;
+    flex-direction: column;
   }
   .zv-karaoke-hero-card {
     flex-direction: row;
     justify-content: space-between;
     text-align: left;
+    width: 100%;
+    flex: none;
+    margin-left: 0;
+    margin-top: 12px;
     min-height: 66px;
     padding: 10px 16px;
     border-radius: 16px;
+  }
+  .zv-karaoke-hero-card > * + * {
+    margin-top: 0;
   }
   .zv-karaoke-hero-card .zk-hero-ico {
     width: 40px;

@@ -17,10 +17,12 @@ import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -29,6 +31,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.vortexmax.app.data.EpisodeItem
 import com.vortexmax.app.data.FavoritesManager
 import com.vortexmax.app.data.LiveChannel
+import com.vortexmax.app.data.NetworkSecurityHelper
 import com.vortexmax.app.data.SessionStore
 import com.vortexmax.app.data.WatchProgressManager
 import com.vortexmax.app.data.XtreamApi
@@ -59,9 +62,20 @@ class PlayerActivity : AppCompatActivity() {
     private var fallbackUserAgent: String = ""
     private var youtubeVideoId: String = ""
     private var usedFallback: Boolean = false
+    private var streamCandidates: List<String> = emptyList()
+    private var candidateIdx: Int = 0
+    private var currentVideoUa: String = ""
     private var isSeekingByUser: Boolean = false
     private var subtitlesEnabled: Boolean = false
     private var lastProgressSaveAt: Long = 0L
+
+    private val streamHttpClient by lazy {
+        NetworkSecurityHelper.createCompatOkHttpClient(
+            connectTimeoutSec = 20,
+            readTimeoutSec = 120,
+            iptvStreamingHeaders = true
+        )
+    }
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val hideOsdRunnable = Runnable {
@@ -110,7 +124,10 @@ class PlayerActivity : AppCompatActivity() {
         fallbackUserAgent = intent.getStringExtra("fallback_ua").orEmpty()
         youtubeVideoId = intent.getStringExtra("youtube_video_id").orEmpty()
 
-        val exo = ExoPlayer.Builder(this).build()
+        val renderersFactory = DefaultRenderersFactory(this).apply {
+            setEnableDecoderFallback(true)
+        }
+        val exo = ExoPlayer.Builder(this, renderersFactory).build()
         exo.trackSelectionParameters = exo.trackSelectionParameters
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled)
@@ -119,7 +136,11 @@ class PlayerActivity : AppCompatActivity() {
         binding.playerView.player = exo
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                if (!usedFallback && fallbackVideoUrl.isNotBlank()) {
+                if (candidateIdx + 1 < streamCandidates.size) {
+                    candidateIdx++
+                    val nextCandidate = streamCandidates[candidateIdx]
+                    playSingleCandidate(nextCandidate, "", currentVideoUa)
+                } else if (!usedFallback && fallbackVideoUrl.isNotBlank()) {
                     usedFallback = true
                     Toast.makeText(this@PlayerActivity, "Alternando rota de vídeo...", Toast.LENGTH_SHORT).show()
                     playMediaUrl(itemTitle, fallbackVideoUrl, fallbackAudioUrl, fallbackUserAgent)
@@ -443,27 +464,74 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
+    private fun buildStreamCandidates(rawUrl: String): List<String> {
+        val base = rawUrl.trim()
+        if (base.isBlank()) return emptyList()
+        val list = mutableListOf(base)
+        if (mode == "live") {
+            if (base.contains(".m3u8", true)) {
+                list.add(base.replace(".m3u8", ".ts", true))
+                list.add(base.replace(".m3u8", "", true))
+            } else if (base.contains(".ts", true)) {
+                list.add(base.replace(".ts", ".m3u8", true))
+            }
+        } else {
+            when {
+                base.endsWith(".mp4", true) -> {
+                    list.add(base.dropLast(4) + ".mkv")
+                    list.add(base.dropLast(4) + ".avi")
+                }
+                base.endsWith(".mkv", true) -> {
+                    list.add(base.dropLast(4) + ".mp4")
+                }
+                base.endsWith(".avi", true) -> {
+                    list.add(base.dropLast(4) + ".mp4")
+                    list.add(base.dropLast(4) + ".mkv")
+                }
+            }
+        }
+        val schemeAlts = list.mapNotNull { u ->
+            when {
+                u.startsWith("https://", true) -> u.replaceFirst("https://", "http://", true)
+                u.startsWith("http://", true) -> u.replaceFirst("http://", "https://", true)
+                else -> null
+            }
+        }
+        for (alt in schemeAlts) if (!list.contains(alt)) list.add(alt)
+        return list
+    }
+
+    @OptIn(UnstableApi::class)
     private fun playMediaUrl(title: String, videoUrl: String, audioUrl: String, ua: String) {
-        val exo = player ?: return
         binding.playerTitle.text = title
         showOsdBriefly()
+        currentVideoUa = ua
+        streamCandidates = if (audioUrl.isNotBlank()) listOf(videoUrl) else buildStreamCandidates(videoUrl)
+        candidateIdx = 0
+        playSingleCandidate(streamCandidates.firstOrNull() ?: videoUrl, audioUrl, ua)
+    }
 
-        val effectiveUa = ua.ifBlank {
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+    @OptIn(UnstableApi::class)
+    private fun playSingleCandidate(videoUrl: String, audioUrl: String, ua: String) {
+        val exo = player ?: return
+        val effectiveUa = ua.ifBlank { "IPTVSmartersPro" }
+        val httpFactory = OkHttpDataSource.Factory(streamHttpClient).setUserAgent(effectiveUa)
+
+        val itemBuilder = MediaItem.Builder().setUri(Uri.parse(videoUrl))
+        if (videoUrl.contains(".m3u8", ignoreCase = true)) {
+            itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (videoUrl.contains(".ts", ignoreCase = true)) {
+            itemBuilder.setMimeType(MimeTypes.VIDEO_MP2T)
         }
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(effectiveUa)
-            .setAllowCrossProtocolRedirects(true)
+        val mediaItem = itemBuilder.build()
 
         if (audioUrl.isNotBlank()) {
-            val videoSrc = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
+            val videoSrc = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
             val audioSrc = ProgressiveMediaSource.Factory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
             exo.setMediaSource(MergingMediaSource(videoSrc, audioSrc))
-        } else if (ua.isNotBlank()) {
-            val mediaSrc = DefaultMediaSourceFactory(httpFactory).createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
-            exo.setMediaSource(mediaSrc)
         } else {
-            exo.setMediaItem(MediaItem.fromUri(videoUrl))
+            val mediaSrc = DefaultMediaSourceFactory(httpFactory).createMediaSource(mediaItem)
+            exo.setMediaSource(mediaSrc)
         }
         exo.prepare()
         exo.play()

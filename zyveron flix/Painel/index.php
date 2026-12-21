@@ -36,7 +36,7 @@ if (is_file($entry) && is_readable($entry) && filesize($entry)>0) {
   <link rel="stylesheet" href="player/player.css?v=18">
   <link rel="stylesheet" href="ui/cinema.css?v=30.4">
   <link rel="stylesheet" href="ui/services.css?v=33.0">
-  <link rel="stylesheet" href="ui/home-v2.css?v=2.0">
+  <link rel="stylesheet" href="ui/home-v2.css?v=2.1">
 </head>
 <body>
   <div id="app"><main class="splash"><img src="api/launch.php?image=logo" fetchpriority="high" alt=""><p role="status">Conectando ao painel…</p></main></div>

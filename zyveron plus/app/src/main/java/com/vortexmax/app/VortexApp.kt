@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.vortexmax.app.data.NetworkSecurityHelper
 import com.vortexmax.app.data.NewPipeDownloaderImpl
 import com.vortexmax.app.ui.CrashActivity
 import org.schabi.newpipe.extractor.NewPipe
@@ -17,6 +18,7 @@ class VortexApp : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
+        NetworkSecurityHelper.installGlobalHttpsCompat()
         try {
             initFirebase()
         } catch (t: Throwable) {

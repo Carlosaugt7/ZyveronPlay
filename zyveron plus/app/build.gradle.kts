@@ -11,8 +11,8 @@ android {
         applicationId = "com.zyveron.plus"
         minSdk = 23
         targetSdk = 35
-        versionCode = 55
-        versionName = "3.0.25"
+        versionCode = 56
+        versionName = "3.0.26"
         multiDexEnabled = true
     }
 
@@ -67,6 +67,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
     implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
     implementation("androidx.media3:media3-ui:1.5.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.0")
 
     // Rede e JSON
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

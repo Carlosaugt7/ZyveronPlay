@@ -88,6 +88,7 @@ fun VodPlayerScreen(
     var currentPositionMs by remember { mutableLongStateOf(startPositionMs) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isPlaying by remember { mutableStateOf(true) }
+    var pendingInitialSeekMs by remember(streamUrl, startPositionMs) { mutableLongStateOf(startPositionMs) }
 
     val playPauseFocusRequester = remember { FocusRequester() }
     val playerSurfaceFocusRequester = remember { FocusRequester() }
@@ -111,15 +112,19 @@ fun VodPlayerScreen(
 
     LaunchedEffect(streamUrl) {
         if (streamUrl.isNotBlank()) {
-            playerManager.playStream(streamUrl, title)
-            if (startPositionMs > 1000L) {
-                delay(400)
-                try {
-                    playerManager.getPlayer().seekTo(startPositionMs)
-                } catch (_: Exception) {}
-            }
+            playerManager.playStream(streamUrl, title, isLiveStream = false)
         }
         markInteraction()
+    }
+
+    LaunchedEffect(playbackState, pendingInitialSeekMs) {
+        if (playbackState is PlaybackState.Playing && pendingInitialSeekMs > 1000L) {
+            val target = pendingInitialSeekMs
+            pendingInitialSeekMs = 0L
+            try {
+                playerManager.getPlayer().seekTo(target)
+            } catch (_: Exception) {}
+        }
     }
 
     // Monitora tempo de reprodução para barra de progresso, persistência e detecção de próximo episódio

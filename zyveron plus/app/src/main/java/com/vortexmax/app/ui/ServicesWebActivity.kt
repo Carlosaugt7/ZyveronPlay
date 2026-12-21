@@ -33,13 +33,14 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.vortexmax.app.data.FavoritesManager
+import com.vortexmax.app.data.NetworkSecurityHelper
 import com.vortexmax.app.data.YtFavVideo
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -98,10 +99,10 @@ class ServicesWebActivity : AppCompatActivity() {
         }
     }
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
+    private val http = NetworkSecurityHelper.createCompatOkHttpClient(
+        connectTimeoutSec = 10,
+        readTimeoutSec = 18
+    )
 
     private val vrUserAgent =
         "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
@@ -280,9 +281,7 @@ class ServicesWebActivity : AppCompatActivity() {
             }
 
             val ua = customUa.ifBlank { webUserAgent }
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(ua)
-                .setAllowCrossProtocolRedirects(true)
+            val httpFactory = OkHttpDataSource.Factory(http).setUserAgent(ua)
             val isHls = forceHls ||
                 url.contains(".m3u8", ignoreCase = true) ||
                 url.contains("manifest", ignoreCase = true)

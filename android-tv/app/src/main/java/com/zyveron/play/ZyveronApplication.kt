@@ -42,6 +42,7 @@ class ZyveronApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        NetworkSecurityHelper.installGlobalHttpsCompat()
 
         // Handler global para capturar qualquer exceção não tratada e exibir na tela em vez de fechar
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()

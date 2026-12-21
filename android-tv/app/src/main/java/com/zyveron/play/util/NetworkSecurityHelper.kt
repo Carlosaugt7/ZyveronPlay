@@ -4,11 +4,16 @@ import android.annotation.SuppressLint
 import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import java.net.InetAddress
+import java.net.Socket
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
@@ -30,13 +35,45 @@ object NetworkSecurityHelper {
         override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
     }
 
-    private val unsafeSslSocketFactory by lazy {
+    private val unsafeSslSocketFactory: SSLSocketFactory by lazy {
         val sslContext = SSLContext.getInstance("TLS")
         sslContext.init(null, arrayOf<TrustManager>(unsafeTrustManager), SecureRandom())
-        sslContext.socketFactory
+        TlsCompatSocketFactory(sslContext.socketFactory)
     }
 
     val unsafeHostnameVerifier = HostnameVerifier { _, _ -> true }
+
+    fun installGlobalHttpsCompat() {
+        runCatching {
+            HttpsURLConnection.setDefaultSSLSocketFactory(unsafeSslSocketFactory)
+            HttpsURLConnection.setDefaultHostnameVerifier(unsafeHostnameVerifier)
+        }
+    }
+
+    private class TlsCompatSocketFactory(private val delegate: SSLSocketFactory) : SSLSocketFactory() {
+        override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+        override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+        override fun createSocket(): Socket = enableTls(delegate.createSocket())
+        override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+            enableTls(delegate.createSocket(s, host, port, autoClose))
+        override fun createSocket(host: String, port: Int): Socket =
+            enableTls(delegate.createSocket(host, port))
+        override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+            enableTls(delegate.createSocket(host, port, localHost, localPort))
+        override fun createSocket(host: InetAddress, port: Int): Socket =
+            enableTls(delegate.createSocket(host, port))
+        override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+            enableTls(delegate.createSocket(address, port, localAddress, localPort))
+
+        private fun enableTls(socket: Socket): Socket {
+            if (socket is SSLSocket) {
+                val supported = socket.supportedProtocols?.toSet().orEmpty()
+                val wanted = listOf("TLSv1.3", "TLSv1.2", "TLSv1.1", "TLSv1").filter { supported.contains(it) }
+                if (wanted.isNotEmpty()) socket.enabledProtocols = wanted.toTypedArray()
+            }
+            return socket
+        }
+    }
 
     private val permissiveTlsSpec by lazy {
         ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)

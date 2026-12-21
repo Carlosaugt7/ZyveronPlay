@@ -33,7 +33,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -42,6 +42,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
+import com.vortexmax.app.data.NetworkSecurityHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -94,10 +95,10 @@ class KaraokeActivity : AppCompatActivity() {
         }
     }
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
+    private val http = NetworkSecurityHelper.createCompatOkHttpClient(
+        connectTimeoutSec = 10,
+        readTimeoutSec = 18
+    )
 
     private val vrUserAgent =
         "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
@@ -461,9 +462,7 @@ class KaraokeActivity : AppCompatActivity() {
             val exo = karaokeExo ?: buildExoPlayerWithOnsetDetector().also { karaokeExo = it }
 
             val ua = customUa.ifBlank { desktopUserAgent }
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(ua)
-                .setAllowCrossProtocolRedirects(true)
+            val httpFactory = OkHttpDataSource.Factory(http).setUserAgent(ua)
             val isHls = url.contains(".m3u8", ignoreCase = true) || url.contains("manifest", ignoreCase = true)
             val mediaItem = if (isHls) {
                 MediaItem.Builder()

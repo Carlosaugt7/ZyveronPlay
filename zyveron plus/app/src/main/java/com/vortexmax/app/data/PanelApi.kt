@@ -17,10 +17,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 object PanelApi {
-    val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
+    val client: OkHttpClient = NetworkSecurityHelper.createCompatOkHttpClient(
+        connectTimeoutSec = 18,
+        readTimeoutSec = 60,
+        writeTimeoutSec = 30,
+        iptvStreamingHeaders = true
+    )
 
     private val gson = Gson()
     private val JSON = "application/json; charset=utf-8".toMediaType()

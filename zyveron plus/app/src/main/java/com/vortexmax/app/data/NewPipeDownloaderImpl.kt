@@ -11,12 +11,10 @@ import java.util.concurrent.TimeUnit
 
 class NewPipeDownloaderImpl : Downloader() {
 
-    private val ytClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val ytClient: OkHttpClient = NetworkSecurityHelper.createCompatOkHttpClient(
+        connectTimeoutSec = 20,
+        readTimeoutSec = 30
+    )
 
     override fun execute(request: NpRequest): NpResponse {
         val builder = Request.Builder().url(request.url())
