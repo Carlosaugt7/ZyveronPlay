@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import { Navbar } from "@/components/Navbar";
 import { useAuth } from "@/context/AuthContext";
 import { store } from "@/lib/store";
-import { FirestoreSync } from "@/lib/firestoreSync";
 import { ServerDocument, DeviceDocument, NotificationDocument } from "@/types";
 import {
   Tv,
@@ -19,7 +18,13 @@ import {
   Radio,
   Clock,
   Send,
-  Download
+  Copy,
+  Check,
+  ExternalLink,
+  Smartphone,
+  Music,
+  MonitorPlay,
+  Layers
 } from "lucide-react";
 import Link from "next/link";
 
@@ -35,16 +40,16 @@ export default function DashboardPage() {
   const [newDnsInput, setNewDnsInput] = useState("");
   const [quickDnsSuccess, setQuickDnsSuccess] = useState(false);
 
-  // Estado para Atualização OTA dos APKs (Zyveron Play e Zyveron Plus)
-  const [otaTargetApp, setOtaTargetApp] = useState<"play" | "plus">("play");
-  const [otaVersionCode, setOtaVersionCode] = useState(21);
-  const [otaVersionName, setOtaVersionName] = useState("2.9.6");
-  const [otaApkUrl, setOtaApkUrl] = useState("https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk");
-  const [otaNotes, setOtaNotes] = useState("Versão 2.9.6: Failover automático de DNS em erro 404 e correção definitiva na Lista 2.");
-  const [otaSavedSuccess, setOtaSavedSuccess] = useState(false);
-  const [otaError, setOtaError] = useState<string | null>(null);
-  const [otaSaving, setOtaSaving] = useState(false);
-  const [publishedOta, setPublishedOta] = useState<{ versionCode: number; versionName: string } | null>(null);
+  // Estado para copiar atalhos dos módulos
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopyShortcut = (key: string, value: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(value).catch(() => {});
+    }
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+  };
 
   const loadData = () => {
     if (!user) return;
@@ -77,92 +82,13 @@ export default function DashboardPage() {
     }
   };
 
-  const loadOtaConfig = (target: "play" | "plus") => {
-    const defaults = target === "plus"
-      ? {
-          versionCode: 54,
-          versionName: "3.0.24",
-          apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-plus-tv.apk",
-          releaseNotes: "Versão 3.0.24: Sincronização inteligente de legendas no Karaokê (pareamento de duração, detecção de início do áudio e ajuste de 1 clique por verso).",
-        }
-      : {
-          versionCode: 24,
-          versionName: "2.9.9",
-          apkUrl: "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-          releaseNotes: "Versão 2.9.9: Correção definitiva de reprodução em Canais Ao Vivo, Filmes e Séries.",
-        };
-
-    FirestoreSync.fetchAppUpdate(target).then((info) => {
-      if (info && info.versionCode) {
-        setPublishedOta({ versionCode: info.versionCode, versionName: info.versionName });
-        if (info.versionCode >= defaults.versionCode) {
-          setOtaVersionCode(info.versionCode);
-          setOtaVersionName(info.versionName);
-          setOtaNotes(info.releaseNotes || "");
-          setOtaApkUrl(info.apkUrl || defaults.apkUrl);
-          return;
-        }
-      } else {
-        setPublishedOta(null);
-      }
-      setOtaVersionCode(defaults.versionCode);
-      setOtaVersionName(defaults.versionName);
-      setOtaApkUrl(info?.apkUrl || defaults.apkUrl);
-      setOtaNotes(defaults.releaseNotes);
-    });
-  };
-
   useEffect(() => {
     loadData();
-    loadOtaConfig(otaTargetApp);
     const unsubscribe = store.subscribe(() => {
       loadData();
     });
     return () => unsubscribe();
-  }, [user, otaTargetApp]);
-
-  const handleSaveOtaUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setOtaSaving(true);
-    setOtaSavedSuccess(false);
-    setOtaError(null);
-
-    try {
-      const res = await FirestoreSync.syncAppUpdate(
-        {
-          versionCode: Number(otaVersionCode),
-          versionName: otaVersionName.trim(),
-          apkUrl: otaApkUrl.trim(),
-          releaseNotes: otaNotes.trim(),
-          isMandatory: false,
-        },
-        otaTargetApp
-      );
-
-      if (!res.ok) {
-        const raw = res.error || "Erro desconhecido";
-        const low = raw.toLowerCase();
-        const friendly =
-          low.includes("resource-exhausted") || low.includes("quota") || low.includes("backoff")
-            ? "Cota diária gratuita do Firebase atingida hoje (RESOURCE_EXHAUSTED). A cota reseta à 00h PST (~04h Brasília / 03h Manaus), ou você pode ativar o plano Blaze no Firebase Console. Nota: TVs com versão 2.9.6+ (Play) e 3.0.2+ (Plus) já recebem atualizações pelo manifesto público do GitHub mesmo sem cota no Firestore."
-            : `Falha ao publicar no Firebase: ${raw}`;
-        setOtaError(friendly);
-        return;
-      }
-
-      setPublishedOta({
-        versionCode: Number(otaVersionCode),
-        versionName: otaVersionName.trim(),
-      });
-      setOtaSavedSuccess(true);
-      setTimeout(() => setOtaSavedSuccess(false), 5000);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setOtaError(`Erro inesperado ao publicar OTA: ${msg}`);
-    } finally {
-      setOtaSaving(false);
-    }
-  };
+  }, [user]);
 
   const activeDevices = devices.filter((d) => d.status === "active").length;
   const expiredDevices = devices.filter((d) => d.status === "expired").length;
@@ -403,138 +329,176 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Gerenciamento de Atualização OTA In-App (Apenas Administrador Master) */}
-        {user?.role === "superadmin" && (
-          <div className="p-6 rounded-2xl bg-[#0c1420] border border-emerald-800/40 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800/80 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                  <Download className="w-5 h-5" />
-                </div>
+        {/* Atalhos Rápidos e Códigos dos Módulos */}
+        <div className="p-6 rounded-2xl bg-[#0c1420] border border-sky-800/40 shadow-xl space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800/80 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                <Layers className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  Atalhos e Códigos dos Módulos
+                  <span className="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-medium">
+                    Acesso Rápido
+                  </span>
+                </h3>
+                <p className="text-xs text-zinc-300">
+                  Códigos do Downloader e endereços oficiais para instalar ou enviar aos clientes.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Zyveron Play */}
+            <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    Lançamento de Atualização OTA (Versão da TV)
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-medium">
-                      Atualização Direta no App
-                    </span>
-                    {publishedOta && (
-                      <span className="text-[10px] bg-sky-500/10 text-sky-300 border border-sky-500/20 px-2 py-0.5 rounded-full font-mono">
-                        No Ar: v{publishedOta.versionName} (Build {publishedOta.versionCode})
-                      </span>
-                    )}
-                  </h3>
-                  <p className="text-xs text-zinc-300">
-                    Defina a versão oficial mais recente. Quando os clientes clicarem em &quot;Verificar Atualização&quot; no menu Ajustes da TV, o APK selecionado será baixado e instalado automaticamente.
-                  </p>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                    Downloader TV
+                  </span>
+                  <h4 className="text-sm font-bold text-white mt-0.5">Zyveron Play</h4>
+                </div>
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <Tv className="w-4 h-4" />
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+              <div className="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-lg px-3 py-2">
+                <span className="font-mono text-sm font-bold text-emerald-300 tracking-wider">8752355</span>
                 <button
                   type="button"
-                  onClick={() => setOtaTargetApp("play")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                    otaTargetApp === "play"
-                      ? "bg-emerald-500 text-zinc-950 shadow"
-                      : "text-zinc-300 hover:text-white"
-                  }`}
+                  onClick={() => handleCopyShortcut("play", "8752355")}
+                  className="text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1"
+                  title="Copiar código Zyveron Play"
                 >
-                  Zyveron Play
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOtaTargetApp("plus")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                    otaTargetApp === "plus"
-                      ? "bg-sky-500 text-zinc-950 shadow"
-                      : "text-zinc-300 hover:text-white"
-                  }`}
-                >
-                  Zyveron Plus
+                  {copiedKey === "play" ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
 
-            <form onSubmit={handleSaveOtaUpdate} className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
-                  Código da Versão (Build)
-                </label>
-                <input
-                  type="number"
-                  value={otaVersionCode}
-                  onChange={(e) => setOtaVersionCode(Number(e.target.value))}
-                  placeholder="16"
-                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                  required
-                />
+            {/* Zyveron Plus */}
+            <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                    Downloader TV / Celular
+                  </span>
+                  <h4 className="text-sm font-bold text-white mt-0.5">Zyveron Plus</h4>
+                </div>
+                <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                  <Smartphone className="w-4 h-4" />
+                </div>
               </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
-                  Nome da Versão
-                </label>
-                <input
-                  type="text"
-                  value={otaVersionName}
-                  onChange={(e) => setOtaVersionName(e.target.value)}
-                  placeholder="2.9.1"
-                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                  required
-                />
-              </div>
-
-              <div className="md:col-span-5">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
-                  Link Direto do APK (.apk)
-                </label>
-                <input
-                  type="url"
-                  value={otaApkUrl}
-                  onChange={(e) => setOtaApkUrl(e.target.value)}
-                  placeholder="https://.../zyveron-play-tv.apk"
-                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
-                  required
-                />
-              </div>
-
-              <div className="md:col-span-3 flex items-end">
+              <div className="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-lg px-3 py-2">
+                <span className="font-mono text-sm font-bold text-sky-300 tracking-wider">5148945</span>
                 <button
-                  type="submit"
-                  disabled={otaSaving}
-                  className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-semibold text-xs tracking-tight transition flex items-center justify-center gap-1.5 shadow-md shadow-emerald-950"
+                  type="button"
+                  onClick={() => handleCopyShortcut("plus", "5148945")}
+                  className="text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1"
+                  title="Copiar código Zyveron Plus"
                 >
-                  <Download className="w-3.5 h-3.5" /> {otaSaving ? "Publicando..." : "Publicar Versão para TVs"}
+                  {copiedKey === "plus" ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </>
+                  )}
                 </button>
               </div>
+            </div>
 
-              <div className="md:col-span-12">
-                <label className="block text-[11px] font-medium text-zinc-300 mb-1">
-                  Notas de Atualização (Exibidas na tela da TV)
-                </label>
-                <input
-                  type="text"
-                  value={otaNotes}
-                  onChange={(e) => setOtaNotes(e.target.value)}
-                  placeholder="Ex: Novo player ultra rápido, suporte a lista 2 e melhorias no EPG."
-                  className="w-full bg-zinc-900 border border-zinc-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
+            {/* Smart TV (MSX) */}
+            <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col justify-between gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                    Media Station X
+                  </span>
+                  <h4 className="text-sm font-bold text-white mt-0.5">Smart TV / Flix</h4>
+                </div>
+                <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                  <MonitorPlay className="w-4 h-4" />
+                </div>
               </div>
-            </form>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-lg px-2.5 py-1.5">
+                  <span className="font-mono text-xs text-amber-300 truncate">tvplay.loja-am.top</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShortcut("tvplay", "tvplay.loja-am.top")}
+                    className="text-[11px] font-semibold text-zinc-300 hover:text-white flex items-center gap-1 shrink-0"
+                  >
+                    {copiedKey === "tvplay" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-lg px-2.5 py-1.5">
+                  <span className="font-mono text-xs text-amber-300 truncate">flix.loja-am.top</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyShortcut("flix", "flix.loja-am.top")}
+                    className="text-[11px] font-semibold text-zinc-300 hover:text-white flex items-center gap-1 shrink-0"
+                  >
+                    {copiedKey === "flix" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+            </div>
 
-            {otaSavedSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4" /> Versão OTA publicada no Firestore! Aparelhos conectados receberão esta atualização ao checar no menu Ajustes.
+            {/* Zyveron Music */}
+            <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 flex flex-col justify-between gap-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-fuchsia-400">
+                    Web / PWA Celular
+                  </span>
+                  <h4 className="text-sm font-bold text-white mt-0.5">Zyveron Music</h4>
+                </div>
+                <div className="w-8 h-8 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 flex items-center justify-center text-fuchsia-400">
+                  <Music className="w-4 h-4" />
+                </div>
               </div>
-            )}
-
-            {otaError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{otaError}</span>
+              <div className="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-lg px-2.5 py-2">
+                <a
+                  href="https://music.loja-am.top"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-xs text-fuchsia-300 hover:text-fuchsia-200 truncate flex items-center gap-1"
+                >
+                  <span className="truncate">music.loja-am.top</span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleCopyShortcut("music", "https://music.loja-am.top")}
+                  className="text-xs font-semibold text-zinc-300 hover:text-white flex items-center gap-1 shrink-0"
+                  title="Copiar link Zyveron Music"
+                >
+                  {copiedKey === "music" ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
-            )}
+            </div>
           </div>
-        )}
+        </div>
 
         {/* Tabela de Aparelhos Recentes */}
         <div className="p-6 rounded-2xl bg-[#0c121a] border border-zinc-800/80 space-y-4">

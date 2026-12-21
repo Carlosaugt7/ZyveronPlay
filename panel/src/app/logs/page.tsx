@@ -80,9 +80,8 @@ export default function LogsPage() {
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
-                            actionLabels[log.action]?.color || "text-zinc-400 bg-zinc-800"
-                          }`}
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${actionLabels[log.action]?.color || "text-zinc-400 bg-zinc-800"
+                            }`}
                         >
                           {actionLabels[log.action]?.label || log.action}
                         </span>
