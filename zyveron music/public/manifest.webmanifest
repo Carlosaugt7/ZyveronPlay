@@ -1,18 +1,37 @@
 {
   "name": "Zyveron Music",
   "short_name": "Zyveron Music",
-  "description": "Músicas com letras sincronizadas, modo offline e vídeos sem anúncios.",
+  "description": "Músicas, rádios ao vivo em 2º plano, letras sincronizadas, modo offline e vídeos sem anúncios.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "background_color": "#040b1a",
   "theme_color": "#07162e",
   "icons": [
     {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/assets/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

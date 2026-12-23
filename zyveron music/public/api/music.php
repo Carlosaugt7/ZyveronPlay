@@ -294,17 +294,20 @@ function resolveViaSoundCloud(string $title, string $artist, int $duration = 0):
     if ($cid === '') return null;
 
     $cleanTitle = trim(preg_replace('/\([^)]*\)|\[[^\]]*\]/', '', $title) ?? $title);
-    $q = trim($artist . ' ' . $cleanTitle);
-    if ($q === '') return null;
+    $baseTitle = trim(preg_replace('/\s+-\s+.*$/', '', $cleanTitle) ?? $cleanTitle);
+    if ($baseTitle === '') $baseTitle = $cleanTitle;
+    $primaryArtist = trim(preg_replace('/\s+(?:feat\.?|ft\.?|with|&|,|x)\s+.*$/iu', '', $artist) ?? $artist);
 
-    $searchUrl = 'https://api-v2.soundcloud.com/search/tracks?limit=8&q=' . rawurlencode($q) . '&client_id=' . $cid;
-    $data = httpGetJson($searchUrl, 5);
-    if (!$data || empty($data['collection']) || !is_array($data['collection'])) return null;
+    $queries = array_values(array_unique(array_filter([
+        trim($artist . ' ' . $cleanTitle),
+        trim($primaryArtist . ' ' . $baseTitle),
+    ])));
+    if (!$queries) return null;
 
-    $titleWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($cleanTitle)) ?: [], static function ($w) {
+    $titleWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($baseTitle)) ?: [], static function ($w) {
         return mb_strlen($w) >= 3;
     }));
-    $artistWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($artist)) ?: [], static function ($w) {
+    $artistWords = array_values(array_filter(preg_split('/\s+/u', mb_strtolower($primaryArtist !== '' ? $primaryArtist : $artist)) ?: [], static function ($w) {
         return mb_strlen($w) >= 3;
     }));
     $titleLower = mb_strtolower($title);
@@ -312,66 +315,245 @@ function resolveViaSoundCloud(string $title, string $artist, int $duration = 0):
 
     $best = null;
     $bestScore = -999;
-    foreach ($data['collection'] as $item) {
-        if (!is_array($item) || ($item['policy'] ?? '') !== 'ALLOW') continue;
-        $durSec = (int)round(((int)($item['duration'] ?? 0)) / 1000);
-        if ($durSec < 45) continue;
-        if ($duration > 0 && abs($durSec - $duration) > 45) continue;
-        $trans = $item['media']['transcodings'] ?? [];
-        if (!$trans) continue;
 
-        $hay = mb_strtolower(trim((string)($item['title'] ?? '') . ' ' . (string)($item['user']['username'] ?? '')));
-        $score = 0;
-        foreach ($titleWords as $w) {
-            if (mb_strpos($hay, $w) !== false) $score += 4;
+    foreach ($queries as $qIdx => $q) {
+        $searchUrl = 'https://api-v2.soundcloud.com/search/tracks?limit=10&q=' . rawurlencode($q) . '&client_id=' . $cid;
+        $data = httpGetJson($searchUrl, 6);
+        if (!$data || empty($data['collection']) || !is_array($data['collection'])) continue;
+
+        $maxDurDiff = $qIdx === 0 ? 52 : 75;
+        foreach ($data['collection'] as $item) {
+            if (!is_array($item) || ($item['policy'] ?? '') !== 'ALLOW') continue;
+            $durSec = (int)round(((int)($item['duration'] ?? 0)) / 1000);
+            if ($durSec < 45) continue;
+            if ($duration > 0 && abs($durSec - $duration) > $maxDurDiff) continue;
+            $trans = $item['media']['transcodings'] ?? [];
+            if (!$trans) continue;
+
+            $hay = mb_strtolower(trim((string)($item['title'] ?? '') . ' ' . (string)($item['user']['username'] ?? '')));
+            $score = 0;
+            foreach ($titleWords as $w) {
+                if (mb_strpos($hay, $w) !== false) $score += 4;
+            }
+            foreach ($artistWords as $w) {
+                if (mb_strpos($hay, $w) !== false) $score += 3;
+            }
+            if ($titleWords && $score < 4) continue;
+            foreach ($noiseWords as $nw) {
+                if (mb_strpos($hay, $nw) !== false && mb_strpos($titleLower, $nw) === false) $score -= 5;
+            }
+            if ($duration > 0) {
+                $score -= (int)floor(abs($durSec - $duration) / 10);
+            }
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $item;
+            }
         }
-        foreach ($artistWords as $w) {
-            if (mb_strpos($hay, $w) !== false) $score += 3;
-        }
-        if ($titleWords && $score < 4) continue;
-        foreach ($noiseWords as $nw) {
-            if (mb_strpos($hay, $nw) !== false && mb_strpos($titleLower, $nw) === false) $score -= 5;
-        }
-        if ($duration > 0) {
-            $score -= (int)floor(abs($durSec - $duration) / 10);
-        }
-        if ($score > $bestScore) {
-            $bestScore = $score;
-            $best = $item;
-        }
+        if ($best) break;
     }
     if (!$best) return null;
 
+    // Prioriza: 1) progressive MP3 -> 2) HLS audio/mpeg (MP3) -> 3) HLS AAC/MP4 -> 4) HLS Opus
     $chosenTr = null;
+    $bestTrRank = 99;
     $transcodings = $best['media']['transcodings'] ?? [];
     foreach ($transcodings as $tr) {
-        if (($tr['format']['protocol'] ?? '') === 'progressive') {
+        if (empty($tr['url'])) continue;
+        $proto = (string)($tr['format']['protocol'] ?? '');
+        $mime = strtolower((string)($tr['format']['mime_type'] ?? ''));
+        $rank = 50;
+        if ($proto === 'progressive') {
+            $rank = 1;
+        } elseif ($proto === 'hls' && strpos($mime, 'audio/mpeg') !== false) {
+            $rank = 2;
+        } elseif ($proto === 'hls' && (strpos($mime, 'mp4') !== false || strpos($mime, 'aac') !== false)) {
+            $rank = 3;
+        } elseif ($proto === 'hls') {
+            $rank = 4;
+        }
+        if ($rank < $bestTrRank) {
+            $bestTrRank = $rank;
             $chosenTr = $tr;
-            break;
         }
     }
-    if (!$chosenTr) $chosenTr = $transcodings[0] ?? null;
     if (!$chosenTr || empty($chosenTr['url'])) return null;
 
-    $resolved = httpGetJson((string)$chosenTr['url'] . '?client_id=' . $cid, 4);
+    $sep = strpos((string)$chosenTr['url'], '?') !== false ? '&' : '?';
+    $resolved = httpGetJson((string)$chosenTr['url'] . $sep . 'client_id=' . $cid, 5);
     $streamUrl = trim((string)($resolved['url'] ?? ''));
     if ($streamUrl === '' || !filter_var($streamUrl, FILTER_VALIDATE_URL)) return null;
 
     $isHls = (($chosenTr['format']['protocol'] ?? '') === 'hls');
+    $rawFormatMime = strtolower((string)($chosenTr['format']['mime_type'] ?? 'audio/mpeg'));
     return [
         'url' => $streamUrl,
         'videoId' => '',
         'mime' => $isHls ? 'application/vnd.apple.mpegurl' : 'audio/mpeg',
+        'codecMime' => $rawFormatMime,
         'ext' => $isHls ? 'm3u8' : 'mp3',
         'isHls' => $isHls,
         'source' => 'soundcloud',
     ];
 }
 
-function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = ''): ?array {
-    $ck = 'aud4:' . md5(mb_strtolower($title . '|' . $artist));
-    $cached = cacheGet($ck);
-    if (is_array($cached) && !empty($cached['url'])) return $cached;
+function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
+    $dir = '/tmp/zm_audio_cache';
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) return null;
+
+    // Limpeza rápida de arquivos antigos (> 45 min) sem custo perceptível
+    if (mt_rand(1, 8) === 1) {
+        $now = time();
+        foreach (glob($dir . '/aud_*') ?: [] as $old) {
+            if (@filemtime($old) < $now - 2700) @unlink($old);
+        }
+    }
+
+    $isHls = !empty($resolved['isHls']);
+    $rawExt = (string)($resolved['ext'] ?? 'mp3');
+    $finalExt = (!$isHls && $rawExt === 'm4a') ? 'm4a' : 'mp3';
+    $finalMime = $finalExt === 'm4a' ? 'audio/mp4' : 'audio/mpeg';
+    $baseName = 'aud_' . $cacheKey . '.' . $finalExt;
+    $finalPath = $dir . '/' . $baseName;
+
+    if (is_file($finalPath) && filesize($finalPath) > 24576) {
+        @touch($finalPath);
+        return [
+            'path' => $finalPath,
+            'internalUri' => '/_internal_audio/' . $baseName,
+            'mime' => $finalMime,
+            'ext' => $finalExt,
+        ];
+    }
+
+    $lockFp = @fopen($dir . '/aud_' . $cacheKey . '.lock', 'c');
+    if ($lockFp) {
+        @flock($lockFp, LOCK_EX);
+        clearstatcache(true, $finalPath);
+        if (is_file($finalPath) && filesize($finalPath) > 24576) {
+            @flock($lockFp, LOCK_UN);
+            @fclose($lockFp);
+            return [
+                'path' => $finalPath,
+                'internalUri' => '/_internal_audio/' . $baseName,
+                'mime' => $finalMime,
+                'ext' => $finalExt,
+            ];
+        }
+    }
+
+    $partPath = $finalPath . '.' . getmypid() . '.part';
+    $targetUrl = (string)($resolved['url'] ?? '');
+    $ua = (string)($resolved['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36');
+    $ok = false;
+
+    if ($isHls) {
+        $codecMime = strtolower((string)($resolved['codecMime'] ?? ''));
+        $hasFfmpeg = is_executable('/usr/bin/ffmpeg');
+        if ($hasFfmpeg) {
+            if (strpos($codecMime, 'audio/mpeg') !== false) {
+                $cmd = '/usr/bin/ffmpeg -nostdin -y -loglevel error -user_agent ' . escapeshellarg($ua)
+                    . ' -i ' . escapeshellarg($targetUrl)
+                    . ' -vn -c:a copy -f mp3 ' . escapeshellarg($partPath) . ' 2>/dev/null';
+                $code = 1;
+                $out = [];
+                @exec($cmd, $out, $code);
+                if ($code === 0 && is_file($partPath) && filesize($partPath) > 24576) {
+                    $ok = true;
+                }
+            }
+            if (!$ok) {
+                $cmd = '/usr/bin/ffmpeg -nostdin -y -loglevel error -user_agent ' . escapeshellarg($ua)
+                    . ' -i ' . escapeshellarg($targetUrl)
+                    . ' -vn -c:a libmp3lame -b:a 160k -f mp3 ' . escapeshellarg($partPath) . ' 2>/dev/null';
+                $code = 1;
+                $out = [];
+                @exec($cmd, $out, $code);
+                if ($code === 0 && is_file($partPath) && filesize($partPath) > 24576) {
+                    $ok = true;
+                }
+            }
+        }
+        // Fallback sem ffmpeg quando HLS é audio/mpeg (concatena segmentos .mp3 direto)
+        if (!$ok && strpos($codecMime, 'audio/mpeg') !== false) {
+            [$st, $m3u8] = httpGetRaw($targetUrl, 8);
+            if ($st >= 200 && $st < 300 && $m3u8 !== '') {
+                $base = preg_replace('~[^/]+(\?.*)?$~', '', $targetUrl);
+                $segUrls = [];
+                foreach (preg_split("/\r?\n/", $m3u8) ?: [] as $ln) {
+                    $t = trim($ln);
+                    if ($t === '' || $t[0] === '#') continue;
+                    $segUrls[] = preg_match('~^https?://~i', $t) ? $t : ($base . ltrim($t, '/'));
+                }
+                if ($segUrls) {
+                    $outFp = @fopen($partPath, 'wb');
+                    if ($outFp) {
+                        foreach ($segUrls as $sUrl) {
+                            [$sSt, $sBytes] = httpGetRaw($sUrl, 8);
+                            if ($sSt >= 200 && $sSt < 300 && $sBytes !== '') {
+                                fwrite($outFp, $sBytes);
+                            }
+                        }
+                        fclose($outFp);
+                        if (is_file($partPath) && filesize($partPath) > 24576) {
+                            $ok = true;
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        $fp = @fopen($partPath, 'wb');
+        if ($fp) {
+            $ch = curl_init($targetUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_FILE => $fp,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 5,
+                CURLOPT_CONNECTTIMEOUT => 6,
+                CURLOPT_TIMEOUT => 25,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_HTTPHEADER => ['User-Agent: ' . $ua],
+            ]);
+            curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_close($ch);
+            fclose($fp);
+            if ($httpCode >= 200 && $httpCode < 300 && is_file($partPath) && filesize($partPath) > 24576) {
+                $ok = true;
+            }
+        }
+    }
+
+    if ($ok) {
+        @rename($partPath, $finalPath);
+    } else {
+        @unlink($partPath);
+    }
+
+    if ($lockFp) {
+        @flock($lockFp, LOCK_UN);
+        @fclose($lockFp);
+        @unlink($dir . '/aud_' . $cacheKey . '.lock');
+    }
+
+    if ($ok && is_file($finalPath) && filesize($finalPath) > 24576) {
+        return [
+            'path' => $finalPath,
+            'internalUri' => '/_internal_audio/' . $baseName,
+            'mime' => $finalMime,
+            'ext' => $finalExt,
+        ];
+    }
+    return null;
+}
+
+function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = '', bool $forceFresh = false): ?array {
+    $ck = 'aud5:' . md5(mb_strtolower($title . '|' . $artist));
+    if (!$forceFresh) {
+        $cached = cacheGet($ck);
+        if (is_array($cached) && !empty($cached['url'])) return $cached;
+    }
 
     // 1) Audius API (MP3 direto, rápido, zero bloqueio e toca em 2o plano)
     $audius = resolveViaAudius($title, $artist, $duration);
@@ -612,12 +794,18 @@ if ($action === 'radios') {
 }
 
 if ($action === 'radio_stream') {
+    @set_time_limit(0);
+    @ignore_user_abort(false);
     $url = trim((string)($_GET['url'] ?? ''));
     if (!preg_match('~^https?://~i', $url)) jsonErr(422, 'URL de rádio inválida.');
     $host = (string)parse_url($url, PHP_URL_HOST);
     if ($host === '' || preg_match('/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i', $host)) {
         jsonErr(403, 'Host não permitido.');
     }
+
+    header('X-Accel-Buffering: no');
+    header('Cache-Control: no-store, no-cache, must-revalidate, no-transform');
+    header('Pragma: no-cache');
 
     $headers = [
         'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36',
@@ -775,6 +963,22 @@ if ($action === 'lyrics') {
     jsonOk($res);
 }
 
+if ($action === 'warm') {
+    @set_time_limit(45);
+    $title = trim((string)($_GET['title'] ?? ''));
+    $artist = trim((string)($_GET['artist'] ?? ''));
+    $duration = (int)($_GET['duration'] ?? 0);
+    if ($title === '') jsonOk(['warmed' => false]);
+    $resolved = resolveAudioUrl($title, $artist, $duration, '');
+    if (!$resolved) jsonOk(['warmed' => false]);
+    $cacheHash = md5(mb_strtolower($title . '|' . $artist));
+    $mat = materializeAudioCacheFile($resolved, $cacheHash);
+    jsonOk([
+        'warmed' => (bool)$mat,
+        'source' => (string)($resolved['source'] ?? ''),
+    ]);
+}
+
 if ($action === 'resolve') {
     $title = trim((string)($_GET['title'] ?? ''));
     $artist = trim((string)($_GET['artist'] ?? ''));
@@ -785,17 +989,14 @@ if ($action === 'resolve') {
         $cachedVid = cacheGet('yt_vid:' . md5(mb_strtolower($title . '|' . $artist)));
         $videoId = is_string($cachedVid) ? $cachedVid : resolveVideoIdForTrack($title, $artist, '');
     }
-    $isHls = !empty($resolved['isHls']);
-    $streamUrl = '';
-    if ($resolved) {
-        $streamUrl = $isHls
-            ? ('/api/music.php?action=hls_proxy&url=' . rawurlencode((string)$resolved['url']))
-            : ('/api/music.php?action=stream&title=' . rawurlencode($title) . '&artist=' . rawurlencode($artist) . '&duration=' . $duration);
-    }
+    // Agora o endpoint stream entrega MP3/M4A contínuo nativo (mesmo para SoundCloud HLS), compatível com 2º plano/tela bloqueada
+    $streamUrl = $resolved
+        ? ('/api/music.php?action=stream&title=' . rawurlencode($title) . '&artist=' . rawurlencode($artist) . '&duration=' . $duration)
+        : '';
     jsonOk([
         'videoId' => $videoId,
         'hasStream' => (bool)$resolved,
-        'isHls' => $isHls,
+        'isHls' => false,
         'source' => (string)($resolved['source'] ?? 'youtube'),
         'streamUrl' => $streamUrl,
     ]);
@@ -833,6 +1034,7 @@ if ($action === 'hls_proxy') {
 }
 
 if ($action === 'stream') {
+    @set_time_limit(0);
     $title = trim((string)($_GET['title'] ?? ''));
     $artist = trim((string)($_GET['artist'] ?? ''));
     $duration = (int)($_GET['duration'] ?? 0);
@@ -845,6 +1047,33 @@ if ($action === 'stream') {
 
     if ($mode === 'url') {
         jsonOk($resolved);
+    }
+
+    // Materializa o áudio completo (inclusive remuxando HLS do SoundCloud p/ MP3 contínuo) e entrega via Nginx X-Accel-Redirect
+    // Suporta nativamente HTTP 206 Partial Content / Range exigido pelo iOS Safari e Android Chrome com tela bloqueada!
+    $cacheHash = md5(mb_strtolower($title . '|' . $artist));
+    $materialized = materializeAudioCacheFile($resolved, $cacheHash);
+    if (!$materialized) {
+        // Caso o link assinado do CDN tenha expirado no cache, renova a URL uma vez
+        $fresh = resolveAudioUrl($title, $artist, $duration, $videoId, true);
+        if ($fresh) {
+            $resolved = $fresh;
+            $materialized = materializeAudioCacheFile($resolved, $cacheHash);
+        }
+    }
+    if ($materialized) {
+        if ($download) {
+            $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
+            header('Content-Disposition: attachment; filename="' . $safeName . '.' . $materialized['ext'] . '"');
+        }
+        header('Content-Type: ' . $materialized['mime']);
+        header('X-Accel-Redirect: ' . $materialized['internalUri']);
+        exit;
+    }
+
+    // Fallback de proxy direto caso /tmp não esteja acessível para X-Accel-Redirect (somente URLs não-HLS)
+    if (!empty($resolved['isHls'])) {
+        jsonErr(502, 'Falha temporária ao preparar áudio contínuo.');
     }
 
     $targetUrl = $resolved['url'];

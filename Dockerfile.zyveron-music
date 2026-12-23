@@ -1,6 +1,6 @@
 FROM php:8.2-fpm-alpine
 
-RUN apk add --no-cache nginx sqlite-dev sqlite-libs curl curl-dev python3 ca-certificates \
+RUN apk add --no-cache nginx sqlite-dev sqlite-libs curl curl-dev python3 ca-certificates ffmpeg \
     && docker-php-ext-install -j$(nproc) pdo_sqlite \
     && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
     && chmod +x /usr/local/bin/yt-dlp
@@ -12,8 +12,8 @@ COPY ["zyveron music/docker/php-fpm-pool.conf", "/usr/local/etc/php-fpm.d/zz-zyv
 COPY ["zyveron music/docker/entrypoint.sh", "/entrypoint.sh"]
 
 RUN chmod +x /entrypoint.sh \
-    && mkdir -p /data/zyveron-music /run/nginx \
-    && chown -R www-data:www-data /var/www/html /data/zyveron-music
+    && mkdir -p /data/zyveron-music /tmp/zm_audio_cache /run/nginx \
+    && chown -R www-data:www-data /var/www/html /data/zyveron-music /tmp/zm_audio_cache
 
 ENV ZYVERON_PRIVATE_DIR=/data/zyveron-music
 
