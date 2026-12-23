@@ -383,6 +383,10 @@ function resolveViaSoundCloud(string $title, string $artist, int $duration = 0):
     $resolved = httpGetJson((string)$chosenTr['url'] . $sep . 'client_id=' . $cid, 5);
     $streamUrl = trim((string)($resolved['url'] ?? ''));
     if ($streamUrl === '' || !filter_var($streamUrl, FILTER_VALIDATE_URL)) return null;
+    // Bloqueia links de prévia curta de 30s do SoundCloud (snipped/preview)
+    if (!empty($chosenTr['snipped']) || stripos($streamUrl, '/preview') !== false || stripos($streamUrl, 'preview=') !== false) {
+        return null;
+    }
 
     $isHls = (($chosenTr['format']['protocol'] ?? '') === 'hls');
     $rawFormatMime = strtolower((string)($chosenTr['format']['mime_type'] ?? 'audio/mpeg'));
@@ -397,7 +401,7 @@ function resolveViaSoundCloud(string $title, string $artist, int $duration = 0):
     ];
 }
 
-function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
+function materializeAudioCacheFile(array $resolved, string $cacheKey, int $expectedDuration = 0): ?array {
     $dir = '/tmp/zm_audio_cache';
     if (!is_dir($dir) && !@mkdir($dir, 0775, true)) return null;
 
@@ -409,6 +413,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
         }
     }
 
+    $minBytes = $expectedDuration >= 90 ? 600000 : 24576;
     $isHls = !empty($resolved['isHls']);
     $rawExt = (string)($resolved['ext'] ?? 'mp3');
     $finalExt = (!$isHls && $rawExt === 'm4a') ? 'm4a' : 'mp3';
@@ -416,7 +421,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
     $baseName = 'aud_' . $cacheKey . '.' . $finalExt;
     $finalPath = $dir . '/' . $baseName;
 
-    if (is_file($finalPath) && filesize($finalPath) > 24576) {
+    if (is_file($finalPath) && filesize($finalPath) > $minBytes) {
         @touch($finalPath);
         return [
             'path' => $finalPath,
@@ -430,7 +435,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
     if ($lockFp) {
         @flock($lockFp, LOCK_EX);
         clearstatcache(true, $finalPath);
-        if (is_file($finalPath) && filesize($finalPath) > 24576) {
+        if (is_file($finalPath) && filesize($finalPath) > $minBytes) {
             @flock($lockFp, LOCK_UN);
             @fclose($lockFp);
             return [
@@ -458,7 +463,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
                 $code = 1;
                 $out = [];
                 @exec($cmd, $out, $code);
-                if ($code === 0 && is_file($partPath) && filesize($partPath) > 24576) {
+                if ($code === 0 && is_file($partPath) && filesize($partPath) > $minBytes) {
                     $ok = true;
                 }
             }
@@ -469,7 +474,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
                 $code = 1;
                 $out = [];
                 @exec($cmd, $out, $code);
-                if ($code === 0 && is_file($partPath) && filesize($partPath) > 24576) {
+                if ($code === 0 && is_file($partPath) && filesize($partPath) > $minBytes) {
                     $ok = true;
                 }
             }
@@ -495,7 +500,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
                             }
                         }
                         fclose($outFp);
-                        if (is_file($partPath) && filesize($partPath) > 24576) {
+                        if (is_file($partPath) && filesize($partPath) > $minBytes) {
                             $ok = true;
                         }
                     }
@@ -519,7 +524,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
             $httpCode = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
             curl_close($ch);
             fclose($fp);
-            if ($httpCode >= 200 && $httpCode < 300 && is_file($partPath) && filesize($partPath) > 24576) {
+            if ($httpCode >= 200 && $httpCode < 300 && is_file($partPath) && filesize($partPath) > $minBytes) {
                 $ok = true;
             }
         }
@@ -537,7 +542,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey): ?array {
         @unlink($dir . '/aud_' . $cacheKey . '.lock');
     }
 
-    if ($ok && is_file($finalPath) && filesize($finalPath) > 24576) {
+    if ($ok && is_file($finalPath) && filesize($finalPath) > $minBytes) {
         return [
             'path' => $finalPath,
             'internalUri' => '/_internal_audio/' . $baseName,
@@ -972,7 +977,7 @@ if ($action === 'warm') {
     $resolved = resolveAudioUrl($title, $artist, $duration, '');
     if (!$resolved) jsonOk(['warmed' => false]);
     $cacheHash = md5(mb_strtolower($title . '|' . $artist));
-    $mat = materializeAudioCacheFile($resolved, $cacheHash);
+    $mat = materializeAudioCacheFile($resolved, $cacheHash, $duration);
     jsonOk([
         'warmed' => (bool)$mat,
         'source' => (string)($resolved['source'] ?? ''),
@@ -1041,8 +1046,9 @@ if ($action === 'stream') {
     $videoId = trim((string)($_GET['videoId'] ?? ''));
     $mode = (string)($_GET['mode'] ?? 'proxy');
     $download = !empty($_GET['download']);
+    $forceFresh = !empty($_GET['fresh']);
 
-    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId);
+    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId, $forceFresh);
     if (!$resolved) jsonErr(404, 'Áudio completo não encontrado para esta faixa.');
 
     if ($mode === 'url') {
@@ -1052,13 +1058,13 @@ if ($action === 'stream') {
     // Materializa o áudio completo (inclusive remuxando HLS do SoundCloud p/ MP3 contínuo) e entrega via Nginx X-Accel-Redirect
     // Suporta nativamente HTTP 206 Partial Content / Range exigido pelo iOS Safari e Android Chrome com tela bloqueada!
     $cacheHash = md5(mb_strtolower($title . '|' . $artist));
-    $materialized = materializeAudioCacheFile($resolved, $cacheHash);
+    $materialized = materializeAudioCacheFile($resolved, $cacheHash, $duration);
     if (!$materialized) {
-        // Caso o link assinado do CDN tenha expirado no cache, renova a URL uma vez
+        // Caso o link assinado do CDN tenha expirado ou retornado prévia curta (<600KB), renova a URL uma vez
         $fresh = resolveAudioUrl($title, $artist, $duration, $videoId, true);
         if ($fresh) {
             $resolved = $fresh;
-            $materialized = materializeAudioCacheFile($resolved, $cacheHash);
+            $materialized = materializeAudioCacheFile($resolved, $cacheHash, $duration);
         }
     }
     if ($materialized) {

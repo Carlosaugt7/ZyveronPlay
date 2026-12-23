@@ -1,6 +1,40 @@
 (function () {
   'use strict';
 
+  // Polyfills leves para Android WebView e iPhone Safari antigos
+  if (!String.prototype.padStart) {
+    String.prototype.padStart = function (len, fill) {
+      var s = String(this);
+      var pad = String(fill === undefined ? ' ' : fill);
+      while (s.length < len) s = pad + s;
+      return s.slice(-Math.max(len, s.length));
+    };
+  }
+  if (!Array.prototype.findIndex) {
+    Array.prototype.findIndex = function (pred) {
+      for (var i = 0; i < this.length; i++) {
+        if (pred(this[i], i, this)) return i;
+      }
+      return -1;
+    };
+  }
+
+  var isLegacyIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = document.getElementById('zm-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'zm-toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = 'visible';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.className = ''; }, 4200);
+  }
+
   var app = document.getElementById('app');
   var audio = document.getElementById('zm-audio');
   var lyricsCache = {};
@@ -12,6 +46,7 @@
   var lastHiddenTs = 0;
   var autoResumeCount = 0;
   var consecutiveTrackErrors = 0;
+  var triedFreshForId = '';
   var triedClientFallbackForId = '';
   var radioReconnectTimer = null;
   var radioReconnectAttempts = 0;
@@ -51,6 +86,12 @@
     navigator.serviceWorker.register('/sw.js').then(function (reg) {
       reg.update().catch(function () {});
     }).catch(function () {});
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!window.__zmSwReloaded) {
+        window.__zmSwReloaded = true;
+        try { if (!state.playing) window.location.reload(); } catch (_) {}
+      }
+    });
   }
 
   function loadJson(key, fallback) {
@@ -312,9 +353,18 @@
         if (idx >= hosts.length) return Promise.resolve('');
         return fetch(hosts[idx] + encodeURIComponent(videoId)).then(function (r) { return r.json(); }).then(function (d) {
           var list = (d && d.audioStreams) || [];
+          // Prioriza M4A/MP4/MP3 — ignora WebM/Opus no iPhone/Safari antigo para não disparar erro e pular faixa
+          var best = '';
           for (var i = 0; i < list.length; i++) {
-            if (list[i] && list[i].url) return list[i].url;
+            var item = list[i];
+            if (!item || !item.url) continue;
+            var mime = String(item.mimeType || '').toLowerCase();
+            if (mime.indexOf('audio/mp4') >= 0 || mime.indexOf('audio/mpeg') >= 0 || mime.indexOf('m4a') >= 0) {
+              return item.url;
+            }
+            if (!isLegacyIos && !best) best = item.url;
           }
+          if (best) return best;
           return tryHost(idx + 1);
         }).catch(function () { return tryHost(idx + 1); });
       }
@@ -328,10 +378,11 @@
     autoResumeCount = 0;
     try {
       audio.src = url;
-      audio.load();
       var p = audio.play();
       if (p && p.catch) {
-        p.catch(function () {
+        p.catch(function (err) {
+          // AbortError ocorre durante troca rápida de música; não tratar como erro fatal
+          if (err && err.name === 'AbortError') return;
           if (track && track.isRadio && !track.usingProxy && track.proxyUrl) {
             track.usingProxy = true;
             track.streamUrl = track.proxyUrl;
@@ -344,6 +395,9 @@
           }
           state.playing = false;
           updateMiniState();
+          if (err && err.name === 'NotAllowedError') {
+            showToast('Toque em ▶ para liberar o áudio neste aparelho.');
+          }
         });
       }
     } catch (_) {}
@@ -510,6 +564,7 @@
       state.queueIdx = list.findIndex(function (t) { return t.id === track.id; });
     }
     state.currentTrack = track;
+    triedFreshForId = '';
     triedClientFallbackForId = '';
     var cachedLyr = lyricsCache[track.id];
     state.lyrics = cachedLyr ? parseLrc(cachedLyr.syncedLyrics || '') : [];
@@ -823,33 +878,43 @@
       audio.play().catch(function () {});
       return;
     }
-    // Fallback direto client-side (Audius/Piped) no mesmo <audio> nativo antes de pular para a próxima música
+    // 1ª recuperação: força o servidor a renovar a fonte (&fresh=1) antes de desistir da faixa
+    if (!isOffline(cur) && triedFreshForId !== cur.id) {
+      triedFreshForId = cur.id;
+      var freshUrl = streamUrlFor(cur, false) + '&fresh=1&_t=' + Date.now();
+      audio.src = freshUrl;
+      audio.play().catch(function () {});
+      return;
+    }
+    // 2ª recuperação: fallback direto client-side (Audius/Piped compatível com iOS/Android)
     if (triedClientFallbackForId !== cur.id) {
       triedClientFallbackForId = cur.id;
       tryClientDirectAudio(cur, '').then(function (directUrl) {
         if (!state.currentTrack || state.currentTrack.id !== cur.id || userPaused) return;
         if (directUrl) {
           audio.src = directUrl;
-          audio.play().catch(function () {});
+          audio.play().catch(function () {
+            state.playing = false;
+            updateMiniState();
+            showToast('Toque em ▶ para iniciar a música.');
+          });
           return;
         }
-        if (state.queue.length > 1 && consecutiveTrackErrors < 3) {
+        if (state.queue.length > 1 && consecutiveTrackErrors < 1) {
           consecutiveTrackErrors++;
-          setTimeout(function () { playNext(true); }, 500);
+          showToast('Faixa indisponível, tentando a próxima...');
+          setTimeout(function () { if (!userPaused) playNext(true); }, 600);
         } else {
           state.playing = false;
           updateMiniState();
+          showToast('Não foi possível tocar esta música agora. Toque em ▶ para tentar de novo.');
         }
       });
       return;
     }
-    if (state.queue.length > 1 && consecutiveTrackErrors < 3) {
-      consecutiveTrackErrors++;
-      setTimeout(function () { playNext(true); }, 500);
-      return;
-    }
     state.playing = false;
     updateMiniState();
+    showToast('Não foi possível tocar esta música agora. Escolha outra faixa.');
   });
 
   function resolveAbsoluteUrl(src) {
