@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -40,6 +42,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.vortexmax.app.data.NetworkSecurityHelper
@@ -64,10 +68,13 @@ import kotlin.math.abs
 
 class KaraokeActivity : AppCompatActivity() {
 
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var nativeVideoView: PlayerView
     private lateinit var webView: WebView
     private var karaokeExo: ExoPlayer? = null
     private var activeReqId: Int = 0
     private var isMuted: Boolean = false
+    private var nativeVideoVisible: Boolean = false
     private var audioFocusRequest: AudioFocusRequest? = null
 
     @OptIn(UnstableApi::class)
@@ -175,7 +182,9 @@ class KaraokeActivity : AppCompatActivity() {
         }
 
         override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-            return if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT && inputAudioFormat.channelCount in 1..2) {
+            val validEncoding = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
+                inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+            return if (validEncoding && inputAudioFormat.channelCount >= 1) {
                 inputAudioFormat
             } else {
                 AudioProcessor.AudioFormat.NOT_SET
@@ -189,7 +198,9 @@ class KaraokeActivity : AppCompatActivity() {
             if (trackingEnabled && (!firstOnsetReported || !postVignetteReported) && inputAudioFormat.sampleRate > 0) {
                 val sr = inputAudioFormat.sampleRate
                 val ch = inputAudioFormat.channelCount.coerceAtLeast(1)
-                val bytesPerFrame = 2 * ch
+                val isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+                val bytesPerSample = if (isFloat) 4 else 2
+                val bytesPerFrame = bytesPerSample * ch
                 val maxInspectFrames = sr * 45L
                 val framesPerWindow = (sr / 20).coerceAtLeast(1).toLong() // Janelas de 50ms
 
@@ -203,8 +214,14 @@ class KaraokeActivity : AppCompatActivity() {
                             windowStartFrame = totalFramesRead + f
                         }
                         if ((f and 3) == 0) {
-                            val sample = view.getShort(basePos + f * bytesPerFrame).toInt()
-                            windowAbsSum += abs(sample)
+                            val byteOffset = basePos + f * bytesPerFrame
+                            val sampleAmp = if (isFloat) {
+                                val fl = view.getFloat(byteOffset)
+                                if (fl.isNaN() || fl.isInfinite()) 0 else (abs(fl).coerceAtMost(1.0f) * 32767f).toInt()
+                            } else {
+                                abs(view.getShort(byteOffset).toInt())
+                            }
+                            windowAbsSum += sampleAmp
                             windowSamplesAccum++
                         }
                         windowFramesAccum++
@@ -230,7 +247,7 @@ class KaraokeActivity : AppCompatActivity() {
 
         private fun evaluateWindow(winSec: Double, avgAmp: Long) {
             if (!firstOnsetReported) {
-                if (avgAmp > 440L) {
+                if (avgAmp > 420L) {
                     if (activeWindows == 0) {
                         candidateOnsetSec = winSec
                     }
@@ -255,26 +272,28 @@ class KaraokeActivity : AppCompatActivity() {
 
             if (postVignetteReported) return
 
-            // Monitora até os primeiros 25s para detectar fim de vinheta sonora (jingle + corte de silêncio + música real)
+            // Monitora até os primeiros 25s para detectar fim de vinheta sonora (jingle + vale de energia/silêncio + música real)
             if (winSec > 25.0 || firstSoundSec >= 5.5) {
                 postVignetteReported = true
                 return
             }
 
+            val jingleAvg = if (jingleWindows > 0) (jingleAmpSum / jingleWindows) else 0L
+            // Detecta tanto silêncio absoluto (< 250) quanto vale relativo de reverb (> 72% de queda na energia da vinheta)
+            val relativeValleyThreshold = maxOf(250L, (jingleAvg * 28L) / 100L)
+
             if (!inPostJingleGap) {
-                if (avgAmp >= 300L) {
+                if (avgAmp >= relativeValleyThreshold) {
                     jingleWindows++
                     jingleAmpSum += avgAmp
                     quietWindows = 0
-                    // Se passou de 17s contínuos sem nenhum corte de silêncio, já é a própria música tocando
                     if (jingleWindows > 340) {
                         postVignetteReported = true
                     }
-                } else if (avgAmp < 235L) {
+                } else {
                     quietWindows++
-                    val jingleAvg = if (jingleWindows > 0) (jingleAmpSum / jingleWindows) else 0L
-                    // Vinheta sonora entre 0.7s (14 janelas) e 16.5s (330 janelas) seguida de >= 250ms (5 janelas) de silêncio limpo
-                    if (jingleWindows in 14..330 && jingleAvg >= 520L && quietWindows >= 5) {
+                    // Vinheta sonora entre 0.7s (14 janelas) e 16.5s (330 janelas) seguida de >= 200ms (4 janelas) de vale
+                    if (jingleWindows in 14..330 && jingleAvg >= 520L && quietWindows >= 4) {
                         inPostJingleGap = true
                         gapWindowsTotal = quietWindows
                         reentryWindows = 0
@@ -282,26 +301,26 @@ class KaraokeActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                if (avgAmp > 450L) {
+                val reentryThreshold = maxOf(440L, (relativeValleyThreshold * 18L) / 10L)
+                if (avgAmp > reentryThreshold) {
                     if (reentryWindows == 0) {
                         reentryCandidateSec = winSec
                     }
                     reentryWindows++
                     reentryDipTolerance = 0
-                    // Confirma entrada real da introdução musical ao sustentar >= 850ms (17 janelas)
-                    if (reentryWindows >= 17) {
+                    // Confirma entrada real da introdução musical ao sustentar >= 750ms (15 janelas)
+                    if (reentryWindows >= 15) {
                         postVignetteReported = true
                         onPostVignetteDetected(reentryCandidateSec, firstSoundSec)
                     }
                 } else if (reentryWindows > 0 && avgAmp >= 240L && reentryDipTolerance < 2) {
-                    // Tolera breve respiro rítmico entre o 1º e o 2º acorde da introdução real
                     reentryDipTolerance++
                     reentryWindows++
                 } else {
                     reentryWindows = 0
                     reentryDipTolerance = 0
                     gapWindowsTotal++
-                    if (gapWindowsTotal > 120) { // > 6s de silêncio
+                    if (gapWindowsTotal > 120) {
                         postVignetteReported = true
                     }
                 }
@@ -309,19 +328,42 @@ class KaraokeActivity : AppCompatActivity() {
         }
     }
 
+    @OptIn(UnstableApi::class)
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        webView = WebView(this).apply {
+        rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#040B1A"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        nativeVideoView = PlayerView(this).apply {
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         }
-        setContentView(webView)
+
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        rootContainer.addView(nativeVideoView)
+        rootContainer.addView(webView)
+        setContentView(rootContainer)
 
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -428,8 +470,8 @@ class KaraokeActivity : AppCompatActivity() {
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(true)
                     .setAudioProcessors(arrayOf(onsetProcessor))
                     .build()
             }
@@ -454,12 +496,21 @@ class KaraokeActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun startNativePlayback(url: String, customUa: String, startSec: Int = 0) {
+    private fun startNativePlayback(url: String, customUa: String, startSec: Int = 0, showVideo: Boolean = false) {
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             uiHandler.removeCallbacks(exoTicker)
-            onsetProcessor.resetForNewTrack(enableDetection = (startSec == 0))
+            onsetProcessor.resetForNewTrack(enableDetection = (startSec == 0 && !showVideo))
             val exo = karaokeExo ?: buildExoPlayerWithOnsetDetector().also { karaokeExo = it }
+
+            nativeVideoVisible = showVideo
+            if (showVideo) {
+                nativeVideoView.player = exo
+                nativeVideoView.visibility = View.VISIBLE
+            } else {
+                nativeVideoView.player = null
+                nativeVideoView.visibility = View.GONE
+            }
 
             val ua = customUa.ifBlank { desktopUserAgent }
             val httpFactory = OkHttpDataSource.Factory(http).setUserAgent(ua)
@@ -676,6 +727,12 @@ class KaraokeActivity : AppCompatActivity() {
                             }
                         }
 
+                        // Sincronia LRC estrita garantida: legenda manual própria do vídeo OU mesma gravação/BPM (diferença <= 4s)
+                        val strictLrcMatch = finalSynced.isNotBlank() && (
+                            nativeVideoSynced ||
+                                (topVideoDur > 30 && finalLrcDuration > 30 && abs(topVideoDur - finalLrcDuration) <= 4)
+                            )
+
                         payload.put("ok", true)
                         payload.put("syncedLyrics", finalSynced)
                         payload.put("plainLyrics", chosenLrc?.plainLyrics?.ifBlank { bestPlain } ?: bestPlain)
@@ -684,6 +741,7 @@ class KaraokeActivity : AppCompatActivity() {
                         payload.put("firstLineSec", finalFirstLineSec)
                         payload.put("lastLineSec", finalLastLineSec)
                         payload.put("nativeVideoSynced", nativeVideoSynced)
+                        payload.put("strictLrcMatch", strictLrcMatch)
                         payload.put("durationDiffSec", if (bestDurationDiff == 999) 0 else bestDurationDiff)
                         payload.put("syncTrusted", syncTrusted && finalSynced.isNotBlank())
                         payload.put("videos", orderedVideos)
@@ -698,13 +756,18 @@ class KaraokeActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun startNativeFallback(reqId: Int, videoId: String, fallbackQuery: String, startSec: Int) {
+            startNativeMedia(reqId, videoId, fallbackQuery, startSec, false)
+        }
+
+        @JavascriptInterface
+        fun startNativeMedia(reqId: Int, videoId: String, fallbackQuery: String, startSec: Int, includeVideo: Boolean) {
             activeReqId = reqId
             val safeStart = startSec.coerceAtLeast(0)
             lifecycleScope.launch(Dispatchers.IO) {
                 var streamPair: Pair<String, String>? = null
                 runCatching {
                     if (videoId.isNotBlank()) {
-                        streamPair = extractAudioStream(videoId)
+                        streamPair = if (includeVideo) extractVideoStream(videoId) else extractAudioStream(videoId)
                     }
                     if (streamPair == null && fallbackQuery.isNotBlank()) {
                         val rawList = fetchYouTubeSearch("$fallbackQuery karaoke instrumental")
@@ -714,7 +777,7 @@ class KaraokeActivity : AppCompatActivity() {
                             if (activeReqId != reqId) return@launch
                             val vid = list.optJSONObject(i)?.optString("id", "").orEmpty()
                             if (vid.isNotBlank()) {
-                                val cand = extractAudioStream(vid)
+                                val cand = if (includeVideo) extractVideoStream(vid) else extractAudioStream(vid)
                                 if (cand != null) {
                                     streamPair = cand
                                     break
@@ -726,10 +789,38 @@ class KaraokeActivity : AppCompatActivity() {
                 if (activeReqId != reqId) return@launch
                 val resolved = streamPair
                 if (resolved != null) {
-                    emitNativeAudioEvent("ready", safeStart.toDouble(), 0.0)
-                    startNativePlayback(resolved.first, resolved.second, safeStart)
+                    emitNativeAudioEvent("ready", safeStart.toDouble(), 0.0, if (includeVideo) "video" else "audio")
+                    startNativePlayback(resolved.first, resolved.second, safeStart, showVideo = includeVideo)
                 } else {
                     emitNativeAudioEvent("error", 0.0, 0.0, "Alternando para reprodutor web.")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun setNativeVideoBounds(cssLeft: Float, cssTop: Float, cssWidth: Float, cssHeight: Float, cssViewportW: Float, cssViewportH: Float, visible: Boolean) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                nativeVideoVisible = visible
+                if (!visible || cssWidth <= 2f || cssHeight <= 2f || cssViewportW <= 0f || cssViewportH <= 0f) {
+                    nativeVideoView.visibility = View.GONE
+                    return@runOnUiThread
+                }
+                val rootW = rootContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                val rootH = rootContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                val scaleX = rootW.toFloat() / cssViewportW
+                val scaleY = rootH.toFloat() / cssViewportH
+                val lp = FrameLayout.LayoutParams(
+                    (cssWidth * scaleX).toInt().coerceAtLeast(2),
+                    (cssHeight * scaleY).toInt().coerceAtLeast(2),
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    leftMargin = (cssLeft * scaleX).toInt().coerceAtLeast(0)
+                    topMargin = (cssTop * scaleY).toInt().coerceAtLeast(0)
+                }
+                nativeVideoView.layoutParams = lp
+                if (nativeVideoView.player != null) {
+                    nativeVideoView.visibility = View.VISIBLE
                 }
             }
         }
@@ -762,6 +853,9 @@ class KaraokeActivity : AppCompatActivity() {
             activeReqId++
             runOnUiThread {
                 uiHandler.removeCallbacks(exoTicker)
+                nativeVideoVisible = false
+                nativeVideoView.visibility = View.GONE
+                nativeVideoView.player = null
                 karaokeExo?.stop()
             }
         }
@@ -1103,7 +1197,7 @@ class KaraokeActivity : AppCompatActivity() {
      * converte VTT/SRT para .LRC (100% sincronizado com o próprio vídeo!).
      */
     private fun extractManualYoutubeSubtitlesAsLrc(videoId: String): String {
-        return runCatching {
+        val viaNp = runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
             val subs = info.subtitles ?: return@runCatching ""
             val manualSub = subs.firstOrNull { !it.isAutoGenerated && it.languageTag.startsWith("pt", ignoreCase = true) }
@@ -1116,8 +1210,47 @@ class KaraokeActivity : AppCompatActivity() {
             val req = Request.Builder().url(subUrl).header("User-Agent", desktopUserAgent).build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching ""
-                val rawSub = resp.body?.string().orEmpty()
-                convertVttOrXmlToLrc(rawSub)
+                convertVttOrXmlToLrc(resp.body?.string().orEmpty())
+            }
+        }.getOrDefault("")
+        if (viaNp.isNotBlank()) return viaNp
+
+        // Fallback via Innertube captionTracks (pega legendas manuais mesmo quando NewPipe não lista)
+        return runCatching {
+            val payload =
+                """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"1.60.19","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", vrUserAgent)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val trackUrl = http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use ""
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                val tracks = root.getAsJsonObject("captions")
+                    ?.getAsJsonObject("playerCaptionsTracklistRenderer")
+                    ?.getAsJsonArray("captionTracks")
+                    ?: return@use ""
+                var chosenUrl = ""
+                for (el in tracks) {
+                    val obj = el.asJsonObject
+                    val kind = obj.get("kind")?.asString.orEmpty()
+                    if (kind.equals("asr", ignoreCase = true)) continue // Ignora legenda automática de voz
+                    val baseUrl = obj.get("baseUrl")?.asString.orEmpty()
+                    if (baseUrl.startsWith("http")) {
+                        val lang = obj.get("languageCode")?.asString.orEmpty()
+                        if (chosenUrl.isBlank() || lang.startsWith("pt", ignoreCase = true)) {
+                            chosenUrl = baseUrl
+                        }
+                    }
+                }
+                chosenUrl
+            }
+            if (trackUrl.isBlank()) return@runCatching ""
+            val subReq = Request.Builder().url(trackUrl).header("User-Agent", vrUserAgent).build()
+            http.newCall(subReq).execute().use { r ->
+                if (!r.isSuccessful) "" else convertVttOrXmlToLrc(r.body?.string().orEmpty())
             }
         }.getOrDefault("")
     }
@@ -1182,9 +1315,81 @@ class KaraokeActivity : AppCompatActivity() {
         return if (count >= 5) out.toString() else ""
     }
 
+    /**
+     * Extrai stream de VÍDEO + ÁUDIO (MP4 720p/360p ou HLS) do próprio vídeo de Videokê/Karaokê
+     * para reprodução nativa limpa no PlayerView do ExoPlayer (100% sincronizado sílaba por sílaba, 0% anúncios!).
+     */
+    private fun extractVideoStream(videoId: String): Pair<String, String>? {
+        val np = runCatching {
+            val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+            @Suppress("DEPRECATION")
+            val muxed = info.videoStreams
+                .filter { !it.isVideoOnly && !it.content.isNullOrBlank() }
+                .maxByOrNull { it.resolution?.replace("p", "")?.toIntOrNull() ?: 0 }
+                ?.content
+            if (!muxed.isNullOrBlank()) return@runCatching muxed to desktopUserAgent
+            val hls = info.hlsUrl
+            if (!hls.isNullOrBlank()) return@runCatching hls to desktopUserAgent
+            null
+        }.getOrNull()
+        if (np != null) return np
+
+        val vrVideo = runCatching {
+            val payload =
+                """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"1.60.19","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", vrUserAgent)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                if (root.getAsJsonObject("playabilityStatus")?.get("status")?.asString != "OK") return@runCatching null
+                val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
+                val muxed = sd.getAsJsonArray("formats")?.mapNotNull { el ->
+                    val o = el.asJsonObject
+                    val u = o.get("url")?.asString.orEmpty()
+                    val h = o.get("height")?.asInt ?: 0
+                    if (u.isNotBlank()) h to u else null
+                }?.maxByOrNull { it.first }?.second
+                muxed ?: sd.get("hlsManifestUrl")?.asString
+            }
+        }.getOrNull()
+        if (!vrVideo.isNullOrBlank()) return vrVideo to vrUserAgent
+
+        val iosVideo = runCatching {
+            val payload =
+                """{"context":{"client":{"clientName":"IOS","clientVersion":"19.45.4","deviceMake":"Apple","deviceModel":"iPhone16,2","hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                .header("User-Agent", iosUserAgent)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                if (root.getAsJsonObject("playabilityStatus")?.get("status")?.asString != "OK") return@runCatching null
+                val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
+                sd.get("hlsManifestUrl")?.asString ?: sd.getAsJsonArray("formats")?.mapNotNull { el ->
+                    el.asJsonObject.get("url")?.asString?.takeIf { it.isNotBlank() }
+                }?.lastOrNull()
+            }
+        }.getOrNull()
+        return if (iosVideo.isNullOrBlank()) null else iosVideo to iosUserAgent
+    }
+
     private fun extractAudioStream(videoId: String): Pair<String, String>? {
         val np = runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+            // Prioriza M4A/MP4 AAC (timestamps PTS precisos para seek e decodificação PCM 16-bit universal)
+            val m4a = info.audioStreams
+                .filter { !it.content.isNullOrBlank() && it.format?.mimeType?.contains("mp4", ignoreCase = true) == true }
+                .maxByOrNull { it.averageBitrate }
+                ?.content
+            if (!m4a.isNullOrBlank()) return@runCatching m4a to desktopUserAgent
             val audio = info.audioStreams
                 .filter { !it.content.isNullOrBlank() }
                 .maxByOrNull { it.averageBitrate }
@@ -1210,7 +1415,15 @@ class KaraokeActivity : AppCompatActivity() {
                 val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
                 if (root.getAsJsonObject("playabilityStatus")?.get("status")?.asString != "OK") return@runCatching null
                 val sd = root.getAsJsonObject("streamingData") ?: return@runCatching null
-                val audio = sd.getAsJsonArray("adaptiveFormats")?.mapNotNull { el ->
+                val formats = sd.getAsJsonArray("adaptiveFormats")
+                val m4a = formats?.mapNotNull { el ->
+                    val o = el.asJsonObject
+                    val mime = o.get("mimeType")?.asString.orEmpty()
+                    val u = o.get("url")?.asString.orEmpty()
+                    if (mime.startsWith("audio/mp4") && u.isNotBlank()) u else null
+                }?.lastOrNull()
+                if (!m4a.isNullOrBlank()) return@runCatching m4a
+                val audio = formats?.mapNotNull { el ->
                     val o = el.asJsonObject
                     val mime = o.get("mimeType")?.asString.orEmpty()
                     val u = o.get("url")?.asString.orEmpty()
@@ -1358,6 +1571,7 @@ class KaraokeActivity : AppCompatActivity() {
         uiHandler.removeCallbacks(exoTicker)
         abandonKaraokeAudioFocus()
         runCatching {
+            nativeVideoView.player = null
             karaokeExo?.release()
             karaokeExo = null
         }
