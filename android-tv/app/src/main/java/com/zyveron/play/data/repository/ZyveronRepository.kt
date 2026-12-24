@@ -311,6 +311,11 @@ class ZyveronRepository(private val context: Context) {
 
     private val syncMutex = Mutex()
 
+    /** Avisos da última sincronização (ex.: "Filmes: HTTP 502"). Vazio = catálogo completo. */
+    @Volatile
+    var lastSyncWarnings: List<String> = emptyList()
+        private set
+
     fun buildSeriesStreamUrl(serverDns: String, username: String, password: String, episodeId: String, containerExt: String = "mp4"): String =
         UrlHelper.buildSeriesStreamUrl(serverDns, username, password, episodeId, containerExt)
 
@@ -337,10 +342,15 @@ class ZyveronRepository(private val context: Context) {
         fallbackDns: List<String> = emptyList(),
         onResolvedWorkingDns: ((String) -> Unit)? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
-        if (!syncMutex.tryLock()) {
-            Log.w("ZyveronRepo", "Sincronização já em execução. Aguardando liberação.")
-            return@withContext Result.success(channelDao.getChannelCount())
+        // Se uma sincronização anterior foi cancelada (troca de lista), aguarda ela liberar em vez de ignorar a nova
+        val locked = syncMutex.tryLock() ||
+            (kotlinx.coroutines.withTimeoutOrNull(90_000L) { syncMutex.lock(); true } == true)
+        if (!locked) {
+            Log.w("ZyveronRepo", "Outra sincronização ainda em andamento após 90s.")
+            return@withContext Result.failure(IllegalStateException("Outra atualização ainda em andamento. Tente novamente."))
         }
+        val warnings = mutableListOf<String>()
+        lastSyncWarnings = emptyList()
         try {
             val cleanDns = UrlHelper.normalizeUrl(serverDns)
             val cleanUser = username.trim()
@@ -392,32 +402,59 @@ class ZyveronRepository(private val context: Context) {
 
             // 2. SINCRONIZA FILMES (VOD) NA ROTA FUNCIONAL
             if (liveSuccess || candidates.size == 1) {
-                try {
-                    syncVodStreams(workingDns, cleanUser, cleanPass)
-                    val currentVod = channelDao.getVodCount()
-                    _vodCount.value = currentVod
-                    Log.d("ZyveronRepo", "VODs sincronizados em $workingDns: $currentVod filmes disponíveis.")
-                } catch (t: Throwable) {
-                    if (t is kotlinx.coroutines.CancellationException) throw t
-                    Log.e("ZyveronRepo", "Falha na sincronização de VODs: ${t.message}", t)
+                var vodAttempt = 0
+                while (true) {
+                    try {
+                        syncVodStreams(workingDns, cleanUser, cleanPass)
+                        val currentVod = channelDao.getVodCount()
+                        _vodCount.value = currentVod
+                        Log.d("ZyveronRepo", "VODs sincronizados em $workingDns: $currentVod filmes disponíveis.")
+                        break
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        vodAttempt++
+                        Log.e("ZyveronRepo", "Falha na sincronização de VODs (tentativa $vodAttempt): ${t.message}", t)
+                        if (vodAttempt >= 2) {
+                            warnings.add("Filmes: ${t.message ?: "falha ao baixar"}")
+                            break
+                        }
+                        kotlinx.coroutines.delay(1500L)
+                    }
                 }
 
                 // 3. SINCRONIZA SÉRIES NA ROTA FUNCIONAL
-                try {
-                    syncSeriesStreams(workingDns, cleanUser, cleanPass)
-                    val currentSeries = channelDao.getSeriesCount()
-                    _seriesCount.value = currentSeries
-                    Log.d("ZyveronRepo", "Séries sincronizadas em $workingDns: $currentSeries séries disponíveis.")
-                } catch (t: Throwable) {
-                    if (t is kotlinx.coroutines.CancellationException) throw t
-                    Log.e("ZyveronRepo", "Falha na sincronização de Séries: ${t.message}", t)
+                var seriesAttempt = 0
+                while (true) {
+                    try {
+                        syncSeriesStreams(workingDns, cleanUser, cleanPass)
+                        val currentSeries = channelDao.getSeriesCount()
+                        _seriesCount.value = currentSeries
+                        Log.d("ZyveronRepo", "Séries sincronizadas em $workingDns: $currentSeries séries disponíveis.")
+                        break
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        seriesAttempt++
+                        Log.e("ZyveronRepo", "Falha na sincronização de Séries (tentativa $seriesAttempt): ${t.message}", t)
+                        if (seriesAttempt >= 2) {
+                            warnings.add("Séries: ${t.message ?: "falha ao baixar"}")
+                            break
+                        }
+                        kotlinx.coroutines.delay(1500L)
+                    }
                 }
+            } else {
+                warnings.add("Canais: ${liveError?.message ?: "servidor indisponível"}")
             }
 
             val totalChannels = channelDao.getChannelCount()
             _liveCount.value = totalChannels
             _vodCount.value = channelDao.getVodCount()
             _seriesCount.value = channelDao.getSeriesCount()
+
+            if (liveSuccess && totalChannels == 0) warnings.add("Canais: lista vazia no servidor")
+            if (_vodCount.value == 0 && warnings.none { it.startsWith("Filmes") }) warnings.add("Filmes: nenhum filme retornado")
+            if (_seriesCount.value == 0 && warnings.none { it.startsWith("Séries") }) warnings.add("Séries: nenhuma série retornada")
+            lastSyncWarnings = warnings.toList()
 
             Log.d("ZyveronRepo", "Sincronização concluída: ${_liveCount.value} canais, ${_vodCount.value} filmes, ${_seriesCount.value} séries.")
 
@@ -832,6 +869,7 @@ class ZyveronRepository(private val context: Context) {
 
         // Filmes VOD via Streaming (zero OOM e velocidade ultra-rápida)
         val parsedVods = mutableListOf<VodEntity>()
+        var vodFetchError: String? = null
         try {
             val vodUrl = "$cleanDns/player_api.php?username=$encUser&password=$encPass&action=get_vod_streams"
             client.newCall(Request.Builder().url(vodUrl).build()).execute().use { response ->
@@ -839,10 +877,17 @@ class ZyveronRepository(private val context: Context) {
                     response.body?.byteStream()?.let { stream ->
                         parsedVods.addAll(parseVodsStreaming(stream))
                     }
+                } else {
+                    vodFetchError = "HTTP ${response.code}"
                 }
             }
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             Log.w("ZyveronRepo", "Erro ao buscar filmes VOD: ${t.message}")
+            vodFetchError = t.message ?: "erro de conexão"
+        }
+        if (parsedVods.isEmpty() && vodFetchError != null) {
+            throw IllegalStateException(vodFetchError)
         }
 
         if (parsedVods.isNotEmpty()) {
@@ -878,6 +923,7 @@ class ZyveronRepository(private val context: Context) {
 
         // Séries via Streaming
         val parsedSeries = mutableListOf<SeriesEntity>()
+        var seriesFetchError: String? = null
         try {
             val seriesUrl = "$cleanDns/player_api.php?username=$encUser&password=$encPass&action=get_series"
             client.newCall(Request.Builder().url(seriesUrl).build()).execute().use { response ->
@@ -885,10 +931,17 @@ class ZyveronRepository(private val context: Context) {
                     response.body?.byteStream()?.let { stream ->
                         parsedSeries.addAll(parseSeriesStreaming(stream))
                     }
+                } else {
+                    seriesFetchError = "HTTP ${response.code}"
                 }
             }
         } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             Log.w("ZyveronRepo", "Erro ao buscar séries: ${t.message}")
+            seriesFetchError = t.message ?: "erro de conexão"
+        }
+        if (parsedSeries.isEmpty() && seriesFetchError != null) {
+            throw IllegalStateException(seriesFetchError)
         }
 
         if (parsedSeries.isNotEmpty()) {

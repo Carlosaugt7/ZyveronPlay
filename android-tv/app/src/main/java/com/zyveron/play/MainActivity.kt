@@ -279,6 +279,7 @@ fun MainContent(
 
                 var isSyncing by remember { mutableStateOf(false) }
                 var activeSyncJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                var lastSyncedPlaylistKey by remember { mutableStateOf("") }
 
                 fun performSync(isManual: Boolean, forceClear: Boolean = false, cancelPrevious: Boolean = false) {
                     if (cancelPrevious) {
@@ -323,11 +324,18 @@ fun MainContent(
                             )
 
                             if (isManual) {
+                                val warnings = repository.lastSyncWarnings
                                 if (result.isSuccess) {
                                     val totalChannels = result.getOrDefault(0)
                                     val totalVods = repository.getVodCount()
                                     val totalSeries = repository.getSeriesCount()
-                                    if (totalChannels > 0 || totalVods > 0 || totalSeries > 0) {
+                                    if (warnings.isNotEmpty()) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "⚠️ Atualização parcial ($totalChannels canais, $totalVods filmes, $totalSeries séries). Pendências: ${warnings.joinToString("; ")}",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    } else if (totalChannels > 0 || totalVods > 0 || totalSeries > 0) {
                                         android.widget.Toast.makeText(context, "✅ Catálogo atualizado: $totalChannels canais, $totalVods filmes, $totalSeries séries", android.widget.Toast.LENGTH_SHORT).show()
                                     } else if (countBefore > 0) {
                                         android.widget.Toast.makeText(context, "⚠️ Servidor retornou vazio. Mantendo catálogo em cache ($countBefore canais).", android.widget.Toast.LENGTH_LONG).show()
@@ -342,6 +350,12 @@ fun MainContent(
                                         android.widget.Toast.makeText(context, "⚠️ Falha ao atualizar: $err", android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
+                            } else if (result.isSuccess && repository.lastSyncWarnings.isNotEmpty()) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "⚠️ Algumas categorias não sincronizaram: ${repository.lastSyncWarnings.joinToString("; ")}",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
                             }
                         } catch (t: Throwable) {
                             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -358,11 +372,14 @@ fun MainContent(
                 // Sincroniza automaticamente quando o banco estiver incompleto ou quando a DNS/lista mudar
                 LaunchedEffect(cleanDns, state.username, state.activePlaylistIndex) {
                     if (cleanDns.isNotBlank() && state.username.isNotBlank()) {
+                        val playlistKey = "${state.activePlaylistIndex}|$cleanDns|${state.username}"
+                        val playlistChanged = lastSyncedPlaylistKey.isNotEmpty() && lastSyncedPlaylistKey != playlistKey
+                        lastSyncedPlaylistKey = playlistKey
                         val currentChannels = repository.getChannelCount()
                         val currentVods = repository.getVodCount()
                         val currentSeries = repository.getSeriesCount()
-                        if (currentChannels == 0 || currentVods == 0 || currentSeries == 0) {
-                            performSync(isManual = false, forceClear = false, cancelPrevious = true)
+                        if (playlistChanged || currentChannels == 0 || currentVods == 0 || currentSeries == 0) {
+                            performSync(isManual = playlistChanged, forceClear = false, cancelPrevious = true)
                         }
                     }
                 }
@@ -549,11 +566,9 @@ fun MainContent(
                                 if (idx != state.activePlaylistIndex) {
                                     activeSyncJob?.cancel()
                                     isSyncing = false
-                                    coroutineScope.launch {
-                                        android.widget.Toast.makeText(context, "🔄 Alternando para Lista ${idx + 1}...", android.widget.Toast.LENGTH_SHORT).show()
-                                        repository.clearAllCatalog()
-                                        deviceManager.switchPlaylist(idx)
-                                    }
+                                    android.widget.Toast.makeText(context, "🔄 Alternando para Lista ${idx + 1}...", android.widget.Toast.LENGTH_SHORT).show()
+                                    // Não apaga o catálogo antes da importação da nova lista ter sucesso
+                                    deviceManager.switchPlaylist(idx)
                                 }
                             },
                             onDisconnect = {

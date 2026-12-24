@@ -132,6 +132,9 @@ class FirestoreDeviceManager(private val context: Context) {
     private var notificationsListener: ListenerRegistration? = null
 
     @Volatile private var listenerFailed = false
+    @Volatile private var isFallbackRunning = false
+    @Volatile private var lastFallbackAttemptMs = 0L
+    @Volatile private var consecutiveFallbackErrors = 0
     private var currentServerId: String = ""
     private var currentServerId2: String = ""
     private var currentResellerId: String = ""
@@ -198,7 +201,7 @@ class FirestoreDeviceManager(private val context: Context) {
                 if (error != null) {
                     Log.e(TAG, "Erro ao ouvir dispositivo via gRPC: ${error.message}", error)
                     listenerFailed = true
-                    scope.launch { fetchAndProcessViaFallback() }
+                    scope.launch { fetchAndProcessViaFallback(force = false) }
                     return@addSnapshotListener
                 }
 
@@ -577,57 +580,82 @@ class FirestoreDeviceManager(private val context: Context) {
             }
     }
 
-    fun checkStatusNow() {
+    fun checkStatusNow(force: Boolean = true) {
         if (deviceListener == null || listenerFailed) {
             attachDeviceListener()
         }
         scope.launch {
-            fetchAndProcessViaFallback()
+            fetchAndProcessViaFallback(force = force)
         }
     }
 
     /**
-     * Consulta resiliente em 2 camadas:
+     * Consulta resiliente em 2 camadas (com intervalo mínimo e limite de repetição para proteger a cota do Firestore):
      * 1) SDK Firestore forçando Source.SERVER (ignora cache local stale)
      * 2) Fallback HTTPS HTTP/1.1 direto na API REST v1 do Firestore (funciona em Mi Stick TV, TVs Android 7-14 e redes que bloqueiam gRPC/HTTP2 ou sem Play Services atualizado).
      */
-    private suspend fun fetchAndProcessViaFallback() {
-        // Camada 1: SDK Firestore Source.SERVER
-        try {
-            val snap = firestore.collection("devices").document(virtualMac).get(Source.SERVER).await()
-            if (snap != null && snap.exists()) {
-                val payload = snapshotToPayload(snap)
-                latestPayload = payload
-                lastProcessedSignature = null
-                processPayload(payload)
-                return
-            } else if (snap != null && !snap.metadata.isFromCache) {
-                clearCachedActiveState()
-                _authState.value = DeviceAuthState.Unregistered(virtualMac, deviceKey)
+    private suspend fun fetchAndProcessViaFallback(force: Boolean = false) {
+        if (isFallbackRunning) return
+        val now = System.currentTimeMillis()
+        if (!force) {
+            // Se já temos cache ativo válido ou estouramos o limite de falhas consecutivas, respeita backoff longo
+            val minInterval = when {
+                consecutiveFallbackErrors >= 3 -> 180_000L // 3 min após 3 falhas seguidas
+                _authState.value is DeviceAuthState.Active -> 60_000L // 1 min se já está ativo em cache
+                else -> 15_000L // 15s no carregamento inicial
+            }
+            if (now - lastFallbackAttemptMs < minInterval) {
+                Log.d(TAG, "Fallback Firestore em cooldown (${(minInterval - (now - lastFallbackAttemptMs)) / 1000}s restantes).")
                 return
             }
-        } catch (sdkErr: Exception) {
-            Log.w(TAG, "Consulta SDK Source.SERVER falhou (${sdkErr.message}); acionando fallback HTTP/1.1 REST.")
         }
+        isFallbackRunning = true
+        lastFallbackAttemptMs = now
+        try {
+            // Camada 1: SDK Firestore Source.SERVER
+            try {
+                val snap = firestore.collection("devices").document(virtualMac).get(Source.SERVER).await()
+                if (snap != null && snap.exists()) {
+                    consecutiveFallbackErrors = 0
+                    val payload = snapshotToPayload(snap)
+                    latestPayload = payload
+                    lastProcessedSignature = null
+                    processPayload(payload)
+                    return
+                } else if (snap != null && !snap.metadata.isFromCache) {
+                    consecutiveFallbackErrors = 0
+                    clearCachedActiveState()
+                    _authState.value = DeviceAuthState.Unregistered(virtualMac, deviceKey)
+                    return
+                }
+            } catch (sdkErr: Exception) {
+                Log.w(TAG, "Consulta SDK Source.SERVER falhou (${sdkErr.message}); acionando fallback HTTP/1.1 REST.")
+            }
 
-        // Camada 2: API REST oficial do Cloud Firestore via OkHttp HTTP/1.1
-        val restResult = fetchDevicePayloadViaRest(virtualMac)
-        when {
-            restResult.found && restResult.payload != null -> {
-                latestPayload = restResult.payload
-                lastProcessedSignature = null
-                processPayload(restResult.payload)
-            }
-            restResult.notFoundConfirmed -> {
-                clearCachedActiveState()
-                _authState.value = DeviceAuthState.Unregistered(virtualMac, deviceKey)
-            }
-            else -> {
-                // Erro de rede/cota: preserva sessão ativa em cache se existir, senão exibe tela de ativação
-                if (_authState.value is DeviceAuthState.Loading && !loadCachedActiveState()) {
+            // Camada 2: API REST oficial do Cloud Firestore via OkHttp HTTP/1.1
+            val restResult = fetchDevicePayloadViaRest(virtualMac)
+            when {
+                restResult.found && restResult.payload != null -> {
+                    consecutiveFallbackErrors = 0
+                    latestPayload = restResult.payload
+                    lastProcessedSignature = null
+                    processPayload(restResult.payload)
+                }
+                restResult.notFoundConfirmed -> {
+                    consecutiveFallbackErrors = 0
+                    clearCachedActiveState()
                     _authState.value = DeviceAuthState.Unregistered(virtualMac, deviceKey)
                 }
+                else -> {
+                    consecutiveFallbackErrors++
+                    // Erro de rede/cota: preserva sessão ativa em cache se existir, senão exibe tela de ativação
+                    if (_authState.value is DeviceAuthState.Loading && !loadCachedActiveState()) {
+                        _authState.value = DeviceAuthState.Unregistered(virtualMac, deviceKey)
+                    }
+                }
             }
+        } finally {
+            isFallbackRunning = false
         }
     }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.zyveron.play"
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "2.9.10"
+        versionCode = 26
+        versionName = "2.9.11"
 
         vectorDrawables {
             useSupportLibrary = true

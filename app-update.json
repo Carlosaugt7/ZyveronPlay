@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "2.9.10",
+  "versionCode": 26,
+  "versionName": "2.9.11",
   "apkUrl": "https://github.com/Carlosaugt7/ZyveronPlay/raw/main/zyveron-play-tv.apk",
-  "releaseNotes": "Versão 2.9.10: Fallback automático de extensões VOD (.mp4/.mkv/.avi) e protocolo (HTTPS/HTTP), seek sincronizado e compatibilidade TLS 1.2.",
+  "releaseNotes": "Versão 2.9.11: Correção de avanço duplo de episódios e captura única de D-pad no player VOD/Séries, troca de lista sem apagar catálogo antes da sincronização, avisos de sincronização parcial e proteção de cota no fallback do Firestore.",
   "isMandatory": false
 }

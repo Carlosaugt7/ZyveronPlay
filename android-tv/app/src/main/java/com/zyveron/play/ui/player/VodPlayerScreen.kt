@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,6 +100,36 @@ fun VodPlayerScreen(
         showOsd = true
     }
 
+    // Estado sempre atualizado (evita lambdas antigas de episódios anteriores nos listeners/loops)
+    val latestHasNext by rememberUpdatedState(hasNextEpisode)
+    val latestHasPrev by rememberUpdatedState(hasPreviousEpisode)
+    val latestOnNext by rememberUpdatedState(onNextEpisode)
+    val latestOnPrev by rememberUpdatedState(onPreviousEpisode)
+    val navGuard = remember { longArrayOf(0L) }
+
+    // Única porta de saída para trocar de episódio (contagem, fim do vídeo, teclas e botões): evita pular 2 episódios
+    fun goNext(): Boolean {
+        val cb = latestOnNext
+        if (!latestHasNext || cb == null) return false
+        val now = System.currentTimeMillis()
+        if (now - navGuard[0] < 1200L) return true
+        navGuard[0] = now
+        nextEpisodeCountdown = -1
+        cb()
+        return true
+    }
+
+    fun goPrev(): Boolean {
+        val cb = latestOnPrev
+        if (!latestHasPrev || cb == null) return false
+        val now = System.currentTimeMillis()
+        if (now - navGuard[0] < 1200L) return true
+        navGuard[0] = now
+        nextEpisodeCountdown = -1
+        cb()
+        return true
+    }
+
     fun seekRelative(deltaMs: Long) {
         val player = playerManager.getPlayer()
         val current = player.currentPosition
@@ -140,13 +171,13 @@ fun VodPlayerScreen(
                     onSaveProgress?.invoke(currentPositionMs, durationMs)
 
                     // Transição Opção A: Contagem regressiva nos últimos 10 segundos
-                    if (hasNextEpisode && durationMs > 20000L) {
+                    if (latestHasNext && durationMs > 20000L) {
                         val remainingMs = durationMs - currentPositionMs
                         if (remainingMs in 1000L..10000L) {
                             nextEpisodeCountdown = (remainingMs / 1000).toInt()
                         } else if (remainingMs < 1000L && nextEpisodeCountdown > 0) {
                             nextEpisodeCountdown = -1
-                            onNextEpisode?.invoke()
+                            goNext()
                         } else if (remainingMs > 10000L) {
                             nextEpisodeCountdown = -1
                         }
@@ -164,8 +195,8 @@ fun VodPlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) {
-                    if (hasNextEpisode) {
-                        onNextEpisode?.invoke()
+                    if (latestHasNext) {
+                        goNext()
                     }
                 }
             }
@@ -205,9 +236,10 @@ fun VodPlayerScreen(
         }
     }
 
-    // Ouvinte nativo global para o controle remoto (avanço/retrocesso e troca de episódios)
+    // Único handler de D-pad (evita captura duplicada entre Activity e onPreviewKeyEvent)
     DisposableEffect(hasNextEpisode, hasPreviousEpisode, showOsd) {
         com.zyveron.play.MainActivity.onGlobalKeyDownListener = { event ->
+            markInteraction()
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
                     seekRelative(-10_000L)
@@ -219,21 +251,19 @@ fun VodPlayerScreen(
                 }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
                     if (hasNextEpisode && onNextEpisode != null) {
-                        onNextEpisode.invoke()
-                        true
+                        goNext()
                     } else {
                         seekRelative(+30_000L)
-                        true
                     }
+                    true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
                     if (hasPreviousEpisode && onPreviousEpisode != null) {
-                        onPreviousEpisode.invoke()
-                        true
+                        goPrev()
                     } else {
                         seekRelative(-30_000L)
-                        true
                     }
+                    true
                 }
                 KeyEvent.KEYCODE_BACK -> {
                     if (showOsd) {
@@ -285,51 +315,11 @@ fun VodPlayerScreen(
                 if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     markInteraction()
                     when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_BACK -> {
-                            if (showOsd) {
-                                showOsd = false
-                                true
-                            } else {
-                                playerManager.stop()
-                                onBack()
-                                true
-                            }
-                        }
-                        // Seta Esquerda do controle remoto -> Retrocede 10s no primeiro clique
-                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            seekRelative(-10_000L)
-                            true
-                        }
-                        // Seta Direita do controle remoto -> Avança 10s no primeiro clique
-                        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                            seekRelative(+10_000L)
-                            true
-                        }
-                        // Seta Cima -> Próximo Episódio ou avança 30s
-                        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> {
-                            if (hasNextEpisode && onNextEpisode != null) {
-                                onNextEpisode.invoke()
-                                true
-                            } else {
-                                seekRelative(+30_000L)
-                                true
-                            }
-                        }
-                        // Seta Baixo -> Episódio Anterior ou volta 30s
-                        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> {
-                            if (hasPreviousEpisode && onPreviousEpisode != null) {
-                                onPreviousEpisode.invoke()
-                                true
-                            } else {
-                                seekRelative(-30_000L)
-                                true
-                            }
-                        }
-                        // Botão Centro / OK -> Alterna Play / Pause ou Próximo Episódio
+                        // Botão Centro / OK -> Alterna Play / Pause ou confirma próximo episódio (demais teclas ficam no handler global)
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                             if (nextEpisodeCountdown > 0 && hasNextEpisode) {
                                 nextEpisodeCountdown = -1
-                                onNextEpisode?.invoke()
+                                goNext()
                                 true
                             } else {
                                 val player = playerManager.getPlayer()
@@ -517,7 +507,7 @@ fun VodPlayerScreen(
                         // Botão Episódio Anterior (se for série e houver anterior)
                         if (hasPreviousEpisode && onPreviousEpisode != null) {
                             TvTouchCard(
-                                onClick = { onPreviousEpisode() },
+                                onClick = { goPrev() },
                                 containerColor = BgSurfaceDark,
                                 focusedContainerColor = AccentSky,
                                 shape = RoundedCornerShape(8.dp),
@@ -589,7 +579,7 @@ fun VodPlayerScreen(
                         // Botão Próximo Episódio (se for série e houver próximo)
                         if (hasNextEpisode && onNextEpisode != null) {
                             TvTouchCard(
-                                onClick = { onNextEpisode() },
+                                onClick = { goNext() },
                                 containerColor = BgSurfaceDark,
                                 focusedContainerColor = AccentEmerald,
                                 shape = RoundedCornerShape(8.dp),
@@ -641,7 +631,7 @@ fun VodPlayerScreen(
             TvTouchCard(
                 onClick = {
                     nextEpisodeCountdown = -1
-                    onNextEpisode?.invoke()
+                    goNext()
                 },
                 containerColor = Color.Black.copy(alpha = 0.90f),
                 focusedContainerColor = AccentEmerald,
