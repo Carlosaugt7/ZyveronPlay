@@ -53,6 +53,21 @@
   var radioLastAdvanceTs = 0;
   var radioLastCurrentTime = -1;
   var lastPositionStateTs = 0;
+  var playbackRequestId = 0;
+  var startupTimer = null;
+  var audioHasStarted = false;
+  var fallbackRequestId = 0;
+
+  function clearStartupTimer() {
+    if (startupTimer) {
+      clearTimeout(startupTimer);
+      startupTimer = null;
+    }
+  }
+
+  function isCurrentPlayback(requestId, track) {
+    return requestId === playbackRequestId && state.currentTrack && track && state.currentTrack.id === track.id;
+  }
 
   function clearRadioTimers() {
     if (radioReconnectTimer) {
@@ -374,36 +389,107 @@
 
   function playAudioDirectUrl(url, track) {
     clearRadioTimers();
+    clearStartupTimer();
     userPaused = false;
     autoResumeCount = 0;
+    audioHasStarted = false;
+    var requestId = ++playbackRequestId;
+    var playPromise = null;
+    state.playing = false;
+    updateMiniState();
+
     try {
+      // iOS Safari and older Android WebViews may keep the previous resource
+      // until load() is called after changing src.
+      audio.pause();
+      audio.removeAttribute('src');
       audio.src = url;
-      var p = audio.play();
-      if (p && p.catch) {
-        p.catch(function (err) {
-          // AbortError ocorre durante troca rápida de música; não tratar como erro fatal
+      audio.load();
+      playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(function () {
+          if (isCurrentPlayback(requestId, track)) {
+            audioHasStarted = true;
+            clearStartupTimer();
+            fallbackRequestId = 0;
+            state.playing = true;
+            updateMiniState();
+          }
+        }).catch(function (err) {
+          if (!isCurrentPlayback(requestId, track)) return;
+          // AbortError is expected when a newer track replaces this request.
           if (err && err.name === 'AbortError') return;
+          clearStartupTimer();
           if (track && track.isRadio && !track.usingProxy && track.proxyUrl) {
             track.usingProxy = true;
             track.streamUrl = track.proxyUrl;
-            audio.src = track.proxyUrl;
-            audio.play().catch(function () {
-              state.playing = false;
-              updateMiniState();
-            });
+            playAudioDirectUrl(track.proxyUrl, track);
             return;
           }
           state.playing = false;
           updateMiniState();
           if (err && err.name === 'NotAllowedError') {
             showToast('Toque em ▶ para liberar o áudio neste aparelho.');
+          } else if (!(track && track.isRadio)) {
+            handleAudioStartFailure(track, requestId, 'Não foi possível iniciar esta faixa.');
           }
         });
+      } else if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(function (err) {
+          if (!isCurrentPlayback(requestId, track) || (err && err.name === 'AbortError')) return;
+          if (err && err.name === 'NotAllowedError') {
+            showToast('Toque em ▶ para liberar o áudio neste aparelho.');
+            return;
+          }
+          handleAudioStartFailure(track, requestId, 'Não foi possível iniciar esta faixa.');
+        });
       }
-    } catch (_) {}
-    state.playing = true;
+    } catch (err) {
+      if (isCurrentPlayback(requestId, track)) {
+        handleAudioStartFailure(track, requestId, 'Não foi possível iniciar esta faixa.');
+      }
+    }
+
+    // Some older engines neither reject play() nor dispatch error promptly.
+    startupTimer = setTimeout(function () {
+      if (!isCurrentPlayback(requestId, track) || audioHasStarted || userPaused) return;
+      if (!playPromise || audio.readyState < 2 || audio.paused) {
+        handleAudioStartFailure(track, requestId, 'A faixa demorou para iniciar; tentando recuperar o áudio.');
+      }
+    }, 12000);
+
     updateBrowserMediaSession(track);
     render();
+  }
+
+  function handleAudioStartFailure(track, requestId, message) {
+    if (!isCurrentPlayback(requestId, track) || userPaused || (track && track.isRadio)) return;
+    clearStartupTimer();
+    state.playing = false;
+    updateMiniState();
+    // Reuse the existing one-time fresh URL and client-side fallbacks.
+    if (fallbackRequestId !== requestId) {
+      fallbackRequestId = requestId;
+      if (audio.error) {
+        audio.dispatchEvent(new Event('error'));
+      } else {
+        // A silent timeout is treated like an HTMLMediaElement load error.
+        var retryError = new Event('error');
+        audio.dispatchEvent(retryError);
+      }
+      return;
+    }
+    showToast(message + ' Toque em ▶ para tentar novamente.');
+  }
+
+  function retryCurrentTrackFromGesture() {
+    var track = state.currentTrack;
+    if (!track) return;
+    if (track.isRadio || track.isPodcast) {
+      playAudioDirectUrl(track.streamUrl, track);
+      return;
+    }
+    playAudioDirectUrl(streamUrlFor(track, false) + '&_retry=' + Date.now(), track);
   }
 
   function pushRecent(track) {
@@ -566,6 +652,7 @@
     state.currentTrack = track;
     triedFreshForId = '';
     triedClientFallbackForId = '';
+    consecutiveTrackErrors = 0;
     var cachedLyr = lyricsCache[track.id];
     state.lyrics = cachedLyr ? parseLrc(cachedLyr.syncedLyrics || '') : [];
     state.plainLyrics = cachedLyr ? (cachedLyr.plainLyrics || '') : '';
@@ -770,6 +857,7 @@
       if (!userPaused) scheduleRadioReconnect();
       return;
     }
+    if (!audioHasStarted && state.currentTrack && !state.currentTrack.isPodcast) return;
     if (state.sleepEndOfTrack) {
       state.sleepEndOfTrack = false;
       pauseAllPlayback();
@@ -818,6 +906,9 @@
 
   audio.addEventListener('ended', handleTrackEnded);
   audio.addEventListener('playing', function () {
+    audioHasStarted = true;
+    clearStartupTimer();
+    fallbackRequestId = 0;
     state.playing = true;
     autoResumeCount = 0;
     consecutiveTrackErrors = 0;
@@ -829,6 +920,9 @@
     updateMiniState();
   });
   audio.addEventListener('play', function () {
+    audioHasStarted = true;
+    clearStartupTimer();
+    fallbackRequestId = 0;
     state.playing = true;
     if ('mediaSession' in navigator) {
       try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
@@ -862,6 +956,8 @@
   });
   audio.addEventListener('error', function () {
     var cur = state.currentTrack;
+    var requestId = playbackRequestId;
+    clearStartupTimer();
     if (!cur || userPaused || state.ytModalVideo) {
       state.playing = false;
       updateMiniState();
@@ -874,41 +970,40 @@
     if (cur.isPodcast && !cur.usingProxy && cur.proxyUrl) {
       cur.usingProxy = true;
       cur.streamUrl = cur.proxyUrl;
-      audio.src = cur.proxyUrl;
-      audio.play().catch(function () {});
+      playAudioDirectUrl(cur.proxyUrl, cur);
       return;
     }
-    // 1ª recuperação: força o servidor a renovar a fonte (&fresh=1) antes de desistir da faixa
+    // 1ª recuperação: renova a fonte no servidor antes de tentar outro provedor.
     if (!isOffline(cur) && triedFreshForId !== cur.id) {
       triedFreshForId = cur.id;
-      var freshUrl = streamUrlFor(cur, false) + '&fresh=1&_t=' + Date.now();
-      audio.src = freshUrl;
-      audio.play().catch(function () {});
+      playAudioDirectUrl(streamUrlFor(cur, false) + '&fresh=1&_t=' + Date.now(), cur);
       return;
     }
-    // 2ª recuperação: fallback direto client-side (Audius/Piped compatível com iOS/Android)
+    // 2ª recuperação: fallback direto client-side (Audius/Piped compatível com iOS/Android).
     if (triedClientFallbackForId !== cur.id) {
       triedClientFallbackForId = cur.id;
       tryClientDirectAudio(cur, '').then(function (directUrl) {
-        if (!state.currentTrack || state.currentTrack.id !== cur.id || userPaused) return;
+        if (!isCurrentPlayback(requestId, cur) || userPaused) return;
         if (directUrl) {
-          audio.src = directUrl;
-          audio.play().catch(function () {
-            state.playing = false;
-            updateMiniState();
-            showToast('Toque em ▶ para iniciar a música.');
-          });
+          playAudioDirectUrl(directUrl, cur);
           return;
         }
         if (state.queue.length > 1 && consecutiveTrackErrors < 1) {
           consecutiveTrackErrors++;
           showToast('Faixa indisponível, tentando a próxima...');
-          setTimeout(function () { if (!userPaused) playNext(true); }, 600);
+          setTimeout(function () {
+            if (isCurrentPlayback(requestId, cur) && !userPaused) playNext(true);
+          }, 600);
         } else {
           state.playing = false;
           updateMiniState();
           showToast('Não foi possível tocar esta música agora. Toque em ▶ para tentar de novo.');
         }
+      }).catch(function () {
+        if (!isCurrentPlayback(requestId, cur) || userPaused) return;
+        state.playing = false;
+        updateMiniState();
+        showToast('Não foi possível recuperar o áudio. Toque em ▶ para tentar novamente.');
       });
       return;
     }
@@ -955,7 +1050,16 @@
           scheduleRadioReconnect();
           return;
         }
-        audio.play().catch(function () {});
+        if (!audio.src || audio.error || !audioHasStarted) {
+          retryCurrentTrackFromGesture();
+          return;
+        }
+        var playPromise = audio.play();
+        if (playPromise && playPromise.catch) {
+          playPromise.catch(function () {
+            if (!userPaused) retryCurrentTrackFromGesture();
+          });
+        }
       });
       navigator.mediaSession.setActionHandler('pause', function () {
         userPaused = true;
@@ -1906,7 +2010,20 @@
           scheduleRadioReconnect();
           return;
         }
-        audio.play().catch(function () {});
+        if (!audio.src || audio.error || !audioHasStarted) {
+          retryCurrentTrackFromGesture();
+          return;
+        }
+        try {
+          var playPromise = audio.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(function () {
+              if (!userPaused) retryCurrentTrackFromGesture();
+            });
+          }
+        } catch (_) {
+          retryCurrentTrackFromGesture();
+        }
       } else {
         userPaused = true;
         clearRadioTimers();
