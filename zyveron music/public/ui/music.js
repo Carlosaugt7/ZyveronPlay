@@ -144,15 +144,22 @@
     genreTitle: '',
     genreTracks: [],
     ytVideos: [],
+    ytQuery: '',
+    ytLoading: false,
+    ytError: '',
     radios: [],
+    radiosLoading: false,
     radioTag: '',
     radioQuery: '',
     radioState: '',
     favRadios: loadJson('zm_fav_radios', []),
     podcasts: [],
+    podcastsLoading: false,
     podcastQuery: '',
     activePodcast: null,
     podcastEpisodes: [],
+    episodesLoading: false,
+    episodesError: '',
     artistData: null,
     albumData: null,
     favorites: loadJson('zm_favorites', []),
@@ -168,6 +175,7 @@
     queueIdx: -1,
     currentTrack: null,
     playing: false,
+    loadingAudio: false,
     shuffle: false,
     repeatMode: 'all',
     fullPlayer: false,
@@ -203,6 +211,17 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function sanitizeImageUrl(url, fallback) {
+    var fb = fallback || '/assets/icon.svg';
+    var s = String(url || '').trim();
+    if (!s) return fb;
+    if (s.indexOf('/') === 0) return s;
+    if (/^http:\/\//i.test(s)) s = 'https://' + s.slice(7);
+    if (!/^https:\/\//i.test(s)) return fb;
+    if (/facebook\.com\/photo|\.html?(\?|$)|\.php\?/i.test(s)) return fb;
+    return s;
   }
 
   function parseLrc(lrcText) {
@@ -348,27 +367,21 @@
   }
 
   function tryClientDirectAudio(track, videoId) {
-    var cleanTitle = String(track.title || '').replace(/\([^)]*\)|\[[^\]]*\]/g, '').trim();
-    var audiusUrl = 'https://discoveryprovider.audius.co/v1/tracks/search?limit=6&query=' + encodeURIComponent((track.artist || '') + ' ' + cleanTitle);
-    return fetch(audiusUrl).then(function (r) { return r.json(); }).then(function (d) {
-      var rows = (d && d.data) || [];
-      for (var i = 0; i < rows.length; i++) {
-        var it = rows[i];
-        if (!it || !it.is_streamable || !it.stream || !it.stream.url) continue;
-        if (track.duration > 0 && it.duration > 0 && Math.abs(it.duration - track.duration) > 35) continue;
-        var hay = ((it.title || '') + ' ' + ((it.user && it.user.name) || '')).toLowerCase();
-        var tWord = cleanTitle.toLowerCase().split(/\s+/).filter(function (w) { return w.length >= 3; })[0];
-        if (tWord && hay.indexOf(tWord) >= 0) return it.stream.url;
-      }
-      throw new Error('no-audius');
-    }).catch(function () {
-      if (!videoId) return '';
-      var hosts = ['https://api.piped.private.coffee/streams/', 'https://pipedapi.adminforge.de/streams/'];
+    var resolveVid = videoId
+      ? Promise.resolve(videoId)
+      : api('/api/music.php?action=youtube&q=' + encodeURIComponent(((track && track.artist) || '') + ' ' + ((track && track.title) || '') + ' official audio'))
+          .then(function (d) {
+            return (d && d.videos && d.videos[0] && d.videos[0].id) || '';
+          })
+          .catch(function () { return ''; });
+
+    return resolveVid.then(function (vid) {
+      if (!vid) return '';
+      var hosts = ['https://pipedapi.kavin.rocks/streams/', 'https://api.piped.private.coffee/streams/', 'https://pipedapi.adminforge.de/streams/'];
       function tryHost(idx) {
         if (idx >= hosts.length) return Promise.resolve('');
-        return fetch(hosts[idx] + encodeURIComponent(videoId)).then(function (r) { return r.json(); }).then(function (d) {
+        return fetch(hosts[idx] + encodeURIComponent(vid)).then(function (r) { return r.json(); }).then(function (d) {
           var list = (d && d.audioStreams) || [];
-          // Prioriza M4A/MP4/MP3 — ignora WebM/Opus no iPhone/Safari antigo para não disparar erro e pular faixa
           var best = '';
           for (var i = 0; i < list.length; i++) {
             var item = list[i];
@@ -396,11 +409,10 @@
     var requestId = ++playbackRequestId;
     var playPromise = null;
     state.playing = false;
+    state.loadingAudio = true;
     updateMiniState();
 
     try {
-      // iOS Safari and older Android WebViews may keep the previous resource
-      // until load() is called after changing src.
       audio.pause();
       audio.removeAttribute('src');
       audio.src = url;
@@ -412,12 +424,12 @@
             audioHasStarted = true;
             clearStartupTimer();
             fallbackRequestId = 0;
+            state.loadingAudio = false;
             state.playing = true;
             updateMiniState();
           }
         }).catch(function (err) {
           if (!isCurrentPlayback(requestId, track)) return;
-          // AbortError is expected when a newer track replaces this request.
           if (err && err.name === 'AbortError') return;
           clearStartupTimer();
           if (track && track.isRadio && !track.usingProxy && track.proxyUrl) {
@@ -426,17 +438,21 @@
             playAudioDirectUrl(track.proxyUrl, track);
             return;
           }
+          state.loadingAudio = false;
           state.playing = false;
           updateMiniState();
           if (err && err.name === 'NotAllowedError') {
             showToast('Toque em ▶ para liberar o áudio neste aparelho.');
-          } else if (!(track && track.isRadio)) {
+          } else if (track && track.isRadio) {
+            scheduleRadioReconnect();
+          } else {
             handleAudioStartFailure(track, requestId, 'Não foi possível iniciar esta faixa.');
           }
         });
       } else if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(function (err) {
           if (!isCurrentPlayback(requestId, track) || (err && err.name === 'AbortError')) return;
+          state.loadingAudio = false;
           if (err && err.name === 'NotAllowedError') {
             showToast('Toque em ▶ para liberar o áudio neste aparelho.');
             return;
@@ -445,18 +461,29 @@
         });
       }
     } catch (err) {
+      state.loadingAudio = false;
       if (isCurrentPlayback(requestId, track)) {
         handleAudioStartFailure(track, requestId, 'Não foi possível iniciar esta faixa.');
       }
     }
 
-    // Some older engines neither reject play() nor dispatch error promptly.
+    var waitLimit = (track && track.isRadio && !track.usingProxy) ? 7000 : 25000;
     startupTimer = setTimeout(function () {
       if (!isCurrentPlayback(requestId, track) || audioHasStarted || userPaused) return;
-      if (!playPromise || audio.readyState < 2 || audio.paused) {
-        handleAudioStartFailure(track, requestId, 'A faixa demorou para iniciar; tentando recuperar o áudio.');
+      if (track && track.isRadio) {
+        if (!track.usingProxy && track.proxyUrl) {
+          track.usingProxy = true;
+          track.streamUrl = track.proxyUrl;
+          playAudioDirectUrl(track.proxyUrl, track);
+        } else {
+          scheduleRadioReconnect();
+        }
+        return;
       }
-    }, 12000);
+      if (!playPromise || audio.readyState < 2 || audio.paused) {
+        handleAudioStartFailure(track, requestId, 'A faixa demorou para iniciar.');
+      }
+    }, waitLimit);
 
     updateBrowserMediaSession(track);
     render();
@@ -536,7 +563,7 @@
       title: station.name,
       artist: (station.state ? station.state + ' • ' : '') + 'Rádio Ao Vivo',
       album: station.tags || 'Rádio Online',
-      cover: station.favicon || '/assets/icon-512.png',
+      cover: sanitizeImageUrl(station.favicon, '/assets/icon-512.png'),
       duration: 0,
       isRadio: true,
       directUrl: isHttpsDirect ? rawStream : '',
@@ -688,7 +715,9 @@
   function pauseAllPlayback() {
     userPaused = true;
     clearRadioTimers();
+    clearStartupTimer();
     try { audio.pause(); } catch (_) {}
+    state.loadingAudio = false;
     state.playing = false;
     if ('mediaSession' in navigator) {
       try { navigator.mediaSession.playbackState = 'paused'; } catch (_) {}
@@ -909,6 +938,7 @@
     audioHasStarted = true;
     clearStartupTimer();
     fallbackRequestId = 0;
+    state.loadingAudio = false;
     state.playing = true;
     autoResumeCount = 0;
     consecutiveTrackErrors = 0;
@@ -920,9 +950,6 @@
     updateMiniState();
   });
   audio.addEventListener('play', function () {
-    audioHasStarted = true;
-    clearStartupTimer();
-    fallbackRequestId = 0;
     state.playing = true;
     if ('mediaSession' in navigator) {
       try { navigator.mediaSession.playbackState = 'playing'; } catch (_) {}
@@ -958,6 +985,7 @@
     var cur = state.currentTrack;
     var requestId = playbackRequestId;
     clearStartupTimer();
+    state.loadingAudio = false;
     if (!cur || userPaused || state.ytModalVideo) {
       state.playing = false;
       updateMiniState();
@@ -1149,7 +1177,11 @@
 
   function updateMiniState() {
     var btns = document.querySelectorAll('.zm-play-toggle');
-    btns.forEach(function (b) { b.textContent = state.playing ? '❚❚' : '▶'; });
+    btns.forEach(function (b) { b.textContent = state.loadingAudio ? '⏳' : (state.playing ? '❚❚' : '▶'); });
+    var sub = document.getElementById('zm-mini-sub');
+    if (sub && state.currentTrack) {
+      sub.textContent = state.loadingAudio ? ('⏳ Preparando áudio • ' + (state.currentTrack.artist || '')) : (state.currentTrack.artist || '');
+    }
   }
 
   function verifyAuth(force, msgEl) {
@@ -1175,9 +1207,28 @@
   function loadHome() {
     api('/api/music.php?action=home').then(function (d) {
       state.homeData = d;
-      if (!state.ytVideos.length && d.youtubeFeatured) state.ytVideos = d.youtubeFeatured;
+      if (!state.ytVideos.length && d.youtubeFeatured && d.youtubeFeatured.length) {
+        state.ytVideos = d.youtubeFeatured;
+      }
       render();
     }).catch(function () {});
+  }
+
+  function loadYoutubeVideos(q) {
+    state.ytQuery = typeof q === 'string' ? q.trim() : '';
+    state.ytLoading = true;
+    state.ytError = '';
+    render();
+    var effectiveQ = state.ytQuery || 'videoclipes musicas mais tocadas brasil';
+    api('/api/music.php?action=youtube&q=' + encodeURIComponent(effectiveQ)).then(function (d) {
+      state.ytVideos = d.videos || [];
+      state.ytLoading = false;
+      render();
+    }).catch(function (err) {
+      state.ytLoading = false;
+      state.ytError = (err && err.message) || 'Não foi possível carregar os vídeos agora.';
+      render();
+    });
   }
 
   function openArtist(id) {
@@ -1202,38 +1253,55 @@
 
   function loadRadios(tag, q, stateFilter) {
     state.radioTag = tag || '';
-    state.radioQuery = q || '';
+    state.radioQuery = (q || '').trim();
     if (typeof stateFilter === 'string') state.radioState = stateFilter;
     state.radios = [];
+    state.radiosLoading = true;
     render();
     var url = '/api/music.php?action=radios&tag=' + encodeURIComponent(state.radioTag)
       + '&q=' + encodeURIComponent(state.radioQuery)
       + '&state=' + encodeURIComponent(state.radioState || '');
     api(url).then(function (d) {
       state.radios = d.radios || [];
+      state.radiosLoading = false;
       render();
-    }).catch(function () {});
+    }).catch(function () {
+      state.radiosLoading = false;
+      render();
+    });
   }
 
   function loadPodcasts(q) {
-    state.podcastQuery = q || '';
+    state.podcastQuery = (q || '').trim();
     state.podcasts = [];
+    state.podcastsLoading = true;
     state.activePodcast = null;
     render();
     api('/api/music.php?action=podcasts&q=' + encodeURIComponent(state.podcastQuery)).then(function (d) {
       state.podcasts = d.podcasts || [];
+      state.podcastsLoading = false;
       render();
-    }).catch(function () {});
+    }).catch(function () {
+      state.podcastsLoading = false;
+      render();
+    });
   }
 
   function openPodcast(podcast) {
     state.activePodcast = podcast;
     state.podcastEpisodes = [];
+    state.episodesLoading = true;
+    state.episodesError = '';
     render();
     api('/api/music.php?action=podcast_episodes&feedUrl=' + encodeURIComponent(podcast.feedUrl)).then(function (d) {
       state.podcastEpisodes = d.episodes || [];
+      state.episodesLoading = false;
       render();
-    }).catch(function () {});
+    }).catch(function (err) {
+      state.episodesLoading = false;
+      state.episodesError = (err && err.message) || 'Não foi possível carregar os episódios deste podcast.';
+      render();
+    });
   }
 
   function openGenre(genre) {
@@ -1247,9 +1315,21 @@
     }).catch(function () {});
   }
 
+  function clearGlobalSearch() {
+    state.searchQuery = '';
+    state.searchResults = null;
+    if (state.tab === 'search') {
+      state.tab = 'home';
+    }
+    render();
+  }
+
   function runSearch(q) {
     q = (q || '').trim();
-    if (!q) return;
+    if (!q) {
+      clearGlobalSearch();
+      return;
+    }
     state.searchQuery = q;
     state.tab = 'search';
     state.searchResults = null;
@@ -1257,7 +1337,10 @@
     api('/api/music.php?action=search&q=' + encodeURIComponent(q)).then(function (d) {
       state.searchResults = d;
       render();
-    }).catch(function () {});
+    }).catch(function () {
+      state.searchResults = { tracks: [], videos: [], artists: [], albums: [] };
+      render();
+    });
   }
 
   function renderGate(errorMessage) {
@@ -1296,7 +1379,7 @@
       var favCls = isFav(t) ? ' active' : '';
       var offCls = isOffline(t) ? ' saved' : '';
       return '<div class="zm-track' + active + '" data-list="' + esc(listName) + '" data-idx="' + i + '">' +
-        '<img class="zm-track-cover" src="' + esc(t.cover || '/assets/icon.svg') + '" alt="">' +
+        '<img class="zm-track-cover" src="' + esc(sanitizeImageUrl(t.cover)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
         '<div class="zm-track-meta"><strong>' + esc(t.title) + '</strong><small>' + esc(t.artist) + (t.duration ? ' • ' + fmtTime(t.duration) : '') + '</small></div>' +
         '<div class="zm-track-actions">' +
           '<button class="zm-ico-btn zm-btn-fav' + favCls + '" title="Favoritar">♥</button>' +
@@ -1313,7 +1396,7 @@
     if (!artists || !artists.length) return '';
     return '<div class="zm-hscroll">' + artists.map(function (a) {
       return '<button class="zm-artist-card" data-artist-id="' + esc(a.id) + '">' +
-        '<img src="' + esc(a.picture || '/assets/icon.svg') + '" alt="">' +
+        '<img src="' + esc(sanitizeImageUrl(a.picture)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
         '<strong>' + esc(a.name) + '</strong>' +
       '</button>';
     }).join('') + '</div>';
@@ -1323,18 +1406,24 @@
     if (!albums || !albums.length) return '';
     return '<div class="zm-albums-grid">' + albums.map(function (al) {
       return '<button class="zm-album-card" data-album-id="' + esc(al.id) + '">' +
-        '<img src="' + esc(al.cover || '/assets/icon.svg') + '" alt="">' +
+        '<img src="' + esc(sanitizeImageUrl(al.cover)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
         '<strong>' + esc(al.title) + '</strong>' +
         '<small>' + esc(al.artist || al.releaseDate || '') + '</small>' +
       '</button>';
     }).join('') + '</div>';
   }
 
-  function videoGridHtml(videos) {
-    if (!videos || !videos.length) return '<p style="color:var(--muted);font-size:13px;">Carregando vídeos...</p>';
+  function videoGridHtml(videos, isLoading) {
+    if (isLoading) return '<p style="color:var(--muted);font-size:13px;">Carregando vídeos...</p>';
+    if (!videos || !videos.length) {
+      return '<div style="display:flex;flex-direction:column;align-items:flex-start;gap:10px;">' +
+        '<p style="color:var(--muted);font-size:13px;">Nenhum vídeo encontrado no momento.</p>' +
+        '<button type="button" class="zm-cta-sec" id="zm-yt-reload">🔄 Recarregar Vídeos</button>' +
+      '</div>';
+    }
     return '<div class="zm-videos">' + videos.map(function (v) {
       return '<button class="zm-video-card" data-vid="' + esc(v.id) + '" data-vtitle="' + esc(v.title) + '">' +
-        '<img src="' + esc(v.thumbnail) + '" alt="">' +
+        '<img src="' + esc(sanitizeImageUrl(v.thumbnail)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
         '<div class="zm-video-info"><strong>' + esc(v.title) + '</strong><small>' + esc(v.channel) + (v.duration ? ' • ' + esc(v.duration) : '') + '</small></div>' +
       '</button>';
     }).join('') + '</div>';
@@ -1362,7 +1451,7 @@
             '<div class="zm-sec-head"><h2>▶ YouTube em Destaque</h2><button class="zm-link-btn" data-go="youtube">Ver todos ›</button></div>' +
             (yt ? (
               '<div class="zm-yt-thumb" data-vid="' + esc(yt.id) + '" data-vtitle="' + esc(yt.title) + '">' +
-                '<img src="' + esc(yt.thumbnail) + '" alt="">' +
+                '<img src="' + esc(sanitizeImageUrl(yt.thumbnail)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
                 '<div class="zm-yt-play">▶</div>' +
               '</div>' +
               '<strong style="font-size:13.5px;">' + esc(yt.title) + '</strong>' +
@@ -1401,7 +1490,25 @@
     }
 
     if (state.tab === 'youtube') {
-      return '<div class="zm-sec-head"><h2>▶ Vídeos do YouTube (Sem Anúncios)</h2></div>' + videoGridHtml(state.ytVideos);
+      var ytChips = [
+        ['', '🔥 Em Alta'],
+        ['shows ao vivo musica brasil', '🎤 Shows Ao Vivo'],
+        ['sertanejo clipe oficial', '🤠 Sertanejo'],
+        ['pop rock internacional hits clipe', '🎸 Pop & Internacional'],
+        ['flashback anos 80 90 clipes', '🕺 Anos 80 & 90'],
+        ['louvores gospel clipe oficial', '🙏 Gospel']
+      ];
+      return '<div class="zm-sec-head"><h2>▶ Vídeos do YouTube (Sem Anúncios)</h2></div>' +
+        '<div class="zm-pl-bar">' + ytChips.map(function (c) {
+          return '<button class="zm-pl-chip' + (state.ytQuery === c[0] ? ' active' : '') + '" data-ytchip="' + esc(c[0]) + '">' + esc(c[1]) + '</button>';
+        }).join('') + '</div>' +
+        '<form id="zm-yt-form" class="zm-inline-form">' +
+          '<input id="zm-yt-q" placeholder="Buscar clipe ou show no YouTube..." value="' + esc(state.ytQuery) + '">' +
+          '<button type="submit" class="zm-cta">Buscar Vídeo</button>' +
+          (state.ytQuery ? '<button type="button" id="zm-yt-clear" class="zm-cta-sec">✕ Limpar</button>' : '') +
+        '</form>' +
+        (state.ytError ? '<p style="color:#fda4af;font-size:13px;">' + esc(state.ytError) + '</p>' : '') +
+        videoGridHtml(state.ytVideos, state.ytLoading);
     }
 
     if (state.tab === 'radios') {
@@ -1420,7 +1527,7 @@
         var playingRad = state.currentTrack && state.currentTrack.id === ('rad_' + r.id) ? ' playing' : '';
         var favOn = isFavRadio(r.id);
         return '<div class="zm-radio-card' + playingRad + '">' +
-          '<img src="' + esc(r.favicon || '/assets/icon.svg') + '" onerror="this.src=\'/assets/icon.svg\'" alt="" data-rplay="' + esc(listKey) + ':' + idx + '" style="cursor:pointer;">' +
+          '<img src="' + esc(sanitizeImageUrl(r.favicon)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="" data-rplay="' + esc(listKey) + ':' + idx + '" style="cursor:pointer;">' +
           '<div style="min-width:0;flex:1;cursor:pointer;" data-rplay="' + esc(listKey) + ':' + idx + '">' +
             '<strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(r.name) + '</strong>' +
             '<small style="color:var(--muted);font-size:11.5px;">' + esc((r.state ? r.state + ' • ' : '') + (r.codec || 'MP3') + (r.bitrate ? ' ' + r.bitrate + 'kbps' : '')) + '</small>' +
@@ -1445,10 +1552,13 @@
             }).join('') +
           '</select>' +
           '<button type="submit" class="zm-cta">Buscar</button>' +
+          ((state.radioQuery || state.radioState || state.radioTag) ? '<button type="button" id="zm-radio-clear" class="zm-cta-sec">✕ Limpar</button>' : '') +
         '</form>' +
-        (state.radios.length
-          ? '<div class="zm-tracks">' + state.radios.map(function (r, idx) { return radioCardHtml(r, idx, 'main'); }).join('') + '</div>'
-          : '<p style="color:var(--muted);">Carregando estações de rádio...</p>');
+        (state.radiosLoading
+          ? '<p style="color:var(--muted);">Carregando estações de rádio...</p>'
+          : (state.radios.length
+              ? '<div class="zm-tracks">' + state.radios.map(function (r, idx) { return radioCardHtml(r, idx, 'main'); }).join('') + '</div>'
+              : '<p style="color:var(--muted);">Nenhuma estação encontrada para este filtro.</p>'));
     }
 
     if (state.tab === 'podcasts') {
@@ -1459,32 +1569,37 @@
             '<img src="' + esc(pod.cover || '/assets/icon.svg') + '" style="width:76px;height:76px;border-radius:14px;object-fit:cover;">' +
             '<div><strong style="font-size:16px;">' + esc(pod.title) + '</strong><br><small style="color:var(--muted);">' + esc(pod.author) + '</small></div>' +
           '</div>' +
-          (state.podcastEpisodes.length
-            ? '<div class="zm-tracks">' + state.podcastEpisodes.map(function (ep, idx) {
-                var playingEp = state.currentTrack && state.currentTrack.id === ep.id ? ' playing' : '';
-                return '<button class="zm-radio-card' + playingEp + '" data-ep-idx="' + idx + '">' +
-                  '<img src="' + esc(pod.cover || '/assets/icon.svg') + '" alt="">' +
-                  '<div style="min-width:0;flex:1;"><strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(ep.title) + '</strong>' +
-                  '<small style="color:var(--muted);font-size:11.5px;">' + esc(ep.pubDate || 'Episódio completo') + '</small></div>' +
-                  '<span class="zm-pill">▶ Ouvir</span>' +
-                '</button>';
-              }).join('') + '</div>'
-            : '<p style="color:var(--muted);">Carregando episódios...</p>');
+          (state.episodesLoading
+            ? '<p style="color:var(--muted);">Carregando episódios...</p>'
+            : (state.podcastEpisodes.length
+                ? '<div class="zm-tracks">' + state.podcastEpisodes.map(function (ep, idx) {
+                    var playingEp = state.currentTrack && state.currentTrack.id === ep.id ? ' playing' : '';
+                    return '<button class="zm-radio-card' + playingEp + '" data-ep-idx="' + idx + '">' +
+                      '<img src="' + esc(sanitizeImageUrl(pod.cover)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
+                      '<div style="min-width:0;flex:1;"><strong style="display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(ep.title) + '</strong>' +
+                      '<small style="color:var(--muted);font-size:11.5px;">' + esc(ep.pubDate || 'Episódio completo') + '</small></div>' +
+                      '<span class="zm-pill">▶ Ouvir</span>' +
+                    '</button>';
+                  }).join('') + '</div>'
+                : '<p style="color:var(--muted);">' + esc(state.episodesError || 'Nenhum episódio disponível neste feed.') + '</p>'));
       }
       return '<div class="zm-sec-head"><h2>🎙 Podcasts do Brasil</h2></div>' +
         '<form id="zm-pod-form" class="zm-inline-form">' +
           '<input id="zm-pod-q" placeholder="Buscar podcast (ex: Flow, Podpah, Café da Manhã)..." value="' + esc(state.podcastQuery) + '">' +
           '<button type="submit" class="zm-cta">Buscar Podcast</button>' +
+          (state.podcastQuery ? '<button type="button" id="zm-pod-clear" class="zm-cta-sec">✕ Limpar</button>' : '') +
         '</form>' +
-        (state.podcasts.length
-          ? '<div class="zm-albums-grid">' + state.podcasts.map(function (p, idx) {
-              return '<button class="zm-album-card" data-pod-idx="' + idx + '">' +
-                '<img src="' + esc(p.cover || '/assets/icon.svg') + '" alt="">' +
-                '<strong>' + esc(p.title) + '</strong>' +
-                '<small>' + esc(p.author) + '</small>' +
-              '</button>';
-            }).join('') + '</div>'
-          : '<p style="color:var(--muted);">Carregando podcasts...</p>');
+        (state.podcastsLoading
+          ? '<p style="color:var(--muted);">Carregando podcasts...</p>'
+          : (state.podcasts.length
+              ? '<div class="zm-albums-grid">' + state.podcasts.map(function (p, idx) {
+                  return '<button class="zm-album-card" data-pod-idx="' + idx + '">' +
+                    '<img src="' + esc(sanitizeImageUrl(p.cover)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
+                    '<strong>' + esc(p.title) + '</strong>' +
+                    '<small>' + esc(p.author) + '</small>' +
+                  '</button>';
+                }).join('') + '</div>'
+              : '<p style="color:var(--muted);">Nenhum podcast encontrado.</p>'));
     }
 
     if (state.tab === 'artist') {
@@ -1550,8 +1665,11 @@
     }
 
     if (state.tab === 'search') {
-      if (!state.searchResults) return '<p style="color:var(--muted);">Buscando por "' + esc(state.searchQuery) + '"...</p>';
-      return '<div class="zm-sec-head"><h2>🔍 Resultados para "' + esc(state.searchQuery) + '"</h2></div>' +
+      if (!state.searchResults) {
+        return '<div class="zm-sec-head"><h2>🔍 Buscando por "' + esc(state.searchQuery) + '"...</h2><button type="button" class="zm-link-btn" id="zm-clear-search-page">✕ Limpar pesquisa</button></div>' +
+          '<p style="color:var(--muted);">Procurando músicas, artistas, álbuns e vídeos...</p>';
+      }
+      return '<div class="zm-sec-head"><h2>🔍 Resultados para "' + esc(state.searchQuery) + '"</h2><button type="button" class="zm-cta-sec" id="zm-clear-search-page">✕ Limpar pesquisa</button></div>' +
         ((state.searchResults.artists && state.searchResults.artists.length)
           ? '<h3 style="font-size:14px;color:var(--accent-bright);">Artistas</h3>' + artistsRowHtml(state.searchResults.artists)
           : '') +
@@ -1561,7 +1679,7 @@
         '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:8px;">Músicas</h3>' +
         trackListHtml(state.searchResults.tracks || [], 'search') +
         '<h3 style="font-size:14px;color:var(--accent-bright);margin-top:12px;">Vídeos do YouTube</h3>' +
-        videoGridHtml(state.searchResults.videos || []);
+        videoGridHtml(state.searchResults.videos || [], false);
     }
 
     if (state.tab === 'settings') {
@@ -1615,7 +1733,8 @@
             '<button class="zm-pill" data-go="settings" type="button">⚙ Config</button>' +
           '</div>' +
           '<form id="zm-search-form" class="zm-search">' +
-            '<span>🔍</span><input id="zm-search-in" placeholder="Buscar músicas, artistas, vídeos..." value="' + esc(state.searchQuery) + '">' +
+            '<span>🔍</span><input id="zm-search-in" placeholder="Buscar músicas, artistas, vídeos..." autocomplete="off" value="' + esc(state.searchQuery) + '">' +
+            '<button type="button" id="zm-search-clear" class="zm-search-clear" title="Limpar pesquisa" style="' + (state.searchQuery ? '' : 'display:none;') + '">✕</button>' +
           '</form>' +
           '<div class="zm-status-pills">' +
             '<span class="zm-pill">📶 Online</span>' +
@@ -1628,15 +1747,16 @@
     '</div>';
 
     if (state.currentTrack) {
+      var miniSub = state.loadingAudio ? ('⏳ Preparando áudio • ' + (state.currentTrack.artist || '')) : (state.currentTrack.artist || '');
       html += '<div class="zm-mini-player">' +
         '<div class="zm-mini-info" id="zm-open-full">' +
-          '<img src="' + esc(state.currentTrack.cover || '/assets/icon.svg') + '" alt="">' +
-          '<div><strong>' + esc(state.currentTrack.title) + '</strong><small>' + esc(state.currentTrack.artist) + '</small></div>' +
+          '<img src="' + esc(sanitizeImageUrl(state.currentTrack.cover)) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'/assets/icon.svg\'" alt="">' +
+          '<div><strong>' + esc(state.currentTrack.title) + '</strong><small id="zm-mini-sub">' + esc(miniSub) + '</small></div>' +
         '</div>' +
         '<div class="zm-mini-controls">' +
           '<button class="zm-ico-btn zm-mode-btn' + (state.shuffle ? ' on' : '') + '" id="zm-shuffle" title="Aleatório">🔀</button>' +
           '<button class="zm-ico-btn" id="zm-prev">⏮</button>' +
-          '<button class="zm-play-circle zm-play-toggle" id="zm-play">' + (state.playing ? '❚❚' : '▶') + '</button>' +
+          '<button class="zm-play-circle zm-play-toggle" id="zm-play">' + (state.loadingAudio ? '⏳' : (state.playing ? '❚❚' : '▶')) + '</button>' +
           '<button class="zm-ico-btn" id="zm-next">⏭</button>' +
           '<button class="zm-ico-btn zm-mode-btn' + (state.repeatMode !== 'off' ? ' on' : '') + '" id="zm-repeat" title="Repetir">' + (state.repeatMode === 'one' ? '🔂' : '🔁') + '</button>' +
         '</div>' +
@@ -1741,7 +1861,7 @@
                 '<p style="color:var(--muted);font-size:13.5px;max-width:320px;">O vídeo foi pausado automaticamente ao bloquear a tela ou sair do aplicativo.</p>' +
                 '<button id="zm-resume-yt" class="zm-cta" type="button">▶ Retomar Vídeo</button>' +
               '</div>'
-            : '<iframe id="zm-yt-iframe" class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0&playsinline=1&enablejsapi=1" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>'
+            : '<iframe id="zm-yt-iframe" class="zm-yt-frame" src="https://www.youtube.com/embed/' + encodeURIComponent(state.ytModalVideo.id) + '?autoplay=1&rel=0&playsinline=1&enablejsapi=1&origin=' + encodeURIComponent(window.location.origin) + '" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>'
           ) +
         '</div>' +
       '</div>';
@@ -1804,18 +1924,49 @@
   function bindEvents() {
     document.querySelectorAll('[data-go]').forEach(function (el) {
       el.onclick = function () {
-        state.tab = el.getAttribute('data-go');
-        if (state.tab === 'radios' && !state.radios.length) {
+        var nextTab = el.getAttribute('data-go');
+        state.tab = nextTab;
+        if (nextTab !== 'search') {
+          state.searchQuery = '';
+          state.searchResults = null;
+        }
+        if (state.tab === 'youtube' && !state.ytVideos.length && !state.ytLoading) {
+          loadYoutubeVideos(state.ytQuery);
+          return;
+        }
+        if (state.tab === 'radios' && !state.radios.length && !state.radiosLoading) {
           loadRadios(state.radioTag, state.radioQuery, state.radioState);
           return;
         }
-        if (state.tab === 'podcasts' && !state.podcasts.length) {
+        if (state.tab === 'podcasts' && !state.podcasts.length && !state.podcastsLoading) {
           loadPodcasts('');
           return;
         }
         render();
       };
     });
+
+    document.querySelectorAll('[data-ytchip]').forEach(function (el) {
+      el.onclick = function () {
+        loadYoutubeVideos(el.getAttribute('data-ytchip') || '');
+      };
+    });
+    var ytForm = document.getElementById('zm-yt-form');
+    if (ytForm) {
+      ytForm.onsubmit = function (e) {
+        e.preventDefault();
+        var yq = document.getElementById('zm-yt-q');
+        loadYoutubeVideos(yq ? yq.value : '');
+      };
+    }
+    var ytClear = document.getElementById('zm-yt-clear');
+    if (ytClear) {
+      ytClear.onclick = function () { loadYoutubeVideos(''); };
+    }
+    var ytReload = document.getElementById('zm-yt-reload');
+    if (ytReload) {
+      ytReload.onclick = function () { loadYoutubeVideos(state.ytQuery); };
+    }
 
     document.querySelectorAll('[data-artist-id]').forEach(function (el) {
       el.onclick = function () { openArtist(el.getAttribute('data-artist-id')); };
@@ -1860,11 +2011,24 @@
       };
     });
 
+    var radClear = document.getElementById('zm-radio-clear');
+    if (radClear) {
+      radClear.onclick = function () {
+        loadRadios('', '', '');
+      };
+    }
+
     var podForm = document.getElementById('zm-pod-form');
     if (podForm) {
       podForm.onsubmit = function (e) {
         e.preventDefault();
         loadPodcasts(document.getElementById('zm-pod-q').value);
+      };
+    }
+    var podClear = document.getElementById('zm-pod-clear');
+    if (podClear) {
+      podClear.onclick = function () {
+        loadPodcasts('');
       };
     }
     document.querySelectorAll('[data-pod-idx]').forEach(function (el) {
@@ -1883,10 +2047,27 @@
     });
 
     var sForm = document.getElementById('zm-search-form');
+    var sInput = document.getElementById('zm-search-in');
+    var sClear = document.getElementById('zm-search-clear');
+    if (sInput && sClear) {
+      sInput.oninput = function () {
+        sClear.style.display = sInput.value.trim() || state.searchQuery ? '' : 'none';
+      };
+    }
+    if (sClear) {
+      sClear.onclick = function () {
+        if (sInput) sInput.value = '';
+        clearGlobalSearch();
+      };
+    }
+    var clearSearchPageBtn = document.getElementById('zm-clear-search-page');
+    if (clearSearchPageBtn) {
+      clearSearchPageBtn.onclick = clearGlobalSearch;
+    }
     if (sForm) {
       sForm.onsubmit = function (e) {
         e.preventDefault();
-        runSearch(document.getElementById('zm-search-in').value);
+        runSearch(sInput ? sInput.value : '');
       };
     }
 

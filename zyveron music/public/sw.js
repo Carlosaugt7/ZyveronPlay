@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zyveron-music-shell-v11';
+const CACHE_NAME = 'zyveron-music-shell-v12';
 const SHELL_ASSETS = [
   '/assets/icon.svg',
   '/assets/icon-192.png',
@@ -69,10 +69,23 @@ async function serveOfflineTrackWithRange(request, trackId) {
 }
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch (_) {
+    return;
+  }
+
+  // Nunca intercepta requisições externas (capas Deezer, logos de rádios, APIs externas):
+  // evita erros de CORS e "Failed to convert value to 'Response'" no Service Worker
+  if (url.origin !== self.location.origin) {
+    return;
+  }
 
   // Apenas faixas explicitamente baixadas no Modo Offline são servidas pelo cache do SW;
-  // streams online de Música e Rádio passam 100% direto pelo pipeline nativo do SO (não param na tela bloqueada!)
+  // streams online de Música e Rádio passam 100% direto pelo pipeline nativo do SO
   if (url.pathname.startsWith('/api/')) {
     if (
       url.pathname === '/api/music.php' &&
@@ -92,12 +105,20 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((resp) => {
-        if (resp && resp.ok && event.request.method === 'GET' && url.origin === self.location.origin) {
+        if (resp && resp.ok) {
           const copy = resp.clone();
           caches.open(CACHE_NAME).then((c) => c.put(event.request, copy)).catch(() => {});
         }
         return resp;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.destination === 'image' || url.pathname === '/favicon.ico') {
+          const fallbackIcon = await caches.match('/assets/icon-192.png');
+          if (fallbackIcon) return fallbackIcon;
+        }
+        return new Response('', { status: 504, statusText: 'Offline' });
+      })
   );
 });

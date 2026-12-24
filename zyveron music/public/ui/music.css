@@ -214,10 +214,31 @@ button { cursor: pointer; border: none; background: none; }
 
 .zm-search input {
   flex: 1;
+  min-width: 0;
   background: transparent;
   border: none;
   outline: none;
   font-size: 13.5px;
+  color: #fff;
+}
+
+.zm-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.zm-search-clear:hover {
+  background: rgba(244, 63, 94, 0.45);
   color: #fff;
 }
 

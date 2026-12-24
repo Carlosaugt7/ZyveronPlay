@@ -70,7 +70,7 @@ function httpGetRaw(string $url, int $timeout = 10, array $headers = []): array 
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS => 4,
+        CURLOPT_MAXREDIRS => 10,
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_TIMEOUT => $timeout,
         CURLOPT_HTTPHEADER => array_merge($defaultHeaders, $headers),
