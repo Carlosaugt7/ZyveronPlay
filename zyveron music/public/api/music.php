@@ -413,7 +413,7 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey, int $expec
         }
     }
 
-    $minBytes = $expectedDuration >= 90 ? 600000 : 24576;
+    $minBytes = 4096;
     $isHls = !empty($resolved['isHls']);
     $rawExt = (string)($resolved['ext'] ?? 'mp3');
     $finalExt = (!$isHls && $rawExt === 'm4a') ? 'm4a' : 'mp3';
