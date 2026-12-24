@@ -554,10 +554,13 @@ function materializeAudioCacheFile(array $resolved, string $cacheKey, int $expec
 }
 
 function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = '', bool $forceFresh = false): ?array {
-    $ck = 'aud5:' . md5(mb_strtolower($title . '|' . $artist));
+    $ck = 'aud6:' . md5(mb_strtolower($title . '|' . $artist));
+    $negKey = 'aud6neg:' . md5(mb_strtolower($title . '|' . $artist));
     if (!$forceFresh) {
         $cached = cacheGet($ck);
         if (is_array($cached) && !empty($cached['url'])) return $cached;
+        // Cache negativo curto: evita repetir buscas lentas quando nenhuma fonte tem a faixa completa
+        if (cacheGet($negKey)) return null;
     }
 
     // 1) Audius API (MP3 direto, rápido, zero bloqueio e toca em 2o plano)
@@ -574,23 +577,100 @@ function resolveAudioUrl(string $title, string $artist, int $duration = 0, strin
         return $sc;
     }
 
-    // 3) Fallback rápido para YouTube (apenas 1 tentativa yt-dlp curta se houver videoId)
-    $videoId = resolveVideoIdForTrack($title, $artist, $videoId);
-    if ($videoId !== '') {
-        $ytUrl = 'https://www.youtube.com/watch?v=' . $videoId;
-        $cmd = 'HOME=/tmp yt-dlp --socket-timeout 3 --no-cache-dir --no-playlist --no-warnings --extractor-args "youtube:player_client=android_vr" -f "bestaudio[ext=m4a]/bestaudio" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
-        $out = [];
-        $code = 0;
-        @exec($cmd, $out, $code);
-        $streamUrl = trim((string)($out[0] ?? ''));
-        if ($code === 0 && filter_var($streamUrl, FILTER_VALIDATE_URL)) {
-            $res = ['url' => $streamUrl, 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a', 'isHls' => false];
-            cacheSet($ck, $res, 3600);
-            return $res;
-        }
-        cacheSet('yt_vid:' . md5(mb_strtolower($title . '|' . $artist)), $videoId, 3600);
+    // 3) YouTube completo: filtra por duração, tenta yt-dlp, Innertube (VR/iOS) e Piped (somente M4A/AAC)
+    $yt = resolveViaYouTubeFull($title, $artist, $duration, $videoId);
+    if ($yt) {
+        cacheSet($ck, $yt, 1800);
+        return $yt;
     }
 
+    cacheSet($negKey, ['neg' => 1], 90);
+    return null;
+}
+
+function parseClockDuration(string $s): int {
+    $s = trim($s);
+    if ($s === '' || !preg_match('/^\d+(:\d+){1,2}$/', $s)) return 0;
+    $p = array_map('intval', explode(':', $s));
+    if (count($p) === 2) return $p[0] * 60 + $p[1];
+    return $p[0] * 3600 + $p[1] * 60 + $p[2];
+}
+
+function resolveViaPiped(string $videoId): ?array {
+    $hosts = [
+        'https://pipedapi.kavin.rocks',
+        'https://api.piped.private.coffee',
+        'https://pipedapi.adminforge.de',
+    ];
+    foreach ($hosts as $h) {
+        $d = httpGetJson($h . '/streams/' . rawurlencode($videoId), 5);
+        if (!$d || empty($d['audioStreams']) || !is_array($d['audioStreams'])) continue;
+        $best = null;
+        $bestBr = -1;
+        foreach ($d['audioStreams'] as $a) {
+            $url = (string)($a['url'] ?? '');
+            $mime = strtolower((string)($a['mimeType'] ?? ''));
+            if ($url === '' || strpos($mime, 'audio/mp4') !== 0) continue;
+            $br = (int)($a['bitrate'] ?? 0);
+            if ($br > $bestBr) {
+                $bestBr = $br;
+                $best = $url;
+            }
+        }
+        if ($best) {
+            return ['url' => $best, 'videoId' => $videoId, 'mime' => 'audio/mp4', 'ext' => 'm4a', 'isHls' => false, 'source' => 'piped'];
+        }
+    }
+    return null;
+}
+
+function resolveViaYouTubeFull(string $title, string $artist, int $duration, string $videoId = ''): ?array {
+    $candidates = [];
+    if ($videoId !== '') {
+        $candidates[] = preg_replace('/[^a-zA-Z0-9_-]/', '', $videoId);
+    } else {
+        $found = searchYouTube(trim($artist . ' ' . $title . ' audio'), 8);
+        if (!$found) $found = searchYouTube(trim($artist . ' ' . $title), 8);
+        $titleLower = mb_strtolower($title);
+        foreach ($found as $v) {
+            $d = parseClockDuration((string)($v['duration'] ?? ''));
+            if ($duration > 0 && $d > 0 && abs($d - $duration) > max(20, (int)($duration * 0.15))) continue;
+            $hay = mb_strtolower((string)($v['title'] ?? '') . ' ' . (string)($v['channel'] ?? ''));
+            $bad = false;
+            foreach (['karaoke', 'karaokê', 'cover', 'sped up', 'slowed', '8d', 'nightcore', 'reaction', 'tutorial', 'instrumental'] as $w) {
+                if (mb_strpos($hay, $w) !== false && mb_strpos($titleLower, $w) === false) {
+                    $bad = true;
+                    break;
+                }
+            }
+            if ($bad) continue;
+            $candidates[] = (string)$v['id'];
+            if (count($candidates) >= 3) break;
+        }
+    }
+
+    foreach ($candidates as $vid) {
+        if ($vid === '') continue;
+        $ytUrl = 'https://www.youtube.com/watch?v=' . $vid;
+        $cmd = 'HOME=/tmp yt-dlp --socket-timeout 4 --no-cache-dir --no-playlist --no-warnings --extractor-args "youtube:player_client=android_vr" -f "bestaudio[ext=m4a]/bestaudio" -g ' . escapeshellarg($ytUrl) . ' 2>/dev/null';
+        $out = [];
+        $code = 1;
+        @exec($cmd, $out, $code);
+        $streamUrl = trim((string)($out[0] ?? ''));
+        if ($code === 0 && filter_var($streamUrl, FILTER_VALIDATE_URL) && stripos($streamUrl, 'mime=audio%2Fmp4') !== false) {
+            return ['url' => $streamUrl, 'videoId' => $vid, 'mime' => 'audio/mp4', 'ext' => 'm4a', 'isHls' => false, 'source' => 'youtube'];
+        }
+
+        $r = resolveViaInnertube($vid);
+        if ($r && ($r['ext'] ?? '') === 'm4a') {
+            $r['isHls'] = false;
+            $r['source'] = 'youtube';
+            return $r;
+        }
+
+        $r = resolveViaPiped($vid);
+        if ($r) return $r;
+    }
     return null;
 }
 

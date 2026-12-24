@@ -973,8 +973,8 @@
       playAudioDirectUrl(cur.proxyUrl, cur);
       return;
     }
-    // 1ª recuperação: renova a fonte no servidor antes de tentar outro provedor.
-    if (!isOffline(cur) && triedFreshForId !== cur.id) {
+    // 1ª recuperação: renova a fonte no servidor (somente se a faixa já tocava e caiu no meio; falha inicial = sem fonte, não repete busca lenta)
+    if (!isOffline(cur) && triedFreshForId !== cur.id && Number(audio.currentTime || 0) > 1) {
       triedFreshForId = cur.id;
       playAudioDirectUrl(streamUrlFor(cur, false) + '&fresh=1&_t=' + Date.now(), cur);
       return;
@@ -990,7 +990,7 @@
         }
         if (state.queue.length > 1 && consecutiveTrackErrors < 1) {
           consecutiveTrackErrors++;
-          showToast('Faixa indisponível, tentando a próxima...');
+          showToast('"' + (cur.title || 'Faixa') + '" indisponível no momento, indo para a próxima...');
           setTimeout(function () {
             if (isCurrentPlayback(requestId, cur) && !userPaused) playNext(true);
           }, 600);
