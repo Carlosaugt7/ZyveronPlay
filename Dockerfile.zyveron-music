@@ -1,9 +1,12 @@
 FROM php:8.2-fpm-alpine
 
-RUN apk add --no-cache nginx sqlite-dev sqlite-libs curl curl-dev python3 ca-certificates ffmpeg \
-    && docker-php-ext-install -j$(nproc) pdo_sqlite \
-    && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
-    && chmod +x /usr/local/bin/yt-dlp
+RUN apk add --no-cache nginx sqlite-dev sqlite-libs curl curl-dev python3 nodejs ca-certificates ffmpeg \
+    && docker-php-ext-install -j$(nproc) pdo_sqlite
+
+# Camada dedicada para garantir binário atualizado do yt-dlp (com suporte JS via nodejs)
+RUN curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+    && chmod +x /usr/local/bin/yt-dlp \
+    && /usr/local/bin/yt-dlp --version
 
 COPY ["zyveron music/public/", "/var/www/html/"]
 COPY ["zyveron music/docker/nginx.conf", "/etc/nginx/http.d/default.conf"]

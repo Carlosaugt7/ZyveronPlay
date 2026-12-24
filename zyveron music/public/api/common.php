@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-const ZYVERON_FIREBASE_PROJECT = 'zyveronplay';
-const ZYVERON_FIREBASE_API_KEY = 'AIzaSyD_keI8HrRiu2zmXXi0JybhBFBu7xn8cbw';
+define('ZYVERON_FIREBASE_PROJECT', getenv('ZYVERON_FIREBASE_PROJECT') ?: 'zyveronplay');
+define('ZYVERON_FIREBASE_API_KEY', getenv('ZYVERON_FIREBASE_API_KEY') ?: 'AIzaSyD_keI8HrRiu2zmXXi0JybhBFBu7xn8cbw');
 
 function sendCorsHeaders(): void {
     header('Access-Control-Allow-Origin: *');

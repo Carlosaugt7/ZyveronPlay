@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zyveron-music-shell-v12';
+const CACHE_NAME = 'zyveron-music-shell-v13';
 const SHELL_ASSETS = [
   '/assets/icon.svg',
   '/assets/icon-192.png',
@@ -29,7 +29,9 @@ async function serveOfflineTrackWithRange(request, trackId) {
   const cache = await caches.open('zyveron-music-offline');
   const cached = await cache.match('/offline-audio/' + encodeURIComponent(trackId));
   if (!cached) {
-    return fetch(request);
+    const cleanUrl = new URL(request.url);
+    cleanUrl.searchParams.delete('offline');
+    return fetch(cleanUrl.toString());
   }
   const rangeHeader = request.headers.get('range');
   const contentType = cached.headers.get('Content-Type') || 'audio/mpeg';
