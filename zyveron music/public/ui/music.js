@@ -440,6 +440,14 @@
     state.loadingAudio = true;
     updateMiniState();
 
+    if (!url || String(url).trim() === '') {
+      state.loadingAudio = false;
+      state.playing = false;
+      updateMiniState();
+      showToast('A faixa não tem URL de áudio. Escolha outra música.');
+      return;
+    }
+
     try {
       audio.pause();
       audio.removeAttribute('src');
@@ -471,6 +479,10 @@
           updateMiniState();
           if (err && err.name === 'NotAllowedError') {
             showToast('Toque em ▶ para liberar o áudio neste aparelho.');
+          } else if (track && track.isPodcast && !track.usingProxy && track.proxyUrl) {
+            track.usingProxy = true;
+            track.streamUrl = track.proxyUrl;
+            playAudioDirectUrl(track.proxyUrl, track);
           } else if (track && track.isRadio) {
             scheduleRadioReconnect();
           } else {
@@ -498,19 +510,27 @@
     var waitLimit = (track && track.isRadio && !track.usingProxy) ? 7000 : 25000;
     startupTimer = setTimeout(function () {
       if (!isCurrentPlayback(requestId, track) || audioHasStarted || userPaused) return;
-      if (track && track.isRadio) {
+      if (track && (track.isRadio || track.isPodcast)) {
         if (!track.usingProxy && track.proxyUrl) {
           track.usingProxy = true;
           track.streamUrl = track.proxyUrl;
           playAudioDirectUrl(track.proxyUrl, track);
-        } else {
+        } else if (track.isRadio) {
           scheduleRadioReconnect();
+        } else {
+          state.loadingAudio = false;
+          state.playing = false;
+          updateMiniState();
+          showToast('O episódio não iniciou. Toque em ▶ para tentar novamente.');
         }
         return;
       }
-      if (!playPromise || audio.readyState < 2 || audio.paused) {
-        handleAudioStartFailure(track, requestId, 'A faixa demorou para iniciar.');
-      }
+      // If neither the play() promise nor the `playing` event confirms startup,
+      // recover even when the browser reports HAVE_CURRENT_DATA but is stalled.
+      // readyState >= 2 alone does not mean audio output has actually started.
+      state.loadingAudio = false;
+      updateMiniState();
+      handleAudioStartFailure(track, requestId, 'A faixa demorou para iniciar.');
     }, waitLimit);
 
     updateBrowserMediaSession(track);
