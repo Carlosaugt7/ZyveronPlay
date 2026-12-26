@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zyveron-music-shell-v13';
+const CACHE_NAME = 'zyveron-music-shell-v14';
 const SHELL_ASSETS = [
   '/assets/icon.svg',
   '/assets/icon-192.png',

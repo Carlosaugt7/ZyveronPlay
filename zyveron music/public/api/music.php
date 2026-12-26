@@ -1059,23 +1059,45 @@ function collectYouTubeCandidatesForTrack(string $title, string $artist, int $du
     return array_slice(array_column($scored, 'id'), 0, 3);
 }
 
+function verifyStreamReachable(string $url, string $ua = ''): bool {
+    if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) return false;
+    $ch = curl_init($url);
+    $headers = [
+        'User-Agent: ' . ($ua !== '' ? $ua : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36'),
+        'Range: bytes=0-1023',
+    ];
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS => 6,
+        CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_TIMEOUT => 4,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_HTTPHEADER => $headers,
+    ]);
+    $body = (string)curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    if ($code !== 200 && $code !== 206) return false;
+    if ($body !== '' && ($body[0] === '<' || $body[0] === '{')) return false;
+    return true;
+}
+
 function resolveViaYouTubeFull(string $title, string $artist, int $duration, string $videoId = ''): ?array {
     $candidates = collectYouTubeCandidatesForTrack($title, $artist, $duration, $videoId);
     foreach ($candidates as $vid) {
-        $r = resolveViaInvidious($vid);
-        if ($r) return $r;
         $r = resolveViaInnertube($vid);
-        if ($r) return $r;
+        if ($r && verifyStreamReachable((string)$r['url'], (string)($r['ua'] ?? ''))) return $r;
         $r = resolveViaYtDlpSingle($vid);
-        if ($r) return $r;
+        if ($r && verifyStreamReachable((string)$r['url'], (string)($r['ua'] ?? ''))) return $r;
     }
     return null;
 }
 
 function resolveAudioUrl(string $title, string $artist, int $duration = 0, string $videoId = '', bool $forceFresh = false): ?array {
     $idPart = $videoId !== '' ? ('vid:' . $videoId) : mb_strtolower($title . '|' . $artist);
-    $ck = 'aud8:' . md5($idPart);
-    $negKey = 'aud8neg:' . md5($idPart);
+    $ck = 'aud9:' . md5($idPart);
+    $negKey = 'aud9neg:' . md5($idPart);
     if (!$forceFresh) {
         $cached = cacheGet($ck);
         if (is_array($cached) && !empty($cached['url'])) return $cached;
@@ -1090,36 +1112,26 @@ function resolveAudioUrl(string $title, string $artist, int $duration = 0, strin
         }
     }
 
-    // 1) SoundCloud API v2 (ALLOW + MONETIZE integrais sem bloqueio de IP de datacenter)
+    // Motor idêntico ao Zyveron Plus (ServicesWebActivity.kt):
+    // 1) SoundCloud v2 -> 2) Audius (validado contra 403) -> 3) YouTube (Innertube VR/IOS + yt-dlp)
     if ($title !== '') {
         $sc = resolveViaSoundCloud($title, $artist, $duration);
-        if ($sc) {
+        if ($sc && (!empty($sc['isHls']) || verifyStreamReachable((string)$sc['url'], (string)($sc['ua'] ?? '')))) {
             cacheSet($ck, $sc, 600);
             return $sc;
         }
 
-        // 2) Saavn 320kbps AAC (catálogo oficial internacional e nacional sem bloqueio de IP)
-        $saavn = resolveViaSaavn($title, $artist, $duration);
-        if ($saavn) {
-            cacheSet($ck, $saavn, 600);
-            return $saavn;
+        $audius = resolveViaAudius($title, $artist, $duration);
+        if ($audius && verifyStreamReachable((string)$audius['url'], (string)($audius['ua'] ?? ''))) {
+            cacheSet($ck, $audius, 600);
+            return $audius;
         }
     }
 
-    // 3) YouTube Official Audio / Topic (Invidious local=true -> Innertube -> yt-dlp + NodeJS)
     $yt = resolveViaYouTubeFull($title, $artist, $duration, $videoId);
     if ($yt) {
         cacheSet($ck, $yt, 600);
         return $yt;
-    }
-
-    // 4) Audius API
-    if ($title !== '') {
-        $audius = resolveViaAudius($title, $artist, $duration);
-        if ($audius) {
-            cacheSet($ck, $audius, 600);
-            return $audius;
-        }
     }
 
     cacheSet($negKey, ['neg' => 1], 15);
@@ -1129,88 +1141,18 @@ function resolveAudioUrl(string $title, string $artist, int $duration = 0, strin
 function resolveAndMaterializeAudio(string $title, string $artist, int $duration = 0, string $videoId = '', bool $forceFresh = false): ?array {
     $idPart = $videoId !== '' ? ('vid:' . $videoId) : mb_strtolower($title . '|' . $artist);
     $cacheHash = md5($idPart);
-    $ck = 'aud8:' . $cacheHash;
-    $negKey = 'aud8neg:' . $cacheHash;
 
     if ($forceFresh) {
         purgeMaterializedAudio($cacheHash);
     } else {
         $existing = findExistingMaterializedAudio($cacheHash, $duration);
         if ($existing) return $existing;
-        if (cacheGet($negKey)) return null;
-
-        $cachedResolved = cacheGet($ck);
-        if (is_array($cachedResolved) && !empty($cachedResolved['url'])) {
-            $mat = materializeAudioCacheFile($cachedResolved, $cacheHash, $duration);
-            if ($mat) return $mat;
-        }
     }
 
-    // Se pediu um videoId específico do YouTube (ex.: vídeo tocando em 2º plano), tenta ele primeiro
-    if ($videoId !== '') {
-        foreach (['resolveViaInvidious', 'resolveViaInnertube', 'resolveViaYtDlpSingle'] as $fn) {
-            $cand = $fn($videoId);
-            if (!$cand) continue;
-            $mat = materializeAudioCacheFile($cand, $cacheHash, $duration);
-            if ($mat) {
-                cacheSet($ck, $cand, 600);
-                return $mat;
-            }
-        }
-    }
+    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId, $forceFresh);
+    if (!$resolved) return null;
 
-    // 1) SoundCloud completo (ALLOW + MONETIZE, sem prévia 30s e imune a bloqueio de IP YouTube)
-    if ($title !== '') {
-        $sc = resolveViaSoundCloud($title, $artist, $duration);
-        if ($sc) {
-            $mat = materializeAudioCacheFile($sc, $cacheHash, $duration);
-            if ($mat) {
-                cacheSet($ck, $sc, 600);
-                return $mat;
-            }
-        }
-
-        // 2) Saavn 320kbps AAC (catálogo oficial de gravadoras: Brenda Lee, a-ha, Dean Martin, Pop/Rock, etc.)
-        $saavn = resolveViaSaavn($title, $artist, $duration);
-        if ($saavn) {
-            $mat = materializeAudioCacheFile($saavn, $cacheHash, $duration);
-            if ($mat) {
-                cacheSet($ck, $saavn, 600);
-                return $mat;
-            }
-        }
-    }
-
-    // 3) Candidatos YouTube Official Audio / Topic (Invidious local=true -> Innertube -> yt-dlp + NodeJS)
-    if ($videoId === '') {
-        $ytCandidates = collectYouTubeCandidatesForTrack($title, $artist, $duration, '');
-        foreach ($ytCandidates as $vid) {
-            foreach (['resolveViaInvidious', 'resolveViaInnertube', 'resolveViaYtDlpSingle'] as $fn) {
-                $cand = $fn($vid);
-                if (!$cand) continue;
-                $mat = materializeAudioCacheFile($cand, $cacheHash, $duration);
-                if ($mat) {
-                    cacheSet($ck, $cand, 600);
-                    return $mat;
-                }
-            }
-        }
-    }
-
-    // 4) Audius (descarta automaticamente nós 403)
-    if ($title !== '') {
-        $audius = resolveViaAudius($title, $artist, $duration);
-        if ($audius) {
-            $mat = materializeAudioCacheFile($audius, $cacheHash, $duration);
-            if ($mat) {
-                cacheSet($ck, $audius, 600);
-                return $mat;
-            }
-        }
-    }
-
-    cacheSet($negKey, ['neg' => 1], 15);
-    return null;
+    return materializeAudioCacheFile($resolved, $cacheHash, $duration);
 }
 
 if ($action === 'home') {
@@ -1766,32 +1708,56 @@ if ($action === 'stream') {
     $download = !empty($_GET['download']);
     $forceFresh = !empty($_GET['fresh']);
 
+    $idPart = $videoId !== '' ? ('vid:' . $videoId) : mb_strtolower($title . '|' . $artist);
+    $cacheHash = md5($idPart);
+
+    // 1) Se já existe pronto em cache em disco (pré-aquecido por warm), entrega instantâneo via Nginx X-Accel-Redirect
+    if (!$forceFresh) {
+        $existing = findExistingMaterializedAudio($cacheHash, $duration);
+        if ($existing) {
+            if ($download) {
+                $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
+                header('Content-Disposition: attachment; filename="' . $safeName . '.' . $existing['ext'] . '"');
+            }
+            header('Content-Type: ' . $existing['mime']);
+            header('X-Accel-Redirect: ' . $existing['internalUri']);
+            exit;
+        }
+    }
+
+    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId, $forceFresh);
+    if (!$resolved) jsonErr(404, 'Áudio completo não encontrado para esta faixa.');
+
     if ($mode === 'url') {
-        $resolved = resolveAudioUrl($title, $artist, $duration, $videoId, $forceFresh);
-        if (!$resolved) jsonErr(404, 'Áudio completo não encontrado para esta faixa.');
         jsonOk($resolved);
     }
 
-    // Resolve entre múltiplas fontes (YouTube Oficial/Topic -> SoundCloud -> Audius), valida download completo,
-    // remuxa M4A (+faststart) ou converte para MP3 192kbps e entrega via Nginx X-Accel-Redirect com HTTP 206 Range!
-    $materialized = resolveAndMaterializeAudio($title, $artist, $duration, $videoId, $forceFresh);
-    if ($materialized) {
-        if ($download) {
-            $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
-            header('Content-Disposition: attachment; filename="' . $safeName . '.' . $materialized['ext'] . '"');
+    // 2) Somente quando o stream precisa ser convertido (HLS .m3u8 ou WebM/Opus -> MP3) usa materializeAudioCacheFile
+    if (!empty($resolved['isHls']) || !empty($resolved['needsTranscode'])) {
+        $materialized = materializeAudioCacheFile($resolved, $cacheHash, $duration);
+        if (!$materialized && !$forceFresh) {
+            $fresh = resolveAudioUrl($title, $artist, $duration, $videoId, true);
+            if ($fresh) {
+                $resolved = $fresh;
+                $materialized = materializeAudioCacheFile($resolved, $cacheHash, $duration);
+            }
         }
-        header('Content-Type: ' . $materialized['mime']);
-        header('X-Accel-Redirect: ' . $materialized['internalUri']);
-        exit;
+        if ($materialized) {
+            if ($download) {
+                $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
+                header('Content-Disposition: attachment; filename="' . $safeName . '.' . $materialized['ext'] . '"');
+            }
+            header('Content-Type: ' . $materialized['mime']);
+            header('X-Accel-Redirect: ' . $materialized['internalUri']);
+            exit;
+        }
+        jsonErr(502, 'Falha temporária ao preparar áudio contínuo.');
     }
 
-    $resolved = resolveAudioUrl($title, $artist, $duration, $videoId, true);
-    if (!$resolved || !empty($resolved['isHls']) || !empty($resolved['needsTranscode'])) {
-        jsonErr(404, 'Áudio completo não encontrado para esta faixa.');
-    }
-
-    $targetUrl = $resolved['url'];
-    $ua = (string)($resolved['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');
+    // 3) Stream direto em tempo real (passthrough com suporte a Range 200/206):
+    // igual ao ExoPlayer do Zyveron Plus, começa a tocar no 1º segundo sem esperar baixar a música inteira!
+    $targetUrl = (string)$resolved['url'];
+    $ua = (string)($resolved['ua'] ?? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36');
     $headers = [
         'User-Agent: ' . $ua,
     ];
@@ -1800,8 +1766,9 @@ if ($action === 'stream') {
     }
 
     if ($download) {
+        $ext = (string)($resolved['ext'] ?? 'mp3');
         $safeName = preg_replace('/[^a-zA-Z0-9._ -]/', '', trim($artist . ' - ' . $title)) ?: 'musica';
-        header('Content-Disposition: attachment; filename="' . $safeName . '.m4a"');
+        header('Content-Disposition: attachment; filename="' . $safeName . '.' . $ext . '"');
     }
 
     $ch = curl_init($targetUrl);
